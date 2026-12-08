@@ -29,8 +29,8 @@ One page per schema in contracts/v1:
 
 ## Later stages
 
-- stage-b-atg.md: the reserved tank gauge listener (stage B, planned
-  later, not in stage A)
+- stage-b-atg.md: the tank gauge listener (stage B, implemented; the
+  wire reference is contract/atg.md)
 
 ## Clients
 

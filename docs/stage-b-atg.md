@@ -1,29 +1,30 @@
 # Stage B: the tank gauge listener
 
-Status: planned later, not in stage A. This file marks the place.
-
-## What stage A ships
-
-Stage A reserves the tank gauge listener. The `--atg-addr` flag exists
-on the `station` subcommand, prints a notice, and starts nothing. Port
-17040 is reserved for it and port 17002 stays reserved for a future
+Status: implemented. The gauge lives in internal/atg and speaks the
+Veeder-Root serial format byte for byte on the reserved port 17040
+(Franklin profile: 8001). The wire contract, the implemented function
+codes and the simulator conventions are documented in
+docs/contract/atg.md. Port 17002 stays reserved for a future
 WebSocket transport of the controller contract.
 
-## What stage B will speak
+## What is implemented
 
-The one device interface that is public at byte level: the Veeder-Root
-serial format for the older consoles, over TCP. The envelope is
-published in the manuals of those consoles:
+Fifteen function codes: the system status, identification and alarm
+reports (101, 103, 111, 112, 113, 114), the in-tank reports (201,
+202, 204, 205, 206, 231), the relay status report (406) and the two
+control functions (001 cold start, 003 remote alarm reset). Requests
+and responses follow the published envelope: computer format
+responses close with the "&&" tag and the four character checksum,
+display format responses carry the formatted text, an unknown
+function code gets the fixed 9999FF1B frame. The listener serves one
+connection at a time. Profiles: tls2 (default), tls-250 and franklin.
 
-- command: start-of-header (Control-A), an optional six-digit security
-  code, a six-character function code, optional data
-- response: start-of-header, function code, data, then "&&", a four
-  character hexadecimal checksum, end-of-text (Control-C)
-- escape (ASCII 27) halts a response
-- the complete function-code list exists for the TLS2 and TLS-250
-  consoles only; the current consoles (TLS-450, TLS-450PLUS, TLS4) do
-  not publish theirs
-- TCP port 10001 on TLS-3XX consoles with the TCP/IP module
+## What stays out
+
+The remaining function codes of the TLS2 manual (setup, diagnostics,
+the leak detect family), the TLS-250 code map, the sales feed (BIR,
+EDIM, TDIM) and the IFSF node: their layouts are not public or are
+out of scope for stage B.
 
 Sources (read at, cited per the profile rule):
 - Serial Interface Manual for TLS2, 577013-767 Rev H:
@@ -34,13 +35,6 @@ Sources (read at, cited per the profile rule):
   https://docs.veeder.com/gold/download.cfm?doc_id=9829
 - TCP/IP DIM guide, 577013-858 Rev A:
   https://docs.veeder.com/gold/download.cfm?doc_id=6128
-- Profiles: profiles/veeder-root-tls2.json and
-  profiles/veeder-root-tls450plus.json
-
-## What stage B will do
-
-A virtual gauge that answers a subset of the published function codes
-in that exact byte format, pollable by software written for
-Veeder-Root gauges. The sales feed (EDIM, TDIM) and the IFSF node stay
-out: their message layouts are not public. Nothing in this repository
-implements any of it today.
+- Profiles: profiles/veeder-root-tls2.json,
+  profiles/veeder-root-tls450plus.json and
+  profiles/franklin-ts550.json

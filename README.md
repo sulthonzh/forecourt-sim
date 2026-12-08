@@ -11,8 +11,8 @@ simulator by changing a host and a port.
 | Device | Faithfulness |
 |---|---|
 | Receipt printer | ESC/POS subset, byte level (public command set) |
+| Tank gauge | Veeder-Root serial format for legacy consoles (TLS2 manual): envelope, checksum, float format and 15 function codes, byte level; TCP on port 17040, Franklin profile on 8001 |
 | Controller, dispensers, payment terminal | behaviour model on the open contract in contracts/v1; no vendor protocol is copied, because none is public |
-| Tank gauge | stage B: the public Veeder-Root serial format for legacy consoles; stage A only reserves the listener |
 | Vendor facts (ports, serial parameters, device inventories) | carried as data with citations in profiles/ and the generated faithfulness matrix |
 
 The device simulators make no outbound connection (the recorder proxy
@@ -37,8 +37,8 @@ the host's loopback interface only, but `docker run -P` or
 `-p 17100:17100` exposes the unauthenticated control plane on every
 host interface. Clients for Python and TypeScript
 live in clients/; the full walkthrough is docs/quickstart.md, the
-message reference is docs/contract/, and the tank gauge listener is
-reserved for stage B (docs/stage-b-atg.md).
+message reference is docs/contract/, and the tank gauge speaks the
+public Veeder-Root serial format (docs/contract/atg.md).
 
 ## Legal
 
