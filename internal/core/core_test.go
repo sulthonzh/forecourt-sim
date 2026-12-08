@@ -98,6 +98,39 @@ func TestDeliveryOverCapacity(t *testing.T) {
 	}
 }
 
+// TestInboundBoundsRejected: negative prices and non-positive
+// deliveries answer bad_request and leave the state untouched.
+func TestInboundBoundsRejected(t *testing.T) {
+	s, err := Load(defaultDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		act  func() error
+	}{
+		{"negative price", func() error { return s.SetPrice("GAS95", -1) }},
+		{"zero delivery", func() error { return s.Deliver("T1", 0) }},
+		{"negative delivery", func() error { return s.Deliver("T1", -5) }},
+	}
+	for _, tc := range cases {
+		if err := tc.act(); codeOf(t, err) != "bad_request" {
+			t.Fatalf("%s: want bad_request, got %v", tc.name, err)
+		}
+	}
+	if s.Price("GAS95") != 10000 {
+		t.Fatalf("the rejected price must not stick: %d", s.Price("GAS95"))
+	}
+	if s.Stock("T1") != 20000000 {
+		t.Fatalf("the rejected delivery must not move the stock: %d", s.Stock("T1"))
+	}
+	for _, rec := range s.Ledger() {
+		if rec.Kind == "delivery" {
+			t.Fatalf("the rejected delivery must not write a ledger record: %+v", rec)
+		}
+	}
+}
+
 func TestDeliveryLedgerFile(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Load(defaultDoc(), dir)

@@ -131,6 +131,9 @@ func (s *Station) Price(productID string) contract.MinorUnits {
 func (s *Station) SetPrice(productID string, price contract.MinorUnits) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if price < 0 {
+		return errf("bad_request", "price must not be negative, got %d", price)
+	}
 	if _, known := s.prices[productID]; !known {
 		return errf("not_found", "unknown product %s", productID)
 	}
@@ -311,10 +314,14 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 }
 
 // Deliver adds volume to a tank (a refuelling lorry) with a ledger
-// record; it refuses to overflow capacity.
+// record; it refuses to overflow capacity and rejects non-positive
+// volumes.
 func (s *Station) Deliver(tankID string, ml contract.VolumeML) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ml <= 0 {
+		return errf("bad_request", "delivery must be positive, got %d", ml)
+	}
 	if _, known := s.stock[tankID]; !known {
 		return errf("not_found", "unknown tank %s", tankID)
 	}
