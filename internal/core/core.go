@@ -138,6 +138,15 @@ func (s *Station) Ledger() []contract.LedgerRecord {
 	return out
 }
 
+// TankOf is the tank a nozzle draws from.
+func (s *Station) TankOf(nozzleID string) string { return s.tankOf[nozzleID] }
+
+// ProductOf is the product a nozzle dispenses.
+func (s *Station) ProductOf(nozzleID string) string { return s.productOf[nozzleID] }
+
+// Available is stock minus what open sales have already drawn.
+func (s *Station) Available(tankID string) contract.VolumeML { return s.available(tankID) }
+
 // TakeAlarms returns and clears pending alarm records.
 func (s *Station) TakeAlarms() []contract.AlarmData {
 	out := s.alarms
@@ -145,11 +154,18 @@ func (s *Station) TakeAlarms() []contract.AlarmData {
 	return out
 }
 
-// SetOpenDelivered records the delivered volume of the open sale
-// drawing on a tank (the fuelling-point machines report each tick).
+// SetOpenDelivered sets the absolute open-sale volume of a tank.
 func (s *Station) SetOpenDelivered(tankID string, ml contract.VolumeML) {
 	if _, known := s.stock[tankID]; known {
 		s.openSale[tankID] = ml
+	}
+}
+
+// AddOpenDelivered adds a delta to the open-sale volume of a tank
+// (several fuelling points can draw the same tank).
+func (s *Station) AddOpenDelivered(tankID string, delta contract.VolumeML) {
+	if _, known := s.stock[tankID]; known {
+		s.openSale[tankID] += delta
 	}
 }
 
@@ -234,7 +250,6 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 		txn.VolumeML = stock
 	}
 	s.stock[tankID] = stock - txn.VolumeML
-	s.openSale[tankID] = 0
 	tot := s.totals[txn.Nozzle]
 	tot.Nozzle = txn.Nozzle
 	tot.VolumeTotalML += txn.VolumeML

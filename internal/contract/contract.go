@@ -34,6 +34,10 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// TsLayout is the wire timestamp layout: RFC 3339 UTC with mandatory
+// milliseconds and a Z suffix (a superset of the schema pattern).
+const TsLayout = "2006-01-02T15:04:05.000Z"
+
 // StationDocument is the station configuration: products, tanks and
 // fuelling points. It is returned by request.get_station.
 type StationDocument struct {
