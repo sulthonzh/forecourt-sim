@@ -239,6 +239,31 @@ func TestRow18PriceChangeKeepsSnapshot(t *testing.T) {
 	}
 }
 
+// TestRow18bReAuthoriseMidFillKeepsThePrice: a second authorise on a
+// running transaction must not re-capture the live price; the running
+// transaction keeps the price captured at its first authorise.
+func TestRow18bReAuthoriseMidFillKeepsThePrice(t *testing.T) {
+	m, st, _ := setup(t, 666)
+	authFP1(t, m, contract.Preset{Kind: "none"})
+	m.NozzleUp()
+	tickN(m, 10)
+	if err := st.SetPrice("GAS95", 20000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Authorise("FP1.1", contract.Preset{Kind: "none"}, "cashier-1"); err != nil {
+		t.Fatal(err)
+	}
+	tickN(m, 220)
+	m.NozzleDown()
+	txn := lastTxn(t, m)
+	if txn.UnitPriceMinor != 10000 {
+		t.Fatalf("re-authorise mid fill must keep the captured price, got %d", txn.UnitPriceMinor)
+	}
+	if txn.AmountMinor != core.Amount(10000, txn.VolumeML) {
+		t.Fatalf("amount must use the captured price: %d vs %d", txn.AmountMinor, core.Amount(10000, txn.VolumeML))
+	}
+}
+
 func TestRow19TagRidesTheNextTransaction(t *testing.T) {
 	m, _, _ := setup(t, 666)
 	authFP1(t, m, contract.Preset{Kind: "volume", VolumeML: volume(1000)})

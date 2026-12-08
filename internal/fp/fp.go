@@ -271,13 +271,21 @@ func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID stri
 	if nozzleID != "" && nozzleID != m.nozzleID {
 		return contract.AcceptedResult{}, &core.Error{Code: "not_found", Message: "unknown nozzle " + nozzleID}
 	}
-	price, err := m.station.Authorise(m.id, m.nozzleID, preset)
-	if err != nil {
-		return contract.AcceptedResult{}, err
+	price := m.price
+	if m.state != "FILLING" {
+		// a fresh capture; a running transaction keeps the price
+		// captured at its first authorise (controller contract row 18)
+		captured, err := m.station.Authorise(m.id, m.nozzleID, preset)
+		if err != nil {
+			return contract.AcceptedResult{}, err
+		}
+		if preset.Kind == "amount" && preset.AmountMinor != nil && captured == 0 {
+			return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "amount preset needs a price above zero"}
+		}
+		price = captured
 	}
-	if preset.Kind == "amount" && preset.AmountMinor != nil && price == 0 {
-		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "amount preset needs a price above zero"}
-	}
+	// mid fill the preset and stock were validated at the first
+	// authorise; the re-authorise only updates preset and user
 	if !m.authorised {
 		if m.state == "NOZZLE" {
 			// row 5: authorise with the nozzle up starts the flow
