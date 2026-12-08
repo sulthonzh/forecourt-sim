@@ -237,6 +237,9 @@ func writeXRValue(w io.Writer, v any) error {
 // int64, float64, bool, []any or map[string]any.
 type xrValue struct{ Val any }
 
+// UnmarshalXML decodes one <value> element: the first child element
+// names the type; a value with only character data is a string. It
+// leaves the decoder after the value's closing tag.
 func (v *xrValue) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	text := strings.Builder{}
 	for {
@@ -246,7 +249,7 @@ func (v *xrValue) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			val, err := decodeXRValue(d)
+			val, err := decodeXRType(d, t.Name.Local)
 			if err != nil {
 				return err
 			}
@@ -276,40 +279,25 @@ func skipXREnd(d *xml.Decoder, start xml.StartElement) error {
 	}
 }
 
-// decodeXRValue decodes the typed element inside <value> and consumes
-// its end tag.
-func decodeXRValue(d *xml.Decoder) (any, error) {
-	text := strings.Builder{}
-	for {
-		tok, err := d.Token()
+// decodeXRType decodes the typed child of a <value> element: kind is
+// the child's element name. It consumes through the child's end tag.
+func decodeXRType(d *xml.Decoder, kind string) (any, error) {
+	switch kind {
+	case "struct":
+		return decodeXRStruct(d)
+	case "array":
+		return decodeXRArray(d)
+	case "nil":
+		if _, err := decodeXRText(d); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	default:
+		s, err := decodeXRText(d)
 		if err != nil {
 			return nil, err
 		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "struct":
-				return decodeXRStruct(d)
-			case "array":
-				return decodeXRArray(d)
-			case "nil":
-				if _, err := decodeXRText(d); err != nil {
-					return nil, err
-				}
-				return nil, nil
-			default:
-				s, err := decodeXRText(d)
-				if err != nil {
-					return nil, err
-				}
-				return convertXRScalar(t.Name.Local, s)
-			}
-		case xml.CharData:
-			text.Write(t)
-		case xml.EndElement:
-			// the value closed without a type element: implicit string
-			return text.String(), nil
-		}
+		return convertXRScalar(kind, s)
 	}
 }
 
@@ -486,23 +474,24 @@ func xrMoney(t *testing.T, v any) int64 {
 }
 
 // odooEndpoint resolves the odoo XML-RPC base URL: FORECOURT_SIM_ODOO_URL
-// points at an already running server. The container bootstrap that
-// starts Odoo on the docker engine lands in the wiring commit.
+// points at an already running server; otherwise the container
+// bootstrap starts one on the docker engine.
 func odooEndpoint(t *testing.T) string {
 	t.Helper()
 	if u := os.Getenv(odooURLEnv); u != "" {
 		return strings.TrimRight(u, "/")
 	}
-	t.Fatalf("%s must point at a running Odoo Community server", odooURLEnv)
-	return ""
+	return bootOdooContainers(t)
 }
 
-// odooIDR returns the id of the IDR currency, creating or activating
-// it when a minimal database lacks it.
+// odooIDR returns the id of the IDR currency, activating or creating
+// it when the minimal database ships it inactive.
 func odooIDR(t *testing.T, c *odooClient) int64 {
 	t.Helper()
 	found := xrSlice(t, c.execute(t, "res.currency", "search",
-		[]any{[]any{[]any{"name", "=", "IDR"}}}, map[string]any{"limit": 1}))
+		[]any{[]any{[]any{"name", "=", "IDR"}}},
+		// inactive records are invisible to search by default
+		map[string]any{"limit": 1, "context": map[string]any{"active_test": false}}))
 	if len(found) == 1 {
 		id := xrInt(t, found[0])
 		c.execute(t, "res.currency", "write",
@@ -599,8 +588,9 @@ func odooCreateSaleOrder(t *testing.T, c *odooClient, partner, pricelist, produc
 		"price_unit":      float64(txn.UnitPriceMinor),
 		"name": fmt.Sprintf("Diesel %d mL, forecourt transaction %d",
 			txn.VolumeML, txn.TransactionID),
-		// no taxes: the order total must equal the pump amount
-		"tax_id": []any{[]any{int64(6), int64(0), []any{}}},
+		// odoo 20 precomputes line taxes from the company default; an
+		// empty list keeps the order total at the pump amount
+		"tax_ids": []any{},
 	}
 	if uom := odooLitreUom(t, c); uom != 0 {
 		line["product_uom"] = uom
