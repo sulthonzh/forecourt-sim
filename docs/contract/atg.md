@@ -46,9 +46,11 @@ single precision value (nibble 1 through 8 in order; 461C4000 is
 narrows the gauge wire: volumes above 16,777,216 mL round in 2 mL
 steps, and the step widens as the value grows; the station ledger
 stays exact in integer milli-litres, only the wire narrows. Dates are
-packed YYMMDDHHmm. Tank selectors TT are two decimal digits, 00 for all
-tanks; a selector past the configured tanks comes back filled with
-question marks.
+packed YYMMDDHHmm. Tank selectors TT are two decimal digits, 00 for
+all tanks. A selector past the configured tanks gets the question-mark
+fill from I201 and I231 only; I202 answers the unknown tank with its
+number, a question-mark product code and a zero delivery count; I204,
+I205 and I206 return the date alone.
 
 ## Implemented function codes
 
