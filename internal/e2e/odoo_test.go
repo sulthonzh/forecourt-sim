@@ -659,6 +659,19 @@ func waitForFile(t *testing.T, path string) {
 	}
 }
 
+// quarterWindow maps an odoo datetime stamp ("YYYY-MM-DD HH:MM:SS",
+// stored in UTC) onto the bounds of the calendar quarter holding it.
+func quarterWindow(stamp string) (string, string) {
+	const layout = "2006-01-02 15:04:05"
+	ts, err := time.Parse(layout, stamp)
+	if err != nil {
+		panic("odoo date_order " + stamp + ": " + err.Error())
+	}
+	start := time.Date(ts.Year(), time.Month(((int(ts.Month())-1)/3)*3+1), 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 3, 0)
+	return start.Format(layout), end.Format(layout)
+}
+
 // TestOdooSaleReconciles proves one simulated sale against a real
 // Odoo Community server: the tank stock moves by the sold volume and
 // the odoo sale order carries the exact simulator amount.
@@ -831,6 +844,47 @@ func TestOdooSaleReconciles(t *testing.T) {
 	t.Logf("RECONCILIATION: receipt for transaction %d carries %q and %q and rides sale.order %d as ir.attachment %d",
 		txn.TransactionID, volumeText, amountText, orderID, attachID)
 	printer.conn.Close()
+
+	// the quarterly report leg: the sale order lines of the quarter
+	// holding this sale aggregate to exactly what request.get_totals
+	// reports for the fuelling point
+	oback = xrSlice(t, oc.execute(t, "sale.order", "read",
+		[]any{[]any{orderID}}, map[string]any{"fields": []any{"date_order"}}))
+	if len(oback) != 1 {
+		t.Fatalf("odoo sale order read back: %v", oback)
+	}
+	dateOrder := xrStr(t, xrMap(t, oback[0])["date_order"])
+	quarterStart, quarterEnd := quarterWindow(dateOrder)
+	lback := xrSlice(t, oc.execute(t, "sale.order.line", "search_read", []any{[]any{
+		[]any{"product_id", "=", product},
+		[]any{"order_id.date_order", ">=", quarterStart},
+		[]any{"order_id.date_order", "<", quarterEnd},
+	}}, map[string]any{"fields": []any{"product_uom_qty", "price_subtotal"}}))
+	if len(lback) != 1 {
+		t.Fatalf("the quarter must hold exactly one sale order line, got %d", len(lback))
+	}
+	var quarterML int64
+	var quarterMinor int64
+	for _, row := range lback {
+		m := xrMap(t, row)
+		quarterML += int64(math.Round(xrFloat(t, m["product_uom_qty"]) * 1000))
+		quarterMinor += xrMoney(t, m["price_subtotal"])
+	}
+	// the closed transaction emits its fp_state after the event.transaction
+	// the loop above consumed; drop the queued frames before the totals read
+	pos.drain()
+	resp = pos.request("o4", "request.get_totals", contract.TotalsQuery{Nozzle: "FP1.1"})
+	decodeData(t, resp, &rd)
+	var tot contract.TotalsResult
+	if err := json.Unmarshal(rd.Result, &tot); err != nil {
+		t.Fatal(err)
+	}
+	if quarterML != int64(tot.VolumeTotalML) || quarterMinor != int64(tot.AmountTotalMinor) {
+		t.Fatalf("quarter totals %d mL / %d IDR do not reconcile with the gauge totals %d mL / %d IDR",
+			quarterML, quarterMinor, tot.VolumeTotalML, tot.AmountTotalMinor)
+	}
+	t.Logf("RECONCILIATION: quarter %s to %s aggregates %d mL and %d IDR, equal to request.get_totals FP1.1",
+		quarterStart, quarterEnd, quarterML, quarterMinor)
 
 	t.Logf("RECONCILIATION: sold %d mL for %d IDR at %d IDR per litre",
 		txn.VolumeML, txn.AmountMinor, txn.UnitPriceMinor)
