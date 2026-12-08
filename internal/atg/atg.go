@@ -3,6 +3,7 @@ package atg
 import (
 	"bufio"
 	"net"
+	"strconv"
 	"sync"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
@@ -170,40 +171,51 @@ func upperCode(code string) string {
 
 // answer builds the response for a known function code in the
 // requested format, or nil when the code is not one the gauge
-// answers.
+// answers. The in-tank reports carry a two digit selector: 00 selects
+// every tank, any other number selects that tank.
 func (g *Gauge) answer(upper string, computer bool) []byte {
 	code := upperLower(upper, computer)
+	packed := func(data string, display []string) []byte {
+		if computer {
+			return BuildResponse(code, data)
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(display)))
+	}
 	switch upper {
 	case "I10100":
-		if computer {
-			return BuildResponse(code, g.systemStatusData())
-		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.systemStatusDisplay())))
+		return packed(g.systemStatusData(), g.systemStatusDisplay())
 	case "I10300":
-		if computer {
-			return BuildResponse(code, g.systemIDData())
-		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.systemIDDisplay())))
+		return packed(g.systemIDData(), g.systemIDDisplay())
 	case "I11100":
-		if computer {
-			return BuildResponse(code, g.alarmHistoryData(true))
-		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.alarmHistoryDisplay("PRIORITY ALARM HISTORY REPORT", true))))
+		return packed(g.alarmHistoryData(true),
+			g.alarmHistoryDisplay("PRIORITY ALARM HISTORY REPORT", true))
 	case "I11200":
-		if computer {
-			return BuildResponse(code, g.alarmHistoryData(false))
-		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.alarmHistoryDisplay("NON PRIORITY ALARM HISTORY REPORT", false))))
+		return packed(g.alarmHistoryData(false),
+			g.alarmHistoryDisplay("NON PRIORITY ALARM HISTORY REPORT", false))
 	case "I11300":
-		if computer {
-			return BuildResponse(code, g.activeAlarmsData())
-		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.activeAlarmsDisplay())))
+		return packed(g.activeAlarmsData(), g.activeAlarmsDisplay())
 	case "I11400":
-		if computer {
-			return BuildResponse(code, g.clearedAlarmsData())
+		return packed(g.clearedAlarmsData(), g.clearedAlarmsDisplay())
+	}
+	if len(upper) == 6 {
+		if selector, err := strconv.Atoi(upper[4:6]); err == nil {
+			switch upper[:4] {
+			case "I201":
+				return packed(g.inventoryData(selector), g.inventoryDisplay())
+			case "I202":
+				return packed(g.deliveryData(selector), g.deliveryDisplay())
+			case "I204":
+				return packed(g.shiftData(selector), g.shiftDisplay())
+			case "I205":
+				return packed(g.tankStatusData(selector), g.tankStatusDisplay())
+			case "I206":
+				return packed(g.tankAlarmHistoryData(selector), g.tankAlarmHistoryDisplay())
+			case "I231":
+				return packed(g.fullInventoryData(selector), g.fullInventoryDisplay())
+			case "I406":
+				return packed(g.relayStatusData(), g.relayStatusDisplay())
+			}
 		}
-		return BuildDisplayResponse(code, string(buildDisplay(g.clearedAlarmsDisplay())))
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
 )
 
 // The gauge derives its alarms from the station core's tank state at
@@ -105,16 +107,6 @@ func (g *Gauge) tankNo(id string) int {
 		}
 	}
 	return tankNumber(id, 1)
-}
-
-// tankByNo resolves a wire tank number to a tank id (00 means all).
-func (g *Gauge) tankByNo(no int) string {
-	for _, t := range g.doc.Tanks {
-		if g.tankNo(t.ID) == no {
-			return t.ID
-		}
-	}
-	return ""
 }
 
 // productCode assigns each product a single printable character in
@@ -315,7 +307,395 @@ func (g *Gauge) clearedAlarmsDisplay() []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf(" T %d %-20s %-14s %-6s %s",
-			r.alarm.tankNo, "PRODUCT", alarmTypeName(r.alarm.typeno), "CLEAR", alarmDate(r.ts)))
+			r.alarm.tankNo, g.productName(r.alarm.tankID), alarmTypeName(r.alarm.typeno), "CLEAR", alarmDate(r.ts)))
 	}
 	return lines
+}
+
+// The tank probe model: a linear stick over a full scale of 300
+// (centimetres at full capacity), a water free tank at a fixed 25
+// degree product temperature, and no temperature compensation, so the
+// TC volume mirrors the volume. Volumes travel in the station's
+// milli-litre units. Mass and density are not modelled (zero fields).
+const (
+	probeFullScale = 300.0
+	productTemp    = 25.0
+)
+
+// tankFloats is the seven field probe reading of one tank: volume, TC
+// volume, ullage, height, water, temperature, water volume.
+func (g *Gauge) tankFloats(t contract.Tank) string {
+	vol := float64(g.core.Stock(t.ID))
+	cap := float64(g.core.Capacity(t.ID))
+	height := probeFullScale * vol / cap
+	var b strings.Builder
+	b.WriteString(FormatFloat(vol))
+	b.WriteString(FormatFloat(vol)) // TC volume mirrors the volume
+	b.WriteString(FormatFloat(cap - vol))
+	b.WriteString(FormatFloat(height))
+	b.WriteString(FormatFloat(0)) // water
+	b.WriteString(FormatFloat(productTemp))
+	b.WriteString(FormatFloat(0)) // water volume
+	return b.String()
+}
+
+// tankRecord is one packed I201 record: TT, the product code, the
+// status bits, the field count and the probe floats. A record for a
+// tank the console does not know is filled with question marks.
+func (g *Gauge) tankRecord(no int, t contract.Tank, known bool) string {
+	if !known {
+		return fmt.Sprintf("%02d?", no) + "????07" + strings.Repeat("????????", 7)
+	}
+	rec := fmt.Sprintf("%02d%c", g.tankNo(t.ID), g.productCode(t.ProductID))
+	rec += FormatStatusBits(0) // delivery and leak test in progress are not modelled
+	rec += "07"
+	return rec + g.tankFloats(t)
+}
+
+// tankKnown reports whether a wire tank number belongs to a
+// configured tank.
+func (g *Gauge) tankKnown(no int) bool {
+	for _, t := range g.doc.Tanks {
+		if g.tankNo(t.ID) == no {
+			return true
+		}
+	}
+	return false
+}
+
+// inventoryData is the packed I201 body: the date, then one record
+// per selected tank (00 selects all of them).
+func (g *Gauge) inventoryData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		s += g.tankRecord(selector, t, true)
+	}
+	if selector != 0 && !g.tankKnown(selector) {
+		s += g.tankRecord(selector, contract.Tank{}, false)
+	}
+	return s
+}
+
+// fullRecord is one packed I231 record: the I201 fields plus the full
+// volume, net volume, TC net volume, mass, density and TC density.
+func (g *Gauge) fullRecord(no int, t contract.Tank, known bool) string {
+	if !known {
+		return fmt.Sprintf("%02d?", no) + "????0D" + strings.Repeat("????????", 13)
+	}
+	vol := float64(g.core.Stock(t.ID))
+	cap := float64(g.core.Capacity(t.ID))
+	rec := fmt.Sprintf("%02d%c", g.tankNo(t.ID), g.productCode(t.ProductID))
+	rec += FormatStatusBits(0)
+	rec += "0D"
+	rec += g.tankFloats(t)
+	rec += FormatFloat(cap) // full volume
+	rec += FormatFloat(vol) // net volume mirrors the volume (no water)
+	rec += FormatFloat(vol) // TC net volume
+	rec += FormatFloat(0)   // mass
+	rec += FormatFloat(0)   // density
+	rec += FormatFloat(0)   // TC density
+	return rec
+}
+
+// fullInventoryData is the packed I231 body.
+func (g *Gauge) fullInventoryData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		s += g.fullRecord(selector, t, true)
+	}
+	if selector != 0 && !g.tankKnown(selector) {
+		s += g.fullRecord(selector, contract.Tank{}, false)
+	}
+	return s
+}
+
+// tankDelivery is one simulated delivery record of a tank.
+type tankDelivery struct {
+	startVol, endVol float64
+	start, end       time.Time
+}
+
+// deliveriesFor walks the ledger and reconstructs the delivery
+// history of one tank: the stock before and after each delivery, from
+// the opening balance and the movements the ledger records. The
+// simulator records one instant per delivery, so the start and end
+// stamps match.
+func (g *Gauge) deliveriesFor(tankID string) []tankDelivery {
+	balance := 0.0
+	var out []tankDelivery
+	for _, rec := range g.core.Ledger() {
+		if rec.Tank != tankID {
+			continue
+		}
+		switch rec.Kind {
+		case "opening":
+			balance += float64(rec.VolumeML)
+		case "delivery":
+			ts := parseLedgerTs(rec.Ts, g.clk.Epoch())
+			out = append(out, tankDelivery{
+				startVol: balance,
+				endVol:   balance + float64(rec.VolumeML),
+				start:    ts,
+				end:      ts,
+			})
+			balance += float64(rec.VolumeML)
+		case "sale":
+			balance -= float64(rec.VolumeML)
+		}
+	}
+	return out
+}
+
+// parseLedgerTs reads a ledger timestamp; a record without a stamp
+// falls back to the clock epoch.
+func parseLedgerTs(s string, epoch time.Time) time.Time {
+	if t, err := time.Parse(contract.TsLayout, s); err == nil {
+		return t
+	}
+	return epoch
+}
+
+// heightOf is the probe height of a volume in one tank.
+func (g *Gauge) heightOf(t contract.Tank, vol float64) float64 {
+	return probeFullScale * vol / float64(g.core.Capacity(t.ID))
+}
+
+// deliveryRecord is one packed I202 record: TT, the product code, the
+// delivery count, then per delivery the start and end stamps, the
+// field count and ten floats (start volume, start TC, start water,
+// start temp, end volume, end TC, end water, end temp, start height,
+// end height).
+func (g *Gauge) deliveryRecord(t contract.Tank, deliveries []tankDelivery) string {
+	rec := fmt.Sprintf("%02d%c", g.tankNo(t.ID), g.productCode(t.ProductID))
+	rec += fmt.Sprintf("%02d", len(deliveries))
+	for _, d := range deliveries {
+		rec += FormatDate(d.start) + FormatDate(d.end)
+		rec += "0A"
+		rec += FormatFloat(d.startVol)
+		rec += FormatFloat(d.startVol) // TC mirrors
+		rec += FormatFloat(0)          // starting water
+		rec += FormatFloat(productTemp)
+		rec += FormatFloat(d.endVol)
+		rec += FormatFloat(d.endVol) // TC mirrors
+		rec += FormatFloat(0)        // ending water
+		rec += FormatFloat(productTemp)
+		rec += FormatFloat(g.heightOf(t, d.startVol))
+		rec += FormatFloat(g.heightOf(t, d.endVol))
+	}
+	return rec
+}
+
+// deliveryData is the packed I202 body.
+func (g *Gauge) deliveryData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		s += g.deliveryRecord(t, g.deliveriesFor(t.ID))
+	}
+	if selector != 0 && !g.tankKnown(selector) {
+		s += fmt.Sprintf("%02d?", selector) + "00"
+	}
+	return s
+}
+
+// shiftRecord is one packed I204 record: TT, the product code, the
+// shift number, the field count and thirteen floats. The simulator
+// runs shift 01 and does not model shift rollover: the starting
+// values mirror the current reading and the total value is zero.
+func (g *Gauge) shiftRecord(t contract.Tank) string {
+	rec := fmt.Sprintf("%02d%c", g.tankNo(t.ID), g.productCode(t.ProductID))
+	rec += "01" // shift number
+	rec += "0D"
+	vol := float64(g.core.Stock(t.ID))
+	cap := float64(g.core.Capacity(t.ID))
+	ullage := cap - vol
+	height := probeFullScale * vol / cap
+	for _, v := range []float64{
+		vol, ullage, vol, height, 0, productTemp, // shift start
+		vol, ullage, vol, height, 0, productTemp, // ending values
+		0, // total value
+	} {
+		rec += FormatFloat(v)
+	}
+	return rec
+}
+
+// shiftData is the packed I204 body.
+func (g *Gauge) shiftData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		s += g.shiftRecord(t)
+	}
+	return s
+}
+
+// tankStatusData is the packed I205 body: per tank the active alarm
+// count in hex followed by the alarm type numbers.
+func (g *Gauge) tankStatusData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		s += fmt.Sprintf("%02d", g.tankNo(t.ID))
+		var types []string
+		if a, ok := g.active[t.ID]; ok {
+			types = append(types, fmt.Sprintf("%02X", a.typeno))
+		}
+		s += fmt.Sprintf("%02X", len(types))
+		for _, typeno := range types {
+			s += typeno
+		}
+	}
+	return s
+}
+
+// tankAlarmHistoryData is the packed I206 body: per tank the number
+// of history occurrences in decimal, then per occurrence the stamp
+// and the alarm type in four hex digits.
+func (g *Gauge) tankAlarmHistoryData(selector int) string {
+	s := FormatDate(g.clk.Now())
+	for _, t := range g.doc.Tanks {
+		if selector != 0 && g.tankNo(t.ID) != selector {
+			continue
+		}
+		var occurred []alarmRecord
+		for _, r := range g.history {
+			if r.alarm.tankID == t.ID && r.state == alarmStateOccurred {
+				occurred = append(occurred, r)
+			}
+		}
+		s += fmt.Sprintf("%02d", g.tankNo(t.ID))
+		s += fmt.Sprintf("%02d", len(occurred))
+		for _, r := range occurred {
+			s += FormatDate(r.ts) + fmt.Sprintf("%04X", r.alarm.typeno)
+		}
+	}
+	return s
+}
+
+// relayStatusData is the packed I406 body: the date followed by one
+// relay status pair per relay. The simulator has no relays, so the
+// report carries the date only.
+func (g *Gauge) relayStatusData() string {
+	return FormatDate(g.clk.Now())
+}
+
+// reportHead starts a display report: the date line, the station
+// headers and the title.
+func (g *Gauge) reportHead(title string) []string {
+	lines := append([]string{g.displayDateLine()}, g.headerLines()...)
+	return append(lines, " "+title)
+}
+
+// inventoryDisplay is the display I201 body.
+func (g *Gauge) inventoryDisplay() []string {
+	lines := append(g.reportHead("INVENTORY REPORT"),
+		" TANK PRODUCT                   VOLUME TC VOLUME   ULLAGE   HEIGHT   WATER    TEMP")
+	for _, t := range g.doc.Tanks {
+		vol := float64(g.core.Stock(t.ID))
+		cap := float64(g.core.Capacity(t.ID))
+		lines = append(lines, fmt.Sprintf(" %4d %-20s %12.0f %9.0f %8.0f %8.2f %6.2f %6.2f",
+			g.tankNo(t.ID), g.productName(t.ID), vol, vol, cap-vol,
+			g.heightOf(t, vol), 0.0, productTemp))
+	}
+	return lines
+}
+
+// deliveryDisplay is the display I202 body.
+func (g *Gauge) deliveryDisplay() []string {
+	lines := append(g.reportHead("DELIVERY REPORT"),
+		" TANK     PRODUCT                INCREASE    DATE     TIME      VOLUME")
+	for _, t := range g.doc.Tanks {
+		deliveries := g.deliveriesFor(t.ID)
+		if len(deliveries) == 0 {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(" TANK   %3d %-20s", g.tankNo(t.ID), g.productName(t.ID)))
+		for _, d := range deliveries {
+			lines = append(lines,
+				fmt.Sprintf("      START: %s %12.0f", alarmDate(d.start), d.startVol),
+				fmt.Sprintf("        END: %s %12.0f", alarmDate(d.end), d.endVol),
+				fmt.Sprintf("     AMOUNT: %18.0f", d.endVol-d.startVol))
+		}
+	}
+	return lines
+}
+
+// shiftDisplay is the display I204 body.
+func (g *Gauge) shiftDisplay() []string {
+	lines := append(g.reportHead("SHIFT REPORT"),
+		" TANK PRODUCT                    VOLUME (shift 01 start and current)")
+	for _, t := range g.doc.Tanks {
+		vol := float64(g.core.Stock(t.ID))
+		lines = append(lines, fmt.Sprintf(" %4d %-20s %12.0f",
+			g.tankNo(t.ID), g.productName(t.ID), vol))
+	}
+	return lines
+}
+
+// tankStatusDisplay is the display I205 body.
+func (g *Gauge) tankStatusDisplay() []string {
+	lines := append(g.reportHead("STATUS REPORT"), " TANK")
+	for _, t := range g.doc.Tanks {
+		if a, ok := g.active[t.ID]; ok {
+			lines = append(lines, fmt.Sprintf(" %4d %s", g.tankNo(t.ID), alarmTypeName(a.typeno)))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf(" %4d ALL FUNCTIONS NORMAL", g.tankNo(t.ID)))
+	}
+	return lines
+}
+
+// tankAlarmHistoryDisplay is the display I206 body.
+func (g *Gauge) tankAlarmHistoryDisplay() []string {
+	lines := append(g.reportHead("TANK ALARM HISTORY"),
+		" TANK     PRODUCT               ALARM TYPE           DATE     TIME")
+	for _, t := range g.doc.Tanks {
+		var occurred []alarmRecord
+		for _, r := range g.history {
+			if r.alarm.tankID == t.ID && r.state == alarmStateOccurred {
+				occurred = append(occurred, r)
+			}
+		}
+		if len(occurred) == 0 {
+			continue
+		}
+		for _, r := range occurred {
+			lines = append(lines, fmt.Sprintf(" TANK %d %-20s %-20s %s",
+				r.alarm.tankNo, g.productName(t.ID), alarmTypeName(r.alarm.typeno), alarmDate(r.ts)))
+		}
+	}
+	return lines
+}
+
+// fullInventoryDisplay is the display I231 body.
+func (g *Gauge) fullInventoryDisplay() []string {
+	lines := append(g.reportHead("FULL INVENTORY REPORT"),
+		" TANK PRODUCT                     VOLUME    ULLAGE   HEIGHT   WATER    TEMP   FULL VOLUME")
+	for _, t := range g.doc.Tanks {
+		vol := float64(g.core.Stock(t.ID))
+		cap := float64(g.core.Capacity(t.ID))
+		lines = append(lines, fmt.Sprintf(" %4d %-20s %12.0f %10.0f %8.2f %6.2f %6.2f %12.0f",
+			g.tankNo(t.ID), g.productName(t.ID), vol, cap-vol,
+			g.heightOf(t, vol), 0.0, productTemp, cap))
+	}
+	return lines
+}
+
+// relayStatusDisplay is the display I406 body. The simulator has no
+// relays, so the report carries the title only.
+func (g *Gauge) relayStatusDisplay() []string {
+	return append(g.reportHead("RELAY STATUS"), " RELAY STATUS: NONE")
 }
