@@ -100,6 +100,9 @@ func Load(doc contract.StationDocument, dataDir string) (*Station, error) {
 		}
 	}
 	for _, fp := range doc.FuellingPoints {
+		if len(fp.Nozzles) == 0 {
+			return nil, errf("bad_config", "fuelling point %s has no nozzles", fp.ID)
+		}
 		for _, n := range fp.Nozzles {
 			if _, dup := s.productOf[n.ID]; dup {
 				return nil, errf("bad_config", "duplicate nozzle %s", n.ID)

@@ -68,6 +68,23 @@ func TestAmountTable(t *testing.T) {
 	}
 }
 
+// TestLoadRejectsEmptyNozzles: a fuelling point with no nozzles is a
+// config error, not a panic later in the assembly.
+func TestLoadRejectsEmptyNozzles(t *testing.T) {
+	doc := defaultDoc()
+	doc.FuellingPoints = append(doc.FuellingPoints, contract.FuellingPoint{ID: "FP5", Label: "5", Nozzles: nil})
+	_, err := Load(doc, "")
+	if err == nil {
+		t.Fatal("an empty nozzles array must be a config error")
+	}
+	if codeOf(t, err) != "bad_config" {
+		t.Fatalf("want bad_config, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "FP5") {
+		t.Fatalf("the error must name the fuelling point: %v", err)
+	}
+}
+
 func TestOpeningLedger(t *testing.T) {
 	s, err := Load(defaultDoc(), "")
 	if err != nil {
