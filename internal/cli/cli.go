@@ -194,20 +194,33 @@ func serve(l listenFlags, c app.Component) (int, error) {
 	return st.Serve(context.Background())
 }
 
-func runRecorder(args []string) (int, error) {
+// recorderFlags are the recorder proxy's flags.
+type recorderFlags struct {
+	listen, target, out, endpoint *string
+}
+
+// recorderFlagSet registers the recorder proxy's flags.
+func recorderFlagSet() (*flag.FlagSet, *recorderFlags) {
 	fs := flag.NewFlagSet("recorder", flag.ContinueOnError)
-	listen := fs.String("listen", Loopback+":17501", "proxy listen address")
-	target := fs.String("target", "", "target address to forward to (required)")
-	out := fs.String("out", "capture.ndjson", "transcript output path")
-	endpoint := fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer")
+	f := &recorderFlags{
+		listen:   fs.String("listen", Loopback+":17501", "proxy listen address"),
+		target:   fs.String("target", "", "target address to forward to (required)"),
+		out:      fs.String("out", "capture.ndjson", "transcript output path"),
+		endpoint: fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+	}
+	return fs, f
+}
+
+func runRecorder(args []string) (int, error) {
+	fs, f := recorderFlagSet()
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
-	if *target == "" {
+	if *f.target == "" {
 		fmt.Fprintln(stderrWriter, "recorder: -target is required")
 		return 2, nil
 	}
-	return recording.Proxy(context.Background(), *listen, *target, *out, *endpoint)
+	return recording.Proxy(context.Background(), *f.listen, *f.target, *f.out, *f.endpoint)
 }
 
 func runReplay(args []string) (int, error) {

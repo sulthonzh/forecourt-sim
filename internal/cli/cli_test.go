@@ -115,16 +115,26 @@ func TestEveryDefaultAddressBindsLoopback(t *testing.T) {
 			t.Fatalf("%s default %q must bind the loopback interface", name, got)
 		}
 	}
+	// every component listener: its device address and its own
+	// control-plane address default to loopback
 	for name, c := range components {
 		var cl listenFlags
 		cfs := componentFlagSet(name, &cl)
-		got := cfs.Lookup("addr").DefValue
-		if got != c.devAddr || !strings.HasPrefix(got, "127.0.0.1:") {
+		for _, flagName := range []string{"addr", "control-addr"} {
+			got := cfs.Lookup(flagName).DefValue
+			if !strings.HasPrefix(got, "127.0.0.1:") {
+				t.Fatalf("%s %s default %q must bind the loopback interface", name, flagName, got)
+			}
+		}
+		if got := cfs.Lookup("addr").DefValue; got != c.devAddr {
 			t.Fatalf("%s default %q must be its loopback address %s", name, got, c.devAddr)
 		}
 	}
-	var rl listenFlags
-	_ = rl
+	// the recorder proxy listens on loopback too
+	rfs, _ := recorderFlagSet()
+	if got := rfs.Lookup("listen").DefValue; !strings.HasPrefix(got, "127.0.0.1:") {
+		t.Fatalf("recorder -listen default %q must bind the loopback interface", got)
+	}
 }
 
 func TestOptionsRoutesTheComponentAddress(t *testing.T) {
