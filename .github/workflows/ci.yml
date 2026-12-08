@@ -12,8 +12,10 @@ permissions:
 
 jobs:
   go:
-    # fork pull requests skip CI: they would run untrusted code on the engine
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # the fork guard skips fork pull requests; the durable control for a
+    # public repository is hosted runners (see the Publication section
+    # in AGENTS.md)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.25-bookworm
     timeout-minutes: 20
@@ -33,8 +35,10 @@ jobs:
           diff /tmp/matrix.md docs/faithfulness-matrix.md
 
   python-client:
-    # fork pull requests skip CI: they would run untrusted code on the engine
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # the fork guard skips fork pull requests; the durable control for a
+    # public repository is hosted runners (see the Publication section
+    # in AGENTS.md)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: python:3.12-bookworm
     timeout-minutes: 10
@@ -55,8 +59,10 @@ jobs:
           python clients/python/live_exchange.py 127.0.0.1 17001
 
   typescript-client:
-    # fork pull requests skip CI: they would run untrusted code on the engine
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # the fork guard skips fork pull requests; the durable control for a
+    # public repository is hosted runners (see the Publication section
+    # in AGENTS.md)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: node:22-bookworm
     timeout-minutes: 15
@@ -65,8 +71,10 @@ jobs:
       - run: cd clients/typescript && npm ci && npm run build && npm test
 
   odoo-integration:
-    # fork pull requests skip CI: they would run untrusted code on the engine
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # the fork guard skips fork pull requests; the durable control for a
+    # public repository is hosted runners (see the Publication section
+    # in AGENTS.md)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.25-bookworm
     timeout-minutes: 30
