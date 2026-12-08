@@ -24,9 +24,9 @@ to a device port answers error code unknown_type.
 | /scenarios | POST | {"name": string} | starts a built-in scenario from now |
 | /snapshots | GET | none | the list of snapshots |
 | /snapshots | POST | {"name": string} (optional) | the created snapshot (id, ts, clock_nanos) |
-| /reset | POST | resetInput (snapshot_id optional) | the restored snapshot or {"initial":true} |
+| /reset | POST | resetInput (snapshot_id optional) | {"restored":true,"clock_nanos":nanos} |
 | /oracle | GET | none | oracleReport: per tank opening, delivered, sold, expected, gauge, variance, stale |
-| /recordings | GET | none | recorder status (recording target, records written) |
+| /recordings | GET | none | recorder status ({"recording":bool,"path":string}) |
 
 Errors are `{"error":{"code","message"}}` with status 400 (bad input)
 or 404 (unknown path or resource). All bodies are JSON. A
