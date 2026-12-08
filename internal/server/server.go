@@ -79,9 +79,32 @@ func WriteFrame(w io.Writer, env contract.Envelope) error {
 	return err
 }
 
-// Handler processes one envelope with the connection's request-id
-// memory; a nil response with a nil error sends nothing.
-type Handler func(env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error)
+// Conn is a served connection: handlers may write frames themselves
+// (the fcc does, so responses honour the mute queue).
+type Conn interface {
+	WriteFrame(env contract.Envelope) error
+	ID() int64
+}
+
+type tcpConn struct {
+	c  net.Conn
+	mu sync.Mutex
+	id int64
+}
+
+func (t *tcpConn) WriteFrame(env contract.Envelope) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return WriteFrame(t.c, env)
+}
+
+func (t *tcpConn) ID() int64 { return t.id }
+
+// Handler processes one envelope with the connection handle and the
+// connection's request-id memory. A nil response with a nil error
+// sends nothing (the handler already wrote its frames); a handler
+// error answers a response with ok:false and code internal_error.
+type Handler func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error)
 
 // ConnMemory is the per-connection request-id memory: the stored
 // original responses of a connection, FIFO eviction past 4096 entries.
@@ -123,48 +146,54 @@ func (m *ConnMemory) Lookup(id string) (contract.Envelope, bool) {
 
 func itoa(i int) string { return strconv.Itoa(i) }
 
-// Serve opens a listener and serves one goroutine per connection with
-// a per-connection write mutex. Handler errors answer a response with
-// ok:false and code internal_error. The caller stops the listener by
-// closing it.
-func Serve(addr string, handler Handler, onConn, onDrop func()) (net.Listener, error) {
+// Serve opens a listener and serves one goroutine per connection.
+// onConn receives the connection (the fcc registers it as a
+// subscriber); onDrop fires when it closes. The caller stops the
+// listener by closing it.
+func Serve(addr string, handler Handler, onConn func(Conn), onDrop func(Conn)) (net.Listener, error) {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
+	var nextID int64
+	var idMu sync.Mutex
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
+			idMu.Lock()
+			nextID++
+			id := nextID
+			idMu.Unlock()
+			c := &tcpConn{c: conn, id: id}
 			if onConn != nil {
-				onConn()
+				onConn(c)
 			}
-			go func(c net.Conn) {
+			go func(cc *tcpConn) {
 				defer func() {
-					c.Close()
+					cc.c.Close()
 					if onDrop != nil {
-						onDrop()
+						onDrop(cc)
 					}
 				}()
-				serveConn(c, handler)
-			}(conn)
+				serveConn(cc, handler)
+			}(c)
 		}
 	}()
 	return l, nil
 }
 
-func serveConn(conn net.Conn, handler Handler) {
+func serveConn(c *tcpConn, handler Handler) {
 	mem := NewConnMemory()
-	var writeMu sync.Mutex
-	r := bufio.NewReader(conn)
+	r := bufio.NewReader(c.c)
 	for {
 		env, err := ReadFrame(r)
 		if err != nil {
 			return
 		}
-		resp, herr := handler(env, mem)
+		resp, herr := handler(c, env, mem)
 		if herr != nil {
 			data, _ := json.Marshal(contract.ResponseData{
 				OK:    false,
@@ -181,10 +210,7 @@ func serveConn(conn net.Conn, handler Handler) {
 		if resp == nil {
 			continue
 		}
-		writeMu.Lock()
-		err = WriteFrame(conn, *resp)
-		writeMu.Unlock()
-		if err != nil {
+		if err := c.WriteFrame(*resp); err != nil {
 			return
 		}
 	}

@@ -105,7 +105,7 @@ func TestFrameTooLarge(t *testing.T) {
 }
 
 func TestServeAnswersInternalErrorOnHandlerFailure(t *testing.T) {
-	l, err := Serve("127.0.0.1:0", func(env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
+	l, err := Serve("127.0.0.1:0", func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
 		return nil, errBoom{}
 	}, nil, nil)
 	if err != nil {
@@ -139,7 +139,7 @@ type errBoom struct{}
 func (errBoom) Error() string { return "boom" }
 
 func TestLoopbackEphemeralPort(t *testing.T) {
-	l, err := Serve("127.0.0.1:0", func(env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
+	l, err := Serve("127.0.0.1:0", func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
 		return nil, nil
 	}, nil, nil)
 	if err != nil {
