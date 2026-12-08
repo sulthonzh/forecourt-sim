@@ -25,6 +25,7 @@ type Service struct {
 	seq      int64
 	mute     bool
 	hooks    Hooks
+	capture  func(contract.Envelope)
 	sinks    map[int64]*tcpSink
 	nextSink int64
 }
@@ -409,12 +410,27 @@ func (s *Service) dropSink(conn server.Conn) {
 	s.mu.Unlock()
 }
 
+// SetCapture collects every event emitted outside the dispatch path
+// (control actions, flow ticks); the replay engine captures its
+// produced outputs this way.
+func (s *Service) SetCapture(fn func(contract.Envelope)) {
+	s.mu.Lock()
+	s.capture = fn
+	s.mu.Unlock()
+}
+
 // EmitEvent stamps one machine event with the station wide seq and
 // fans it out to the subscriber sinks (control actions and flow ticks
 // drive the machines outside the dispatch path).
 func (s *Service) EmitEvent(ev contract.Envelope) {
 	stamped := ev
 	s.stamp(&stamped)
+	s.mu.Lock()
+	capture := s.capture
+	s.mu.Unlock()
+	if capture != nil {
+		capture(stamped)
+	}
 	s.emitToSinks(stamped)
 }
 

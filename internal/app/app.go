@@ -102,11 +102,12 @@ type Station struct {
 	listenersMu sync.Mutex
 	listeners   map[string]net.Listener
 
-	snapshotMu  sync.Mutex
-	snapshots   map[string]snapshotEntry
-	snapOrder   []string
-	initial     []byte
-	printerAddr string
+	snapshotMu    sync.Mutex
+	snapshots     map[string]snapshotEntry
+	snapOrder     []string
+	initial       []byte
+	printerAddr   string
+	engineCapture func(surface string, env contract.Envelope)
 
 	rec     *transcript
 	recPath string
@@ -1105,6 +1106,12 @@ func (s *Station) restoreState(raw []byte) {
 	s.armGaugeTicker()
 }
 
+// SetEngineCapture collects the dispenser and payment surface copies
+// of drained events (the replay engine's produced outputs).
+func (s *Station) SetEngineCapture(fn func(surface string, env contract.Envelope)) {
+	s.engineCapture = fn
+}
+
 // drainEngines moves every queued machine and terminal event to its
 // subscribers: fuelling-point events to the fcc sinks, transaction
 // and alarm events also to the dispenser surfaces, payment events to
@@ -1113,17 +1120,32 @@ func (s *Station) restoreState(raw []byte) {
 func (s *Station) drainEngines() {
 	for _, d := range s.sortedDispensers() {
 		for _, ev := range d.Machine().TakeEvents() {
-			ev := ev
 			s.fccSvc.EmitEvent(ev)
 			if ev.Type == "event.transaction" || ev.Type == "event.alarm" {
 				out := ev
-				s.broadcastDevice(&s.dispConns, s.stamp(&out))
+				s.stamp(&out)
+				if s.engineCapture != nil {
+					s.engineCapture("disp_out", out)
+				}
+				if s.rec != nil {
+					// one record per event the surface emitted (not
+					// per subscriber: the replay compares one copy)
+					s.rec.frame("disp_out", "dispenser", 0, out)
+				}
+				s.broadcastDevice(&s.dispConns, out)
 			}
 		}
 	}
 	for _, ev := range s.term.TakeEvents() {
 		out := ev
-		s.broadcastDevice(&s.payConns, s.stamp(&out))
+		s.stamp(&out)
+		if s.engineCapture != nil {
+			s.engineCapture("pay_out", out)
+		}
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", 0, out)
+		}
+		s.broadcastDevice(&s.payConns, out)
 	}
 }
 

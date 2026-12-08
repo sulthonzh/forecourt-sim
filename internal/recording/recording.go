@@ -10,6 +10,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
@@ -76,7 +77,9 @@ func ReplayFile(path string) (Report, error) {
 	}
 	st.ArmEngines()
 
-	// inputs in (ts, seq) order; outputs recorded in the same order
+	// inputs in (ts, seq) order; outputs sorted per kind (each
+	// interface stamps its own sequence, so a global sort across
+	// kinds is meaningless)
 	var inputs, outputs []contract.TranscriptRecord
 	for _, rec := range records[1 : len(records)-1] {
 		switch rec.Kind {
@@ -92,16 +95,40 @@ func ReplayFile(path string) (Report, error) {
 		}
 		return inputs[i].Seq < inputs[j].Seq
 	})
-	sort.SliceStable(outputs, func(i, j int) bool {
-		if outputs[i].Ts != outputs[j].Ts {
-			return outputs[i].Ts < outputs[j].Ts
-		}
-		return outputs[i].Seq < outputs[j].Seq
-	})
+	byKind := map[string][]contract.TranscriptRecord{}
+	for _, rec := range outputs {
+		byKind[rec.Kind] = append(byKind[rec.Kind], rec)
+	}
+	for kind := range byKind {
+		list := byKind[kind]
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].Ts != list[j].Ts {
+				return list[i].Ts < list[j].Ts
+			}
+			return list[i].Seq < list[j].Seq
+		})
+		byKind[kind] = list
+	}
 
 	rep := Report{Inputs: len(inputs), Outputs: len(outputs)}
 	memories := map[int64]*server.ConnMemory{}
-	var produced []string
+	produced := map[string][]contract.Envelope{}
+	produce := func(kind string, env contract.Envelope) {
+		produced[kind] = append(produced[kind], env)
+	}
+	var capMu sync.Mutex
+	st.FCC().SetCapture(func(env contract.Envelope) {
+		capMu.Lock()
+		produce("fcc_out", env)
+		_ = st.NextSeq() // the fcc_out record consumes one
+		capMu.Unlock()
+	})
+	st.SetEngineCapture(func(surface string, env contract.Envelope) {
+		capMu.Lock()
+		produce(surface, env)
+		_ = st.NextSeq() // the surface record consumes one
+		capMu.Unlock()
+	})
 	canonicalEnvelope := func(env contract.Envelope) string {
 		b, _ := json.Marshal(env)
 		var v any
@@ -109,7 +136,6 @@ func ReplayFile(path string) (Report, error) {
 		out, _ := json.Marshal(v)
 		return string(out)
 	}
-	lastTs := int64(0)
 	advanceTo := func(ts string) {
 		if ts == "" {
 			return
@@ -119,9 +145,10 @@ func ReplayFile(path string) (Report, error) {
 			return
 		}
 		target := t.Sub(st.Clock().Epoch()).Nanoseconds()
-		if target > lastTs {
-			_ = st.Clock().Advance(time.Duration(target - lastTs))
-			lastTs = target
+		// the clock may already sit at or past the target (a control
+		// action moved it); only the remaining gap is advanced
+		if target > st.Clock().Nanos() {
+			_ = st.Clock().Advance(time.Duration(target - st.Clock().Nanos()))
 		}
 	}
 
@@ -142,10 +169,12 @@ func ReplayFile(path string) (Report, error) {
 			_ = st.NextSeq() // the input record consumed one sequence
 			resp, events := st.FCC().Process(mem, env)
 			if resp != nil {
-				produced = append(produced, canonicalEnvelope(*resp))
+				_ = st.NextSeq() // and one per fcc_out record
+				produce("fcc_out", *resp)
 			}
 			for _, ev := range events {
-				produced = append(produced, canonicalEnvelope(ev))
+				_ = st.NextSeq()
+				produce("fcc_out", ev)
 			}
 		case "disp_in":
 			var env contract.Envelope
@@ -155,12 +184,14 @@ func ReplayFile(path string) (Report, error) {
 			_ = st.NextSeq() // the input record consumed one sequence
 			resp, events := st.Dispense(env, mem)
 			if resp != nil {
-				resp.Seq = st.NextSeq()
-				produced = append(produced, canonicalEnvelope(*resp))
+				resp.Seq = st.NextSeq() // the wire stamp
+				produce("disp_out", *resp)
+				_ = st.NextSeq() // and the record
 			}
 			for _, ev := range events {
 				ev.Seq = st.NextSeq()
-				produced = append(produced, canonicalEnvelope(ev))
+				produce("disp_out", ev)
+				_ = st.NextSeq()
 			}
 		case "pay_in":
 			var env contract.Envelope
@@ -170,12 +201,14 @@ func ReplayFile(path string) (Report, error) {
 			_ = st.NextSeq() // the input record consumed one sequence
 			resp, events := st.Pay(env, mem)
 			if resp != nil {
-				resp.Seq = st.NextSeq()
-				produced = append(produced, canonicalEnvelope(*resp))
+				resp.Seq = st.NextSeq() // the wire stamp
+				produce("pay_out", *resp)
+				_ = st.NextSeq() // and the record
 			}
 			for _, ev := range events {
 				ev.Seq = st.NextSeq()
-				produced = append(produced, canonicalEnvelope(ev))
+				produce("pay_out", ev)
+				_ = st.NextSeq()
 			}
 		case "printer_in":
 			rawBytes, err := base64.StdEncoding.DecodeString(in.Raw)
@@ -184,7 +217,8 @@ func ReplayFile(path string) (Report, error) {
 			}
 			_ = st.NextSeq() // the input record consumed one sequence
 			for _, rc := range st.Printer().Write(rawBytes) {
-				produced = append(produced, canonicalBytes(rc))
+				_ = st.NextSeq() // one per printer_out record
+				produce("printer_out", contract.Envelope{V: 1, Type: "printer_out", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(rc))})
 			}
 		case "ctl_req":
 			var req struct {
@@ -203,7 +237,8 @@ func ReplayFile(path string) (Report, error) {
 			} else {
 				status, out = router.Post(req.Path, []byte(req.Body))
 			}
-			produced = append(produced, canonicalBytes(map[string]any{"status": status, "body": out}))
+			_ = st.NextSeq() // the ctl_res record consumes one
+			produce("ctl_res", contract.Envelope{V: 1, Type: "ctl_res", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(map[string]any{"status": status, "body": out}))})
 		}
 	}
 
@@ -212,22 +247,76 @@ func ReplayFile(path string) (Report, error) {
 		advanceTo(end.Ts)
 	}
 
-	// compare pairwise by canonical JSON
-	for i := range outputs {
-		if i >= len(produced) {
+	// compare pairwise within each kind by canonical JSON
+	compare := func(kind string, recorded []contract.TranscriptRecord, made []contract.Envelope, contentOnly bool) {
+		for i := range recorded {
+			if i >= len(made) {
+				rep.Mismatched++
+				rep.Details = append(rep.Details, Error{Kind: kind, Recorded: canonicalOf(recorded[i]), Produced: "(missing)"})
+				continue
+			}
+			var rec, prod string
+			switch {
+			case contentOnly:
+				rec = canonicalOf(recorded[i])
+				prod = canonicalBytes(made[i].Data)
+			case kind == "disp_out" || kind == "pay_out":
+				// these envelopes carry the station delivery seq,
+				// which is transport bookkeeping: compare content
+				rec = canonicalWithoutSeqOfRecord(recorded[i])
+				prod = canonicalWithoutSeq(made[i])
+			default:
+				rec = canonicalOf(recorded[i])
+				prod = canonicalEnvelope(made[i])
+			}
+			if rec == prod {
+				rep.Matched++
+				continue
+			}
 			rep.Mismatched++
-			continue
+			rep.Details = append(rep.Details, Error{Kind: kind, Recorded: rec, Produced: prod})
 		}
-		rec := canonicalOf(outputs[i])
-		prod := produced[i]
-		if rec == prod {
-			rep.Matched++
-			continue
+		for i := len(recorded); i < len(made); i++ {
+			rep.Mismatched++
 		}
-		rep.Mismatched++
-		rep.Details = append(rep.Details, Error{Kind: outputs[i].Kind, Recorded: rec, Produced: prod})
 	}
+	compare("fcc_out", byKind["fcc_out"], produced["fcc_out"], false)
+	compare("disp_out", byKind["disp_out"], produced["disp_out"], false)
+	compare("pay_out", byKind["pay_out"], produced["pay_out"], false)
+	compare("printer_out", byKind["printer_out"], produced["printer_out"], true)
+	compare("ctl_res", byKind["ctl_res"], produced["ctl_res"], true)
 	return rep, nil
+}
+
+// canonicalWithoutSeqOfRecord strips the delivery seq from a
+// recorded envelope msg (transport bookkeeping, not content).
+func canonicalWithoutSeqOfRecord(rec contract.TranscriptRecord) string {
+	var v map[string]any
+	if err := json.Unmarshal(rec.Msg, &v); err != nil {
+		return string(rec.Msg)
+	}
+	delete(v, "seq")
+	out, err := json.Marshal(v)
+	if err != nil {
+		return string(rec.Msg)
+	}
+	return string(out)
+}
+
+// canonicalWithoutSeq is the canonical form of an envelope with the
+// delivery seq dropped (transport bookkeeping, not message content).
+func canonicalWithoutSeq(env contract.Envelope) string {
+	b, _ := json.Marshal(env)
+	var v map[string]any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return string(b)
+	}
+	delete(v, "seq")
+	out, err := json.Marshal(v)
+	if err != nil {
+		return string(b)
+	}
+	return string(out)
 }
 
 // canonicalOf is the canonical JSON form of a record's msg (or raw).

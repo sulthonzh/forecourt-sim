@@ -112,10 +112,12 @@ func (t *transcript) Close() error {
 }
 
 // frame records one outgoing wire envelope with its connection
-// ordinal and the frame's own ts and seq.
+// ordinal; the record's seq is the station wide delivery order (the
+// wire frame's own seq lives inside msg), which gives replay a total
+// order even when two frames carry identical wire seqs.
 func (t *transcript) frame(kind, listener string, connID int64, env contract.Envelope) {
 	t.write(contract.TranscriptRecord{
-		Kind: kind, Conn: t.ordinal(listener, connID), Ts: env.Ts, Seq: env.Seq,
+		Kind: kind, Conn: t.ordinal(listener, connID), Ts: env.Ts, Seq: t.seq(),
 		Msg: envData(env),
 	})
 }
