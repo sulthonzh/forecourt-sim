@@ -1,12 +1,7 @@
 package oracle
 
 import (
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
@@ -77,36 +72,4 @@ func Report(ledger []contract.LedgerRecord, gauge map[string]Reading, nowNanos i
 		})
 	}
 	return rep
-}
-
-// sourceFile is one parsed package file with its import list.
-type sourceFile struct {
-	name    string
-	imports []string
-}
-
-// packageFiles parses the non-test Go files of a package directory.
-func packageFiles(dir string) ([]sourceFile, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out []sourceFile
-	fset := token.NewFileSet()
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.ImportsOnly)
-		if err != nil {
-			return nil, err
-		}
-		sf := sourceFile{name: name}
-		for _, imp := range f.Imports {
-			sf.imports = append(sf.imports, strings.Trim(imp.Path.Value, `"`))
-		}
-		out = append(out, sf)
-	}
-	return out, nil
 }
