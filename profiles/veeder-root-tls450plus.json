@@ -99,7 +99,7 @@
       }
     },
     {
-      "claim": "The function-code list of this console generation is not public; only the older TLS2 and TLS-250 consoles publish it",
+      "claim": "This repository cites no public function-code list for this console; Veeder-Root publishes the function-code list for the older TLS2 and TLS-250 consoles",
       "faithfulness": "transport-parameters",
       "source": {
         "doc": "POS Application Guide 577013-401 Rev N",
@@ -108,7 +108,7 @@
       }
     },
     {
-      "claim": "The repository's gauge speaks the same serial protocol family this console uses for inventory polling (start-of-header, optional security code, six character function code, data, end-of-text); the served function codes are the ones the TLS2 manual publishes, so the wire matches the envelope while the code-level report layouts are documented for the TLS2 generation, not for this console",
+      "claim": "The inventory-polling envelope is documented for this console generation: a start-of-header, an optional security code, a six-character function code, data and an end-of-text",
       "faithfulness": "transport-parameters",
       "source": {
         "doc": "POS Application Guide 577013-401 Rev N",
