@@ -91,7 +91,7 @@ export class ControllerClient {
       { fuelling_point: fuellingPoint, preset };
     // the id schema requires minLength 1; an absent user id is
     // omitted, never sent as an empty string
-    if (userId !== undefined) data.user_id = userId;
+    if (userId) data.user_id = userId;
     if (nozzle !== undefined) data.nozzle = nozzle;
     return this.request("authorise", data);
   }

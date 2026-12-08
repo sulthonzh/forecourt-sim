@@ -78,7 +78,7 @@ class ControllerClient:
                   preset: dict | None = None, nozzle: str = "") -> dict:
         data: dict = {"fuelling_point": fuelling_point,
                       "preset": preset or {"kind": "none"}}
-        if user_id is not None:
+        if user_id:
             # the id schema requires minLength 1; an absent user id is
             # omitted, never sent as an empty string
             data["user_id"] = user_id
