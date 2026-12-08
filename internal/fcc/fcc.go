@@ -24,6 +24,7 @@ type Service struct {
 	mu       sync.Mutex
 	seq      int64
 	mute     bool
+	hooks    Hooks
 	sinks    map[int64]*tcpSink
 	nextSink int64
 }
@@ -106,6 +107,14 @@ func (s *Service) Muted() bool {
 	return s.mute
 }
 
+// SubscriberCount is the number of registered subscriber connections
+// (tests synchronize on it: a dial returns before Accept registers).
+func (s *Service) SubscriberCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.sinks)
+}
+
 func (s *Service) errorResp(id, code, msg string) *contract.Envelope {
 	data, _ := json.Marshal(contract.ResponseData{
 		OK:    false,
@@ -123,11 +132,30 @@ func okResp(id string, result any) *contract.Envelope {
 	return &contract.Envelope{V: 1, Type: "response", ID: id, Ts: "", Data: data}
 }
 
+// Hooks observe wire frames (the transcript recorder); both may be nil.
+type Hooks struct {
+	OnIn  func(connID int64, env contract.Envelope)
+	OnOut func(connID int64, env contract.Envelope)
+}
+
+// SetHooks installs frame observers.
+func (s *Service) SetHooks(h Hooks) {
+	s.mu.Lock()
+	s.hooks = h
+	s.mu.Unlock()
+}
+
 // Handle processes one envelope. With a nil conn it is the in-process
 // entry (tests, replay) and returns the response; with a conn it
 // writes the response itself (mute aware) and returns nil. Events fan
 // out to every subscriber sink in both cases.
 func (s *Service) Handle(conn server.Conn, env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, error) {
+	s.mu.Lock()
+	hooks := s.hooks
+	s.mu.Unlock()
+	if conn != nil && hooks.OnIn != nil {
+		hooks.OnIn(conn.ID(), env)
+	}
 	resp, events := s.process(mem, env)
 	for _, ev := range events {
 		s.emitToSinks(ev)
@@ -141,6 +169,12 @@ func (s *Service) Handle(conn server.Conn, env contract.Envelope, mem *server.Co
 
 // writeTo writes one frame to a connection, queueing while muted.
 func (s *Service) writeTo(conn server.Conn, env contract.Envelope) {
+	s.mu.Lock()
+	hooks := s.hooks
+	s.mu.Unlock()
+	if hooks.OnOut != nil {
+		hooks.OnOut(conn.ID(), env)
+	}
 	if s.Muted() {
 		s.queueFor(conn, env)
 		return
@@ -152,12 +186,16 @@ func (s *Service) writeTo(conn server.Conn, env contract.Envelope) {
 func (s *Service) emitToSinks(env contract.Envelope) {
 	s.mu.Lock()
 	muted := s.mute
+	hooks := s.hooks
 	sinks := make([]*tcpSink, 0, len(s.sinks))
 	for _, sink := range s.sinks {
 		sinks = append(sinks, sink)
 	}
 	s.mu.Unlock()
 	for _, sink := range sinks {
+		if hooks.OnOut != nil {
+			hooks.OnOut(sink.conn.ID(), env)
+		}
 		if muted {
 			sink.mu.Lock()
 			sink.queue = append(sink.queue, env)
@@ -336,6 +374,12 @@ func (s *Service) wireError(id string, err error) *contract.Envelope {
 		return s.errorResp(id, ce.Code, ce.Message)
 	}
 	return s.errorResp(id, "internal_error", err.Error())
+}
+
+// Process runs one envelope in-process and returns the stamped
+// response and its events (the replay engine's entry point).
+func (s *Service) Process(mem *server.ConnMemory, env contract.Envelope) (*contract.Envelope, []contract.Envelope) {
+	return s.process(mem, env)
 }
 
 // Serve opens the controller listener with the service as handler and

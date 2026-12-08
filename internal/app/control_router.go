@@ -13,9 +13,25 @@ import (
 func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
 
 // ControlRouter builds the control plane HTTP router over this
-// station.
+// station, recording request and response pairs when recording runs.
 func (s *Station) ControlRouter() *control.Router {
-	return &control.Router{Get: s.controlGet, Post: s.controlPost}
+	get := func(path string) (int, any) { return s.controlGet(path) }
+	post := func(path string, body []byte) (int, any) { return s.controlPost(path, body) }
+	if s.rec != nil {
+		get = func(path string) (int, any) {
+			pre := s.now()
+			status, out := s.controlGet(path)
+			s.rec.controlPairAt(pre, "GET", path, nil, status, out)
+			return status, out
+		}
+		post = func(path string, body []byte) (int, any) {
+			pre := s.now()
+			status, out := s.controlPost(path, body)
+			s.rec.controlPairAt(pre, "POST", path, body, status, out)
+			return status, out
+		}
+	}
+	return &control.Router{Get: get, Post: post}
 }
 
 func (s *Station) errBody(err error) (int, any) {

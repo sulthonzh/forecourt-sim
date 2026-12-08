@@ -252,6 +252,15 @@ func TestEventBroadcastReachesTwoSubscribersInOrder(t *testing.T) {
 	a, b := dial(), dial()
 	defer a.Close()
 	defer b.Close()
+	// a dial returns before the server's Accept registers the sink:
+	// wait until both subscribers are registered
+	deadline := time.Now().Add(3 * time.Second)
+	for svc.SubscriberCount() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("subscribers did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	mem := server.NewConnMemory()
 	call(t, svc, mem, reqEnv("r1", "request.authorise", contract.AuthoriseData{
 		FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "cashier-1",
@@ -295,6 +304,13 @@ func TestMuteQueuesAndFlushes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for svc.SubscriberCount() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the subscriber did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	svc.SetMute(true)
 	_ = server.WriteFrame(conn, reqEnv("r1", "request.get_station", nil))
 	_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))

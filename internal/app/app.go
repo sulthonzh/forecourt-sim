@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -39,6 +40,7 @@ const (
 	ComponentDispenser
 	ComponentPayment
 	ComponentPrinter
+	ComponentNone
 )
 
 // Listen holds the addresses of the listeners.
@@ -106,8 +108,12 @@ type Station struct {
 	initial     []byte
 	printerAddr string
 
+	rec     *transcript
 	recPath string
 }
+
+// epochConstant is the fixed virtual epoch of stage A.
+const epochConstant = "2027-01-01T00:00:00.000Z"
 
 type snapshotEntry struct {
 	meta  contract.Snapshot
@@ -146,15 +152,6 @@ func (cs *connSet) each(fn func(server.Conn)) {
 // Load assembles a station from a configuration file (empty uses the
 // embedded default).
 func Load(cfgPath string, o Options) (*Station, error) {
-	if o.ClockMode == "" {
-		o.ClockMode = "real"
-	}
-	if o.Speed == 0 {
-		o.Speed = 1.0
-	}
-	if o.FillMode == "" {
-		o.FillMode = "realtime"
-	}
 	raw := assets.StationDefault
 	if cfgPath != "" {
 		b, err := os.ReadFile(cfgPath)
@@ -166,6 +163,21 @@ func Load(cfgPath string, o Options) (*Station, error) {
 	var doc contract.StationDocument
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
+	}
+	return LoadWithDoc(doc, o)
+}
+
+// LoadWithDoc assembles a station from an already decoded document
+// (the replay engine rebuilds the station from the transcript header).
+func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
+	if o.ClockMode == "" {
+		o.ClockMode = "real"
+	}
+	if o.Speed == 0 {
+		o.Speed = 1.0
+	}
+	if o.FillMode == "" {
+		o.FillMode = "realtime"
 	}
 	if o.DataDir != "" {
 		if err := os.MkdirAll(o.DataDir, 0o755); err != nil {
@@ -195,6 +207,19 @@ func Load(cfgPath string, o Options) (*Station, error) {
 		snapshots: map[string]snapshotEntry{},
 		recPath:   o.Record,
 	}
+	if o.Record != "" {
+		scenario := o.Scenario
+		if scenario != "" && !strings.HasSuffix(scenario, ".json") {
+			// built-in scenario name goes in the header as-is
+		} else if scenario != "" {
+			scenario = filepath.Base(scenario)
+		}
+		rec, err := newTranscript(o.Record, o.Seed, epochConstant, scenario, o.FillMode, s.doc, func() string { return s.now() }, s.nextSeq)
+		if err != nil {
+			return nil, fmt.Errorf("record: %w", err)
+		}
+		s.rec = rec
+	}
 	for _, f := range doc.FuellingPoints {
 		m := fp.New(f.ID, f.Nozzles[0].ID, st, clk, fp.Jitter(clk.Rng()))
 		m.SetFillMode(o.FillMode)
@@ -203,6 +228,16 @@ func Load(cfgPath string, o Options) (*Station, error) {
 		s.dispenser[f.ID] = dispenser.Wrap(f.ID, m, st, clk)
 	}
 	s.fccSvc = fcc.NewService(st, clk, s.fps)
+	if s.rec != nil {
+		s.fccSvc.SetHooks(fcc.Hooks{
+			OnIn: func(connID int64, env contract.Envelope) {
+				s.rec.frameIn("fcc_in", "fcc", connID, env)
+			},
+			OnOut: func(connID int64, env contract.Envelope) {
+				s.rec.frame("fcc_out", "fcc", connID, env)
+			},
+		})
+	}
 	return s, nil
 }
 
@@ -254,19 +289,29 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		return 1, err
 	}
 	s.initial = s.captureState()
-	s.armFlowTicker()
-	s.armGaugeTicker()
 	if s.o.Scenario != "" {
 		if err := s.StartScenario(s.o.Scenario); err != nil {
 			return 1, err
 		}
 	}
+	if s.rec != nil {
+		s.rec.Header()
+		defer s.rec.Close()
+	}
+	s.ArmEngines()
 	if s.o.ClockMode == "real" {
 		go s.wallDriver(ctx)
 	}
 	<-ctx.Done()
 	s.closeListeners()
 	return 0, nil
+}
+
+// ArmEngines starts the flow ticker and the gauge sampler without the
+// listeners (the replay engine drives a listener-free station).
+func (s *Station) ArmEngines() {
+	s.armFlowTicker()
+	s.armGaugeTicker()
 }
 
 func (s *Station) closeListeners() {
@@ -444,6 +489,9 @@ func (d *devConn) reader() *bufio.Reader { return bufio.NewReader(d.c) }
 
 // deviceFrame handles one dispenser-contract envelope.
 func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	if s.rec != nil {
+		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
+	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
 		return
@@ -455,13 +503,22 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	resp, events := s.dispatchDispenser(env)
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	if s.rec != nil {
+		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
+	}
 	for i := range events {
 		s.broadcastDevice(&s.dispConns, s.stamp(&events[i]))
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", c.ID(), events[i])
+		}
 	}
 }
 
 // paymentFrame handles one payment-contract envelope.
 func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	if s.rec != nil {
+		s.rec.frameIn("pay_in", "payment", c.ID(), env)
+	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
 		return
@@ -473,8 +530,14 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	resp, events := s.dispatchPayment(env)
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	if s.rec != nil {
+		s.rec.frame("pay_out", "payment", c.ID(), resp)
+	}
 	for i := range events {
 		s.broadcastDevice(&s.payConns, s.stamp(&events[i]))
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", c.ID(), events[i])
+		}
 	}
 }
 
@@ -630,6 +693,25 @@ func (s *Station) dispPointOp(env contract.Envelope, op func(*dispenser.Dispense
 
 func (s *Station) drainDispenser(d *dispenser.Dispenser) []contract.Envelope { return d.TakeEvents() }
 
+// Dispense runs one dispenser-contract envelope in-process with a
+// connection memory (the replay engine's entry point).
+func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	resp, events := s.dispatchDispenser(env)
+	if env.ID != "" {
+		mem.Store(env.ID, resp)
+	}
+	return &resp, events
+}
+
+// Pay runs one payment-contract envelope in-process (replay).
+func (s *Station) Pay(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	resp, events := s.dispatchPayment(env)
+	if env.ID != "" {
+		mem.Store(env.ID, resp)
+	}
+	return &resp, events
+}
+
 func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []contract.Envelope) {
 	decode := func(into any) bool { return json.Unmarshal(env.Data, into) == nil }
 	switch env.Type {
@@ -685,19 +767,28 @@ func (s *Station) acceptPrinter(l net.Listener) {
 		if err != nil {
 			return
 		}
-		go func(c net.Conn) {
-			defer c.Close()
+		c := newDevConn(conn)
+		go func() {
+			defer conn.Close()
 			buf := make([]byte, 4096)
 			for {
-				n, err := c.Read(buf)
+				n, err := conn.Read(buf)
 				if n > 0 {
-					s.printer.Write(buf[:n])
+					data := make([]byte, n)
+					copy(data, buf[:n])
+					closed := s.printer.Write(data)
+					if s.rec != nil {
+						s.rec.raw("printer_in", "printer", c.ID(), data)
+						for _, rc := range closed {
+							s.rec.receipt("printer", c.ID(), rc)
+						}
+					}
 				}
 				if err != nil {
 					return
 				}
 			}
-		}(conn)
+		}()
 	}
 }
 
@@ -1150,3 +1241,7 @@ func (s *Station) OracleReport() contract.OracleReport {
 
 // DataDir is the configured data directory.
 func (s *Station) DataDir() string { return s.o.DataDir }
+
+// NextSeq allocates the next station wide sequence number (the replay
+// engine uses it to mirror delivery-order stamping).
+func (s *Station) NextSeq() int64 { return s.nextSeq() }
