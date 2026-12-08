@@ -35,4 +35,8 @@ the visibility flip:
   ubuntu-latest. Public repositories ride the hosted minutes, and the
   engine runners must never serve pull requests from a public
   repository, because a fork carries its own workflow file;
+- the self-hosted runner registration for this repository is retired
+  (unregistered from the engine). With no runner listening for this
+  repository, no workflow file a fork ships can ever land on the
+  engine, whatever it declares;
 - .github/actionlint.yaml drops the self-hosted runner label pin.
