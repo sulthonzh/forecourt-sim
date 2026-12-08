@@ -45,3 +45,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: cd clients/typescript && npm ci && npm run build && npm test
+
+  odoo-integration:
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: golang:1.25-bookworm
+    timeout-minutes: 30
+    # serialise across runs: the test sweeps leftover containers and
+    # networks labelled forecourt-sim-odoo-itest on the shared daemon
+    concurrency:
+      group: odoo-itest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Odoo sale reconciliation
+        env:
+          FORECOURT_SIM_ODOO_TEST: "1"
+        run: go test -tags integration -run TestOdooSaleReconciles -count=1 -timeout 25m -v ./internal/e2e/

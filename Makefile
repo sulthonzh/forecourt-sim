@@ -4,7 +4,7 @@ PYIMG ?= python:3.12-bookworm
 NODEIMG ?= node:22-bookworm
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 
-.PHONY: test vet fmt build matrix check clients compose-up compose-down actionlint
+.PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration actionlint
 
 test:
 	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
@@ -47,3 +47,13 @@ compose-up:
 
 compose-down:
 	docker --context $(ENGINE) compose -p forecourt-sim down -v
+
+# The odoo integration proof runs only when asked for: it starts
+# postgres and Odoo Community 20 containers on the engine through the
+# docker socket, which the test container needs mounted. One run at a
+# time: the test sweeps leftovers labelled forecourt-sim-odoo-itest.
+odoo-integration:
+	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
+	  docker --context $(ENGINE) run -i --rm -v /var/run/docker.sock:/var/run/docker.sock \
+	  -e FORECOURT_SIM_ODOO_TEST=1 $(GOIMG) sh -c '$(RUNGO) && \
+	  go test -tags integration -run TestOdooSaleReconciles -count=1 -timeout 25m -v ./internal/e2e/'

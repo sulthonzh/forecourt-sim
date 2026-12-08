@@ -40,6 +40,34 @@ live in clients/; the full walkthrough is docs/quickstart.md, the
 message reference is docs/contract/, and the tank gauge speaks the
 public Veeder-Root serial format (docs/contract/atg.md).
 
+## Odoo integration proof
+
+`internal/e2e/odoo_test.go` proves one simulated fuel sale against a
+real Odoo Community server. The station boots in process, the test
+starts postgres 16 and Odoo Community 20 containers on the same docker
+engine it runs on (through the Docker Engine HTTP API over the unix
+socket, no docker CLI and no third party Go dependency), initialises a
+throwaway database with the base and sale modules, and reconciles:
+
+- the fuel product is created in Odoo at the simulator price,
+- one sale is driven through the controller contract (authorise,
+  nozzle up on the control plane, clock advance, transaction event),
+- the tank gauge port reports the stock drop by the sold volume,
+- a sale order line carries the exact volume and amount of the
+  simulator transaction and the Odoo order total equals the pump
+  amount.
+
+The test is behind the `integration` build tag and the
+`FORECOURT_SIM_ODOO_TEST=1` switch, so the default `go test ./...`
+never touches docker. Run it with `make odoo-integration`, or point
+`FORECOURT_SIM_ODOO_URL` at an already running Odoo to skip the
+container bootstrap. Containers and the network are labelled
+`forecourt-sim-odoo-itest`, are removed at the end of the run, and any
+leftover from a crashed run is swept by the next one. Run one test at
+a time: the sweep targets the shared daemon. The CI workflow runs the
+same test as the `odoo-integration` job, serialised with a
+concurrency group.
+
 ## Legal
 
 Apache-2.0. Vendor names describe what a profile documents; no
