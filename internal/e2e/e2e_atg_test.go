@@ -257,3 +257,38 @@ func TestAtgAlarmHistorySurvivesRestore(t *testing.T) {
 		t.Fatalf("the alarm history must survive the restore:\nbefore %q\nafter  %q", before, after)
 	}
 }
+
+// TestAtgListenerIgnoresGaugeStale: the gauge_stale fault freezes the
+// oracle's sampled reading (the /oracle rows go stale); the gauge
+// listener itself reads the live stock and never sees the fault,
+// which is what docs/contract/control.md states.
+func TestAtgListenerIgnoresGaugeStale(t *testing.T) {
+	st, _, stop := bootATG(t)
+	defer stop()
+
+	gauge := dial(t, st.Addresses()["atg"]).conn
+	defer func() { _ = gauge.Close() }()
+
+	runSale := func(presetML contract.VolumeML) {
+		control(t, st, "POST", "/actions", contract.Action{Type: "authorise", FuellingPoint: "FP1",
+			Nozzle: "FP1.1", UserID: "cashier-1",
+			Preset: &contract.Preset{Kind: "volume", VolumeML: &presetML}})
+		control(t, st, "POST", "/actions", contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+		advance := int64(20000)
+		control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+		control(t, st, "POST", "/actions", contract.Action{Type: "clear", FuellingPoint: "FP1"})
+	}
+
+	runSale(10000)
+	advance := int64(5000)
+	control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance}) // a fresh oracle sample
+	setFault(t, st, "gauge_stale", true)
+	runSale(5000)
+
+	// the oracle reading is frozen (the negative suite pins that); the
+	// listener must still report live stock: both sales left the tank
+	resp := atgExchange(t, gauge, "\x01i20101\x03")
+	if got := tankVolume(t, resp); got != 20000000-15000 {
+		t.Fatalf("the gauge listener must read live stock (19985000 mL), got %v", got)
+	}
+}
