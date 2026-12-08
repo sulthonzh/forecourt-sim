@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,11 +36,14 @@ const (
 	odooSelfEnv = "FORECOURT_SIM_ODOO_SELF_ID"
 	// odooLabel marks every container and network this harness creates,
 	// so a crashed run is swept by the next one.
-	odooLabel       = "forecourt-sim-odoo-itest"
-	odooImageRef    = "odoo:20"
-	odooPostgresRef = "postgres:16"
-	odooPgUser      = "odoo"
-	odooPgPassword  = "odoo"
+	odooLabel = "forecourt-sim-odoo-itest"
+	// odooEarlyFatalEnv marks the child probe run of the bootstrap
+	// failure proof (see TestOdooBootstrapFailureLeavesNothing).
+	odooEarlyFatalEnv = "FORECOURT_SIM_ODOO_EARLY_FATAL"
+	odooImageRef      = "odoo:20"
+	odooPostgresRef   = "postgres:16"
+	odooPgUser        = "odoo"
+	odooPgPassword    = "odoo"
 	// odooReadyLimit bounds the first boot: the odoo image initialises
 	// the base and sale modules before it serves.
 	odooReadyLimit = 8 * time.Minute
@@ -160,6 +164,23 @@ func (d *dockerHost) sweepStale(t *testing.T) {
 		t.Fatalf("list odoo itest networks: %v", err)
 	}
 	for _, n := range ns {
+		// a crashed run can leave an endpoint whose container is long
+		// gone: the daemon keeps the entry and blocks the delete.
+		// Force every remaining endpoint off by name before the
+		// delete retries (the labelled network belongs to this
+		// harness, so anything attached to it is a leftover too).
+		_, nraw := d.api(t, "GET", "/networks/"+n.ID, nil)
+		var net struct {
+			Containers map[string]struct {
+				Name string `json:"Name"`
+			} `json:"Containers"`
+		}
+		if err := json.Unmarshal(nraw, &net); err == nil {
+			for _, c := range net.Containers {
+				_, _, _ = d.try(http.MethodPost, "/networks/"+n.ID+"/disconnect",
+					map[string]any{"Container": c.Name, "Force": true})
+			}
+		}
 		for i := 0; i < 5; i++ {
 			status, _, err := d.try(http.MethodDelete, "/networks/"+n.ID, nil)
 			if (err == nil && status == 204) || status == 404 {
@@ -296,8 +317,19 @@ func (d *dockerHost) publishedPort(t *testing.T, id string) string {
 
 // bootOdooContainers starts postgres and odoo on the engine and
 // returns the odoo base URL once the server answers XML-RPC. The
-// caller registers the teardown.
+// bootstrap registers its own teardown.
 func bootOdooContainers(t *testing.T) string {
+	t.Helper()
+	return bootOdoo(t, odooPostgresRef, odooImageRef)
+}
+
+// bootOdoo is the bootstrap proper; the image references are
+// parameters so the failure path can be exercised deterministically.
+// The teardown is registered before anything but the network exists,
+// with mutable container ids: an early failure (a pull, a create, a
+// start, a port wait) tears down whatever exists instead of leaking
+// labelled resources on the engine.
+func bootOdoo(t *testing.T, pgImage, odooImage string) string {
 	t.Helper()
 	d := newDockerHost(t)
 	d.sweepStale(t)
@@ -307,6 +339,13 @@ func bootOdooContainers(t *testing.T) string {
 	netID := d.createNetwork(t, netName)
 
 	inContainer, selfID := d.locateSelf(t)
+	self := ""
+	if inContainer {
+		self = selfID
+	}
+	var pgID, odooID string
+	t.Cleanup(func() { d.teardown(self, odooID, pgID, netID) })
+
 	if inContainer {
 		if _, _, err := d.try(http.MethodPost, "/networks/"+netID+"/connect",
 			map[string]any{"Container": selfID}); err != nil {
@@ -316,7 +355,7 @@ func bootOdooContainers(t *testing.T) string {
 
 	labels := map[string]string{odooLabel: "1"}
 	pgName := "fsim-odoo-db-" + suffix
-	pgID := d.run(t, pgName, odooPostgresRef, map[string]any{
+	pgID = d.run(t, pgName, pgImage, map[string]any{
 		"Env": []string{
 			// the env replaces the image defaults, so the image PATH
 			// comes along (the entrypoint needs it for initdb and friends)
@@ -337,7 +376,7 @@ func bootOdooContainers(t *testing.T) string {
 	d.waitPort(t, pgIP, "5432", time.Minute)
 
 	odooName := "fsim-odoo-app-" + suffix
-	odooID := d.run(t, odooName, odooImageRef, map[string]any{
+	odooID = d.run(t, odooName, odooImage, map[string]any{
 		"Env": []string{
 			// the env replaces the image defaults, so the standard PATH
 			// comes along (the entrypoint runs odoo and wait-for-psql.py
@@ -367,16 +406,91 @@ func bootOdooContainers(t *testing.T) string {
 	} else {
 		base = "http://" + net.JoinHostPort("127.0.0.1", d.publishedPort(t, odooID))
 	}
-	self := ""
-	if inContainer {
-		self = selfID
-	}
-	t.Cleanup(func() { d.teardown(self, odooID, pgID, netID) })
 
 	t.Logf("odoo itest: waiting for %s to initialise the %s database "+
-		"(base and sale modules, this takes minutes): %s", odooImageRef, odooDBName, base)
+		"(base and sale modules, this takes minutes): %s", odooImage, odooDBName, base)
 	d.waitOdoo(t, base)
 	return base
+}
+
+// listLabelled returns the names of the containers and the networks
+// the odoo itest label marks on the engine.
+func (d *dockerHost) listLabelled(t *testing.T) ([]string, []string) {
+	t.Helper()
+	filter := url.QueryEscape(fmt.Sprintf(`{"label":["%s=1"]}`, odooLabel))
+	_, raw := d.api(t, "GET", "/containers/json?all=true&filters="+filter, nil)
+	var cs []struct {
+		ID    string   `json:"Id"`
+		Names []string `json:"Names"`
+	}
+	if err := json.Unmarshal(raw, &cs); err != nil {
+		t.Fatalf("list odoo itest containers: %v", err)
+	}
+	containerNames := make([]string, 0, len(cs))
+	for _, c := range cs {
+		containerNames = append(containerNames, strings.Join(c.Names, ","))
+	}
+	_, raw = d.api(t, "GET", "/networks?filters="+filter, nil)
+	var ns []struct {
+		Name string `json:"Name"`
+	}
+	if err := json.Unmarshal(raw, &ns); err != nil {
+		t.Fatalf("list odoo itest networks: %v", err)
+	}
+	netNames := make([]string, 0, len(ns))
+	for _, n := range ns {
+		netNames = append(netNames, n.Name)
+	}
+	return containerNames, netNames
+}
+
+// TestOdooBootstrapFailureLeavesNothing pins the teardown contract of
+// the bootstrap: an early failure (a postgres reference the engine
+// refuses to parse, so the pull dies before any container exists)
+// must tear down whatever exists and leave nothing labelled
+// forecourt-sim-odoo-itest on the engine. The failing bootstrap runs
+// in a child test binary (a bootstrap failure is a t.Fatal there);
+// this parent then inspects the engine.
+func TestOdooBootstrapFailureLeavesNothing(t *testing.T) {
+	if os.Getenv(odooGateEnv) != "1" {
+		t.Skipf("set %s=1 to run the odoo integration proofs", odooGateEnv)
+	}
+	if os.Getenv(odooEarlyFatalEnv) == "1" {
+		// child mode: fail the bootstrap on purpose; the teardown
+		// must still run, off the t.Cleanup registered before the
+		// containers exist
+		bootOdoo(t, "NotAValidReference", odooImageRef)
+		return
+	}
+	d := newDockerHost(t)
+	d.sweepStale(t)
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=TestOdooBootstrapEarlyFatal", "-test.count=1")
+	cmd.Env = append(os.Environ(), odooGateEnv+"=1", odooEarlyFatalEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	t.Logf("early-fatal probe exit %v (a bootstrap failure is expected): %.500s", err, out)
+	if err == nil {
+		t.Fatal("the early-fatal probe must fail; it exited zero")
+	}
+
+	cs, ns := d.listLabelled(t)
+	if len(cs) != 0 || len(ns) != 0 {
+		t.Fatalf("the failed bootstrap left %d containers and %d networks labelled %s on the engine: %v / %v",
+			len(cs), len(ns), odooLabel, cs, ns)
+	}
+}
+
+// TestOdooBootstrapEarlyFatal is the child target of the bootstrap
+// failure proof; it only acts under the probe marker.
+func TestOdooBootstrapEarlyFatal(t *testing.T) {
+	if os.Getenv(odooEarlyFatalEnv) != "1" || os.Getenv(odooGateEnv) != "1" {
+		t.Skip("probe mode only (set FORECOURT_SIM_ODOO_EARLY_FATAL=1)")
+	}
+	bootOdoo(t, "NotAValidReference", odooImageRef)
 }
 
 func (d *dockerHost) createNetwork(t *testing.T, netName string) string {
