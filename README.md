@@ -15,9 +15,11 @@ simulator by changing a host and a port.
 | Tank gauge | stage B: the public Veeder-Root serial format for legacy consoles; stage A only reserves the listener |
 | Vendor facts (ports, serial parameters, device inventories) | carried as data with citations in profiles/ and the generated faithfulness matrix |
 
-The simulators make no outbound connection. Device interfaces and the
-control plane are separate listeners; no control operation is reachable
-from a device interface.
+The device simulators make no outbound connection (the recorder proxy
+is the only exception, and it is operator-driven). Device interfaces
+and the control plane are separate listeners; no control-plane
+operation is reachable from a device interface (device-port action
+types are separate from control-plane endpoints).
 
 ## Quick start
 
