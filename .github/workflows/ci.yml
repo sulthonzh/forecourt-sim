@@ -48,7 +48,7 @@ jobs:
           curl -fsSL https://go.dev/dl/go1.25.0.linux-amd64.tar.gz -o /tmp/go.tgz
           tar -C /usr/local -xzf /tmp/go.tgz
           export PATH=/usr/local/go/bin:$PATH
-          go build -o /tmp/forecourt-sim ./cmd/forecourt-sim
+          go build -buildvcs=false -o /tmp/forecourt-sim ./cmd/forecourt-sim
           /tmp/forecourt-sim station -clock-mode real -fill-mode instant > /tmp/station.log 2>&1 &
           STATION_PID=$!
           trap 'kill $STATION_PID 2>/dev/null' EXIT
