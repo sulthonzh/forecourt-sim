@@ -3,6 +3,12 @@
    "data": {"dispenser": "FP1"}},
   {"v": 1, "type": "response", "id": "d1", "seq": 1, "ts": "2027-01-01T00:00:01.000Z",
    "data": {"ok": true, "result": {"dispenser": "FP1", "state": "IDLE", "nozzles": [{"fuelling_point": "FP1", "state": "IDLE", "authorised": false, "suspended": false, "transaction_pending": false, "delivered_ml": 0, "amount_minor": 0}]}}},
-  {"v": 1, "type": "event.transaction", "seq": 2, "ts": "2027-01-01T00:00:17.000Z",
+  {"v": 1, "type": "event.dispenser_state", "seq": 2, "ts": "2027-01-01T00:00:02.000Z",
+   "data": {"dispenser": "FP1", "state": "FILLING", "nozzles": [{"fuelling_point": "FP1", "state": "FILLING", "authorised": true, "suspended": false, "transaction_pending": false, "delivered_ml": 500, "amount_minor": 5000}]}},
+  {"v": 1, "type": "request.get_price", "id": "d2", "ts": "2027-01-01T00:00:03.000Z",
+   "data": {"nozzle": "FP1.1"}},
+  {"v": 1, "type": "response", "id": "d2", "seq": 3, "ts": "2027-01-01T00:00:03.000Z",
+   "data": {"ok": true, "result": {"product_id": "GAS95", "unit_price_minor": 10000}}},
+  {"v": 1, "type": "event.transaction", "seq": 4, "ts": "2027-01-01T00:00:17.000Z",
    "data": {"transaction_id": 1, "fuelling_point": "FP1", "nozzle": "FP1.1", "user_id": "cashier-1", "volume_ml": 10000, "amount_minor": 100000, "unit_price_minor": 10000, "volume_total_ml": 10000, "amount_total_minor": 100000, "ts": "2027-01-01T00:00:17.000Z", "ts_start": "2027-01-01T00:00:02.000Z", "tc_volume_ml": 10000, "tag_length": 0, "tag": ""}}
 ]
