@@ -1,0 +1,28 @@
+# forecourt-sim - agent rules
+
+## Scope
+Open-source forecourt simulators. Stage A: own contracts only. The tank
+gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
+
+## Hard rules
+- Go 1.23+, standard library only. No third-party imports, no CGO, no
+  native dependencies. Adding a dependency means reverting it.
+- Builds and tests run ONLY in containers on the remote engine (docker
+  context svr1), never with a host toolchain. Pipe the tree in:
+  tar -c --exclude .git . | docker --context svr1 run -i --rm
+  golang:1.25-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
+  go test ./...'. Use git archive HEAD to verify committed state.
+- Test first: see every package's tests red before the implementation
+  turns them green. A compile failure counts as red.
+- Money is integer minor units (IDR). Volumes are integer milli-litres.
+  Never floats for amounts.
+- Device interfaces and the control plane are separate listeners with no
+  route between them. A device port must never answer a control
+  operation; tests assert this.
+- No em dash, no en dash, no section sign in any file or commit message.
+  internal/style enforces it in go test ./...
+- Commits: lowercase conventional prefixes (feat:, fix:, docs:, test:,
+  chore:), micro commits, one verified increment each, pushed when green.
+- Vendor facts live in profiles/ as data with citations. Never copy
+  vendor text into code or docs; quote nothing from a vendor document.
+- The repository stays private until the founder publishes it.

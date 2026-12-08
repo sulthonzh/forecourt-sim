@@ -1,0 +1,21 @@
+forecourt-sim
+Copyright 2026 sulthonzh
+
+This product includes software developed as an open-source simulator of
+fuel-station forecourt equipment, speaking contracts of its own design.
+
+Vendor names (Gilbarco, Veeder-Root, Dover Fueling Solutions, Tokheim,
+Wayne, Tatsuno, Technotrade, Franklin Electric, OPW, Orpak, Invenco,
+Petrotec, ITL, Rohe, Korea EnE, Donghwa Prime, Sanki, Censtar, Tominaga,
+Bennett, Midco, Nuovo Pignone, Midtrans, Xendit, NICEPay, Verifone,
+Ingenico, PAX, Castles, Epson, Pertamina and others) appear only to describe which
+published interface a profile documents. Nothing in this repository is
+affiliated with, endorsed by, certified by or sponsored by any of them.
+No vendor document is reproduced here; every profile carries its own
+citation to the public source it summarises.
+
+The printer implements a subset of the public ESC/POS command set.
+The QRIS strings produced by the payment simulator are placeholders; the
+QRIS payload specification is not public and is not implemented.
+No measurement performed by this simulator is a regulated measurement
+and no metrological approval is claimed or implied.

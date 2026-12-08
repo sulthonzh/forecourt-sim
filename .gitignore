@@ -1,0 +1,7 @@
+.DS_Store
+bin/
+data/
+*.ndjson
+node_modules/
+dist/
+.git
