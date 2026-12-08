@@ -29,8 +29,12 @@ gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
 - The repository stays private until the founder decides to publish.
 
 ## Publication
-Publishing the repository is the founder's call. In the same change as
-the visibility flip:
+Publishing the repository is the founder's call. Merge the stage
+branch while the repository is still private, then: retire the runner
+registration and confirm the repository's runner list is empty, then
+flip visibility, then merge the runner switch. That order never leaves
+the engine reachable from a public repository and never spends hosted
+minutes on a private one. In the same change as the visibility flip:
 - every CI job switches from the self-hosted runner list to
   ubuntu-latest. Public repositories ride the hosted minutes, and the
   engine runners must never serve pull requests from a public

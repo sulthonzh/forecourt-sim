@@ -1,13 +1,16 @@
 # forecourt-sim
 
 Open-source simulators of fuel-station forecourt equipment: a virtual
-forecourt controller, dispensers, a semi-integrated payment terminal and
-an ESC/POS receipt printer, on contracts of our own design. Integration
-software is developed without hardware; for the printer and the tank
-gauge, whose wire formats are public, a real device replaces the
-simulator by changing a host and a port. The controller, dispensers
-and payment terminal speak this repository's own contract, so a real
-device plugs in through software that speaks the same contract.
+forecourt controller, dispensers and a semi-integrated payment terminal
+on contracts of our own design, plus an ESC/POS receipt printer and a
+tank gauge speaking the public command sets. Integration software is
+developed without hardware; for the printer and the tank gauge a real
+device replaces the simulator by changing a host and a port (the gauge
+consoles answer on RS-232 in the field, so the swap goes through a
+serial gateway or a network-attached console). The controller,
+dispensers and payment terminal speak this repository's own contract,
+so a real device plugs in through software that speaks the same
+contract.
 
 ## What is faithful and what is not
 

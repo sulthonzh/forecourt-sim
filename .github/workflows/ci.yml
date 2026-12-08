@@ -12,9 +12,9 @@ permissions:
 
 jobs:
   go:
-    # the fork guard skips fork pull requests; the durable control for a
-    # public repository is hosted runners (see the Publication section
-    # in AGENTS.md)
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.25-bookworm
@@ -35,9 +35,9 @@ jobs:
           diff /tmp/matrix.md docs/faithfulness-matrix.md
 
   python-client:
-    # the fork guard skips fork pull requests; the durable control for a
-    # public repository is hosted runners (see the Publication section
-    # in AGENTS.md)
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: python:3.12-bookworm
@@ -59,9 +59,9 @@ jobs:
           python clients/python/live_exchange.py 127.0.0.1 17001
 
   typescript-client:
-    # the fork guard skips fork pull requests; the durable control for a
-    # public repository is hosted runners (see the Publication section
-    # in AGENTS.md)
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: node:22-bookworm
@@ -71,9 +71,9 @@ jobs:
       - run: cd clients/typescript && npm ci && npm run build && npm test
 
   odoo-integration:
-    # the fork guard skips fork pull requests; the durable control for a
-    # public repository is hosted runners (see the Publication section
-    # in AGENTS.md)
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.25-bookworm
