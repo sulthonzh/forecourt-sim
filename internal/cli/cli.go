@@ -167,7 +167,26 @@ func runComponent(args []string, c component) (int, error) {
 	return serve(l, c.device)
 }
 
+// validateFlags checks the values the common flags accept. The
+// speed range matches the control plane's own clock endpoint.
+func validateFlags(l listenFlags) error {
+	if l.clockMode != "real" && l.clockMode != "manual" {
+		return fmt.Errorf("invalid -clock-mode %q: want real or manual", l.clockMode)
+	}
+	if l.speed < 0.1 || l.speed > 100 {
+		return fmt.Errorf("invalid -clock-speed %v: want 0.1 to 100", l.speed)
+	}
+	if l.fillMode != "realtime" && l.fillMode != "instant" {
+		return fmt.Errorf("invalid -fill-mode %q: want realtime or instant", l.fillMode)
+	}
+	return nil
+}
+
 func serve(l listenFlags, c app.Component) (int, error) {
+	if err := validateFlags(l); err != nil {
+		fmt.Fprintln(stderrWriter, err.Error())
+		return 2, nil
+	}
 	st, err := app.Load(l.cfg, l.options(c))
 	if err != nil {
 		return 1, err

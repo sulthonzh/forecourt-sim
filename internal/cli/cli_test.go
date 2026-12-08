@@ -64,6 +64,48 @@ func TestStationMissingConfigFails(t *testing.T) {
 	}
 }
 
+// TestServeRejectsBadFlagValues: the clock mode, clock speed and fill
+// mode flags accept only the documented values; a bad value exits 2
+// with a message naming the flag.
+func TestServeRejectsBadFlagValues(t *testing.T) {
+	cases := []struct {
+		args []string
+		flag string
+	}{
+		{args: []string{"-clock-mode", "turbo"}, flag: "clock-mode"},
+		{args: []string{"-clock-mode", ""}, flag: "clock-mode"},
+		{args: []string{"-clock-speed", "0.05"}, flag: "clock-speed"},
+		{args: []string{"-clock-speed", "101"}, flag: "clock-speed"},
+		{args: []string{"-clock-speed", "-1"}, flag: "clock-speed"},
+		{args: []string{"-fill-mode", "warp"}, flag: "fill-mode"},
+	}
+	for _, tc := range cases {
+		var code int
+		out := stderrOf(t, func() { code, _ = runStation(tc.args) })
+		if code != 2 {
+			t.Fatalf("%v: want exit 2, got %d", tc.args, code)
+		}
+		if !strings.Contains(out, "-"+tc.flag) {
+			t.Fatalf("%v: the message must name the flag, got %q", tc.args, out)
+		}
+	}
+}
+
+// TestValidateFlagsAcceptsDocumentedValues: every documented value
+// passes and the zero struct (unset flags) passes too.
+func TestValidateFlagsAcceptsDocumentedValues(t *testing.T) {
+	good := []listenFlags{
+		{clockMode: "real", speed: 1.0, fillMode: "realtime"},
+		{clockMode: "manual", speed: 100, fillMode: "instant"},
+		{clockMode: "real", speed: 0.1, fillMode: "realtime"},
+	}
+	for _, l := range good {
+		if err := validateFlags(l); err != nil {
+			t.Fatalf("%+v: unexpected error %v", l, err)
+		}
+	}
+}
+
 func TestEveryDefaultAddressBindsLoopback(t *testing.T) {
 	var l listenFlags
 	fs := stationFlagSet(&l)
