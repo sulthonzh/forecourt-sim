@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -368,7 +367,6 @@ func TestGoldenSaleEndToEnd(t *testing.T) {
 	pos.conn.Close()
 	disp.conn.Close()
 	pay.conn.Close()
-	_ = fmt.Sprint()
 }
 
 // drain reads and drops frames until a short read deadline expires.

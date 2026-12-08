@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -143,8 +142,6 @@ func (m *ConnMemory) Lookup(id string) (contract.Envelope, bool) {
 	env, ok := m.responses[id]
 	return env, ok
 }
-
-func itoa(i int) string { return strconv.Itoa(i) }
 
 // Serve opens a listener and serves one goroutine per connection.
 // onConn receives the connection (the fcc registers it as a

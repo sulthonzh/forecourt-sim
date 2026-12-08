@@ -291,10 +291,6 @@ func TestUnknownDispenserIdOnMultiDispenserStation(t *testing.T) {
 	disp.conn.Close()
 }
 
-func posDrain(st *app.Station) {
-	_ = st
-}
-
 // TestPrinterOfflineFault: while the fault is on the printer port
 // refuses connections; clearing it accepts again.
 func TestPrinterOfflineFault(t *testing.T) {

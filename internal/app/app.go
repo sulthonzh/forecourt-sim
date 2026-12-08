@@ -476,8 +476,6 @@ func (s *Station) acceptDevice(l net.Listener, set *connSet, frame func(server.C
 	}
 }
 
-// reopenPrinter re-opens the printer listener after printer_offline.
-
 type devConn struct {
 	c  net.Conn
 	mu sync.Mutex
@@ -504,8 +502,6 @@ func (d *devConn) WriteFrame(env contract.Envelope) error {
 func (d *devConn) Close() error { return d.c.Close() }
 
 func (d *devConn) ID() int64 { return d.id }
-
-func (d *devConn) reader() *bufio.Reader { return bufio.NewReader(d.c) }
 
 // deviceFrame handles one dispenser-contract envelope.
 func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +156,7 @@ func TestLoopbackEphemeralPort(t *testing.T) {
 func TestConnMemoryEvictsOldest(t *testing.T) {
 	mem := NewConnMemory()
 	for i := 0; i < 4097; i++ {
-		mem.Store("id"+itoa(i), sampleEnvelope("id"+itoa(i)))
+		mem.Store("id"+strconv.Itoa(i), sampleEnvelope("id"+strconv.Itoa(i)))
 	}
 	if _, ok := mem.Lookup("id0"); ok {
 		t.Fatal("the oldest entry must be evicted past 4096")
