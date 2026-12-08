@@ -1,0 +1,34 @@
+import json
+
+
+class ForecourtError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+class Envelope:
+    def __init__(self, v: int, type_: str, id: str = "", ts: str = "",
+                 data: dict | None = None):
+        self.v = v
+        self.type = type_
+        self.id = id
+        self.ts = ts
+        self.data = data
+
+    @staticmethod
+    def decode(line: str) -> "Envelope":
+        obj = json.loads(line)
+        return Envelope(obj["v"], obj["type"], obj.get("id", ""),
+                        obj.get("ts", ""), obj.get("data"))
+
+    def encode(self) -> str:
+        obj: dict = {"v": self.v, "type": self.type}
+        if self.id:
+            obj["id"] = self.id
+        if self.ts:
+            obj["ts"] = self.ts
+        if self.data is not None:
+            obj["data"] = self.data
+        return json.dumps(obj, separators=(",", ":"))
