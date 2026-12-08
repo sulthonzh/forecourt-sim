@@ -30,7 +30,7 @@ matrix:
 
 check:
 	git archive --format=tar HEAD | docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c \
-	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... && \
+	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... && go test -race ./... && \
 	   go run ./tools/genmatrix -out /tmp/m.md && diff /tmp/m.md docs/faithfulness-matrix.md && \
 	   CGO_ENABLED=0 go build -o /tmp/fs ./cmd/forecourt-sim && echo CHECK-OK'
 

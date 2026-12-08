@@ -1,6 +1,7 @@
 package clock
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -140,5 +141,55 @@ func TestRngSnapshot(t *testing.T) {
 		if got := r.Next(); got != want[i] {
 			t.Fatalf("restored draw %d: want %d, got %d", i, want[i], got)
 		}
+	}
+}
+
+// TestAfterFromTwoGoroutinesWithAdvance arms timers from two
+// goroutines while another advances the clock. Under -race it fails
+// on any unsynchronized access to the timer heap or the nanos
+// counter; the assertions also catch a lost or doubled timer.
+func TestAfterFromTwoGoroutinesWithAdvance(t *testing.T) {
+	c := New(epoch(), 1)
+	const perGoroutine = 100
+	fired := make(chan int, 2*perGoroutine)
+	var arm sync.WaitGroup
+	arm.Add(2)
+	for g := 0; g < 2; g++ {
+		go func(g int) {
+			defer arm.Done()
+			for i := 0; i < perGoroutine; i++ {
+				n := g*perGoroutine + i
+				c.After(time.Duration(n)*time.Millisecond, func() { fired <- n })
+			}
+		}(g)
+	}
+	var adv sync.WaitGroup
+	adv.Add(1)
+	go func() {
+		defer adv.Done()
+		for i := 0; i < 2*perGoroutine; i++ {
+			if err := c.Advance(time.Millisecond); err != nil {
+				t.Errorf("advance %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	arm.Wait()
+	adv.Wait()
+	// one final sweep past every possible due time so the count is
+	// deterministic no matter how the arming interleaved
+	if err := c.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	close(fired)
+	seen := map[int]bool{}
+	for n := range fired {
+		if seen[n] {
+			t.Fatalf("timer %d fired twice", n)
+		}
+		seen[n] = true
+	}
+	if len(seen) != 2*perGoroutine {
+		t.Fatalf("want %d distinct timers fired, got %d", 2*perGoroutine, len(seen))
 	}
 }
