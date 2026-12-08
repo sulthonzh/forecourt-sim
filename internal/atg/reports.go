@@ -40,6 +40,87 @@ type alarmRecord struct {
 	ts    time.Time
 }
 
+// AlarmEntry is the serializable form of one gauge alarm.
+type AlarmEntry struct {
+	TankID   string `json:"tank_id"`
+	TankNo   int    `json:"tank_no"`
+	Category int    `json:"category"`
+	Typeno   int    `json:"typeno"`
+	Priority bool   `json:"priority"`
+	Occurred int64  `json:"occurred_unix_nanos"`
+}
+
+// AlarmEvent is the serializable form of one history line.
+type AlarmEvent struct {
+	Alarm AlarmEntry `json:"alarm"`
+	State int        `json:"state"`
+	Ts    int64      `json:"ts_unix_nanos"`
+}
+
+// AlarmSnapshot is the serializable gauge alarm state (snapshot
+// support): the active alarms, the full history and the low latches.
+type AlarmSnapshot struct {
+	Active  map[string]AlarmEntry `json:"active"`
+	History []AlarmEvent          `json:"history"`
+	Latched map[string]bool       `json:"low_latched"`
+}
+
+// ExportAlarms captures the alarm state (snapshot support).
+func (g *Gauge) ExportAlarms() AlarmSnapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := AlarmSnapshot{
+		Active:  map[string]AlarmEntry{},
+		Latched: map[string]bool{},
+	}
+	entry := func(a gaugeAlarm) AlarmEntry {
+		return AlarmEntry{
+			TankID: a.tankID, TankNo: a.tankNo, Category: a.category,
+			Typeno: a.typeno, Priority: a.priority,
+			Occurred: a.occurred.UnixNano(),
+		}
+	}
+	for id, a := range g.active {
+		out.Active[id] = entry(a)
+	}
+	for _, r := range g.history {
+		out.History = append(out.History, AlarmEvent{Alarm: entry(r.alarm), State: r.state, Ts: r.ts.UnixNano()})
+	}
+	for id, v := range g.lowLatched {
+		out.Latched[id] = v
+	}
+	return out
+}
+
+// ImportAlarms replaces the alarm state (snapshot support); a nil
+// snapshot leaves the state alone (pre-alarm snapshots).
+func (g *Gauge) ImportAlarms(snap *AlarmSnapshot) {
+	if snap == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	alarm := func(e AlarmEntry) gaugeAlarm {
+		return gaugeAlarm{
+			tankID: e.TankID, tankNo: e.TankNo, category: e.Category,
+			typeno: e.Typeno, priority: e.Priority,
+			occurred: time.Unix(0, e.Occurred),
+		}
+	}
+	g.active = map[string]gaugeAlarm{}
+	for id, e := range snap.Active {
+		g.active[id] = alarm(e)
+	}
+	g.history = nil
+	for _, ev := range snap.History {
+		g.history = append(g.history, alarmRecord{alarm: alarm(ev.Alarm), state: ev.State, ts: time.Unix(0, ev.Ts)})
+	}
+	g.lowLatched = map[string]bool{}
+	for id, v := range snap.Latched {
+		g.lowLatched[id] = v
+	}
+}
+
 // syncAlarms scans the tanks and moves the alarm state forward:
 // crossing under the threshold records an occurrence, recovering
 // above it records a clear. Active alarms that were reset stay off

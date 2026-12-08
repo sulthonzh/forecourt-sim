@@ -201,3 +201,58 @@ func TestAtgPortStaysOffTheControlPlane(t *testing.T) {
 		t.Fatalf("the gauge port must not answer control plane traffic, got %q", buf[:n])
 	}
 }
+
+// TestAtgAlarmHistorySurvivesRestore: the gauge alarm history rides
+// the snapshot, so a restore answers I11100 with the same records
+// instead of re-deriving the alarm from the tank stock.
+func TestAtgAlarmHistorySurvivesRestore(t *testing.T) {
+	st, stop := bootATG(t)
+	defer stop()
+	addrs := st.Addresses()
+	gauge := dial(t, addrs["atg"]).conn
+	defer func() { _ = gauge.Close() }()
+	lowSell := func(presetML contract.VolumeML) {
+		// row 17: acknowledge the previous sale so the point is idle
+		control(t, st, "POST", "/actions", contract.Action{Type: "clear", FuellingPoint: "FP4"})
+		control(t, st, "POST", "/actions", contract.Action{Type: "authorise", FuellingPoint: "FP4",
+			Nozzle: "FP4.1", UserID: "atg-e2e",
+			Preset: &contract.Preset{Kind: "volume", VolumeML: &presetML}})
+		control(t, st, "POST", "/actions", contract.Action{Type: "nozzle_up", FuellingPoint: "FP4"})
+		advance := int64(200)
+		control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+	}
+
+	// T3 (20000000 capacity, 2000000 threshold, 10000000 opening):
+	// cross under, recover over, cross under again: the non priority
+	// alarm history (I11200, the report the tank low warning lands
+	// in) then holds occurrence, clear, occurrence, 20 bytes each
+	control(t, st, "POST", "/actions", contract.Action{Type: "set_fill_mode", FuellingPoint: "FP4", Mode: "instant"})
+	lowSell(8000001)
+	_ = atgExchange(t, gauge, "\x01i11300\x03") // syncs the occurrence
+	control(t, st, "POST", "/actions", contract.Action{Type: "delivery", Tank: "T3",
+		VolumeML: volumePtr(1000000)})
+	_ = atgExchange(t, gauge, "\x01i11300\x03") // syncs the clear
+	lowSell(1000001)
+	before := atgExchange(t, gauge, "\x01i11200\x03")
+	if len(before) != 1+6+10+3*20+2+4+1 {
+		t.Fatalf("the alarm history must carry three records (20 bytes each): %d bytes, %q", len(before), before)
+	}
+
+	// snapshot, then simulate a fresh process (S00100 cold start
+	// wipes the gauge's alarm state, so the next scan re-derives the
+	// alarm from stock), then restore: the original history must come
+	// back out of the snapshot
+	snap := control(t, st, "POST", "/snapshots", map[string]any{"name": "alarmed"})
+	id := snap["id"].(string)
+	_ = atgExchange(t, gauge, "\x01S00100\x03")
+	if wiped := atgExchange(t, gauge, "\x01i11200\x03"); bytes.Equal(wiped, before) {
+		t.Fatalf("the cold start must wipe the carried history, got %q", wiped)
+	}
+	advance := int64(5000)
+	control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+	control(t, st, "POST", "/reset", map[string]any{"snapshot_id": id})
+	after := atgExchange(t, gauge, "\x01i11200\x03")
+	if !bytes.Equal(before, after) {
+		t.Fatalf("the alarm history must survive the restore:\nbefore %q\nafter  %q", before, after)
+	}
+}

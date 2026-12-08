@@ -116,5 +116,7 @@ remaining function codes of that manual (setup, diagnostics, the
 leak detect family and the rest) are not implemented. The TLS-250
 code map differs and is deferred. The sales feed (BIR, EDIM, TDIM)
 and the IFSF node stay out: their message layouts are not public.
-Snapshot restore does not carry the gauge's alarm history; the alarm
-state re-derives from the tank stock on the next request.
+Snapshot restore carries the gauge's alarm state: the active alarms,
+the full history and the low latches ride the snapshot, so a restore
+answers the alarm history reports with the original records instead
+of re-deriving the alarm state from the tank stock.

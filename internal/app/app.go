@@ -1023,6 +1023,7 @@ type snapshotState struct {
 	ScenarioNext   int                       `json:"scenario_next"`
 	Faults         map[string]bool           `json:"faults"`
 	Gauge          map[string]oracle.Reading `json:"gauge"`
+	GaugeAlarms    *atg.AlarmSnapshot        `json:"gauge_alarms,omitempty"`
 	PrinterOffline bool                      `json:"printer_offline"`
 }
 
@@ -1062,6 +1063,8 @@ func (s *Station) captureState() []byte {
 		state.Gauge[k] = v
 	}
 	s.gaugeMu.Unlock()
+	al := s.atg.ExportAlarms()
+	state.GaugeAlarms = &al
 	b, _ := json.Marshal(state)
 	return b
 }
@@ -1122,6 +1125,7 @@ func (s *Station) restoreState(raw []byte) {
 		s.gauge[k] = v
 	}
 	s.gaugeMu.Unlock()
+	s.atg.ImportAlarms(state.GaugeAlarms)
 	// faults: reconcile the printer listener and the mute flag
 	s.faultsMu.Lock()
 	wasPrinterOffline := s.faults["printer_offline"]
