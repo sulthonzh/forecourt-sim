@@ -374,6 +374,8 @@ type CoreState struct {
 	Totals   map[string]contract.TotalsResult `json:"totals"`
 	TxnSeq   int64                            `json:"txn_seq"`
 	Ledger   []contract.LedgerRecord          `json:"ledger"`
+	LowSeen  map[string]bool                  `json:"low_seen"`
+	Alarms   []contract.AlarmData             `json:"alarms"`
 }
 
 // State captures the live core state.
@@ -400,6 +402,11 @@ func (s *Station) State() CoreState {
 	for id, t := range s.totals {
 		cs.Totals[id] = t
 	}
+	cs.LowSeen = map[string]bool{}
+	for id, v := range s.lowSeen {
+		cs.LowSeen[id] = v
+	}
+	cs.Alarms = append([]contract.AlarmData(nil), s.alarms...)
 	return cs
 }
 
@@ -428,6 +435,13 @@ func (s *Station) SetState(cs CoreState) {
 		s.totals[id] = t
 	}
 	s.txnSeq = cs.TxnSeq
+	s.lowSeen = map[string]bool{}
+	for id, v := range cs.LowSeen {
+		if _, known := s.stock[id]; known {
+			s.lowSeen[id] = v
+		}
+	}
+	s.alarms = append([]contract.AlarmData(nil), cs.Alarms...)
 	s.restore(cs.Ledger)
 }
 

@@ -316,4 +316,40 @@ func TestTankLowAlarm(t *testing.T) {
 	}
 }
 
+// TestAlarmFidelitySurvivesSnapshotRestore: the lowSeen latch and the
+// pending alarm queue ride the snapshot, so a restore neither re-fires
+// tank_low nor loses a pending alarm.
+func TestAlarmFidelitySurvivesSnapshotRestore(t *testing.T) {
+	doc := defaultDoc()
+	s, err := Load(doc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// drive T3 below the threshold; the alarm stays pending (undrained)
+	txn := &contract.Transaction{FuellingPoint: "FP4", Nozzle: "FP4.1", VolumeML: 8000001, AmountMinor: 54400068}
+	if err := s.RecordSale(txn); err != nil {
+		t.Fatal(err)
+	}
+
+	// restore into a fresh core from the snapshot
+	restored, err := Load(doc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored.SetState(s.State())
+
+	// the pending alarm survives exactly once (no duplicate)
+	got := restored.TakeAlarms()
+	if len(got) != 1 || got[0].Code != "tank_low" || got[0].Device != "T3" {
+		t.Fatalf("restore must carry the pending alarm once, got %+v", got)
+	}
+	// and the lowSeen latch survives: a further sale must not re-fire
+	if err := restored.RecordSale(&contract.Transaction{FuellingPoint: "FP4", Nozzle: "FP4.1", VolumeML: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(restored.TakeAlarms()); n != 0 {
+		t.Fatalf("tank_low re-fired after restore: %d alarms", n)
+	}
+}
+
 func ptrVolume(v contract.VolumeML) *contract.VolumeML { return &v }
