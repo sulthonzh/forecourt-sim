@@ -17,7 +17,7 @@ implemented, blocked.
 | donghwa-prime | Donghwa Prime | dispenser | data-only | transport-parameters, behaviour-model | PTS-1 controller technical guide, revision R08 (2024-06-12); Donghwa Prime product page |
 | dover-fusion | Dover Fueling Solutions | controller | blocked | behaviour-model | DFS Fusion automation server version 3 product page; DFS Fusion Prizma product page |
 | escpos | Seiko Epson | printer | implemented | byte-faithful, behaviour-model | python-escpos (MIT) summarising the Epson ESC/POS command reference; escpos-php (MIT) |
-| franklin-ts550 | Franklin Electric | tank_gauge | partial | transport-parameters, behaviour-model | Radiant POS technical bulletin; Franklin Fueling System Programming Guide |
+| franklin-ts550 | Franklin Electric | tank_gauge | partial | transport-parameters, byte-faithful, behaviour-model | Radiant POS technical bulletin; Franklin Fueling System Programming Guide |
 | gasboy-orpak-commverter | Gasboy / Orpak | controller | data-only | behaviour-model, transport-parameters | 8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424 |
 | gilbarco-doms-pss5000 | Gilbarco Veeder-Root | controller | blocked | transport-parameters, behaviour-model | DOMS booklet, Gilbarco portal document 11883; Invenco DOMS Supported Devices sheet, Gilbarco portal document 11881; Doms 2026 deck, Gilbarco portal document 12210 |
 | gilbarco-epsilon | Gilbarco Veeder-Root | controller | blocked | behaviour-model | Epsilon Site Controller page, gilbarco.com |

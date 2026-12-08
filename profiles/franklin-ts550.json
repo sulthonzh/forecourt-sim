@@ -42,6 +42,15 @@
       }
     },
     {
+      "claim": "The simulator in this repository serves the TLS-2 wire format on the documented Franklin TCP port 8001",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Radiant POS technical bulletin",
+        "locator": "device model note",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_RadiantPOS.pdf"
+      }
+    },
+    {
       "claim": "A dispenser interface daughterboard connects Gilbarco, Wayne, Tokheim, G-Site or Bennett 515 dispensers; only one daughterboard can be used in a system; the TS-LON module is the IFSF node with certificate FFS0001",
       "faithfulness": "behaviour-model",
       "source": {
