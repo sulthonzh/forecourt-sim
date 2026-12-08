@@ -64,7 +64,7 @@
         "transaction_id": {"type": "integer", "minimum": 1},
         "fuelling_point": {"$ref": "common.json#/$defs/id"},
         "nozzle": {"$ref": "common.json#/$defs/id"},
-        "user_id": {"$ref": "common.json#/$defs/id"},
+        "user_id": {"type": "string", "maxLength": 32},
         "volume_ml": {"$ref": "common.json#/$defs/volumeML"},
         "amount_minor": {"$ref": "common.json#/$defs/minorUnits"},
         "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"},
