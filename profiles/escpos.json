@@ -12,9 +12,9 @@
         "wire": "raw byte stream, no responses"
       },
       "source": {
-        "doc": "docs/contract/printer.md of this repository",
-        "locator": "stage A subset table",
-        "url": "docs/contract/printer.md"
+        "doc": "Epson ESC/POS command reference (public)",
+        "locator": "command reference",
+        "url": "https://reference.epson.com/en/ref/escpos/"
       }
     }
   ],
