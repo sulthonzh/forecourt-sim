@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: golang:1.25-bookworm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Format check
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Vet
+        run: go vet ./...
+      - name: Unit, style and end-to-end tests
+        run: go test ./...
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/forecourt-sim ./cmd/forecourt-sim
+      - name: Faithfulness matrix is up to date
+        run: |
+          go run ./tools/genmatrix -out /tmp/matrix.md
+          diff /tmp/matrix.md docs/faithfulness-matrix.md
+
+  python-client:
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: python:3.12-bookworm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: cd clients/python && python -m unittest discover -s tests -t . -v
+
+  typescript-client:
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: node:22-bookworm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: cd clients/typescript && npm ci && npm run build && npm test
