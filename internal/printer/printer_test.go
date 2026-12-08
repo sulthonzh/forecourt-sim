@@ -138,12 +138,36 @@ func TestSecondReceiptIncrementsIDs(t *testing.T) {
 	}
 }
 
+// TestSplitCommandAcrossWrites feeds the init and the cut one byte at
+// a time; the lines must still parse and the receipt must close with
+// the right content (not the literal command bytes).
 func TestSplitCommandAcrossWrites(t *testing.T) {
 	p := New("")
 	feed(p, []byte{0x1B})
 	feed(p, []byte{0x40})
 	feed(p, []byte{'O', 'K', 0x0A})
-	if st := p.Status(); st.Lines != 1 {
-		t.Fatalf("a command split across writes must still parse: %+v", st)
+	var rc []contract.Receipt
+	rc = append(rc, feed(p, []byte{0x1D})...)
+	rc = append(rc, feed(p, []byte{0x56})...)
+	rc = append(rc, feed(p, []byte{0x00})...)
+	if len(rc) != 1 || len(rc[0].Lines) != 1 || rc[0].Lines[0] != "OK" {
+		t.Fatalf("commands split across writes must still parse: %+v", rc)
+	}
+	if st := p.Status(); st.Lines != 1 || st.Cuts != 1 {
+		t.Fatalf("status after the split cut: %+v", st)
+	}
+}
+
+// TestSplitAlignKeepsItsParameter feeds the align command with its
+// parameter in a separate write; the next line must be centered.
+func TestSplitAlignKeepsItsParameter(t *testing.T) {
+	p := New("")
+	feed(p, []byte{0x1B, 0x40})
+	feed(p, []byte{0x1B, 0x61})
+	feed(p, []byte{0x01})
+	feed(p, []byte{'C', 0x0A})
+	meta := p.currentMeta()
+	if len(meta) != 1 || meta[0].align != 1 {
+		t.Fatalf("align split across writes must apply: %+v", meta)
 	}
 }

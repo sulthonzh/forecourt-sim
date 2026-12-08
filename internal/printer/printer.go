@@ -46,6 +46,7 @@ type Printer struct {
 	meta      []lineInfo
 	byteCount int64
 	lastID    int64
+	pending   []byte // a trailing partial command waiting for its bytes
 }
 
 // New returns a printer; receipts are written under dataDir when it is
@@ -55,15 +56,35 @@ func New(dataDir string) *Printer {
 }
 
 // Write consumes raw bytes and returns every receipt the write closed.
+// A command split across writes (its prefix ended the previous write)
+// completes when its remaining bytes arrive.
 func (p *Printer) Write(b []byte) []contract.Receipt {
+	if len(p.pending) > 0 {
+		combined := make([]byte, 0, len(p.pending)+len(b))
+		combined = append(combined, p.pending...)
+		combined = append(combined, b...)
+		p.pending = nil
+		b = combined
+	}
 	var closed []contract.Receipt
 	i := 0
 	for i < len(b) {
 		c := b[i]
 		switch c {
 		case 0x1B, 0x1D:
-			// two byte commands; a split command waits for its byte
-			if i+1 >= len(b) {
+			// how many bytes this command still needs
+			need := 2
+			if i+1 < len(b) {
+				switch {
+				case c == 0x1B && (b[i+1] == 'd' || b[i+1] == 'E' || b[i+1] == 'a'):
+					need = 3
+				case c == 0x1D && b[i+1] == 'V':
+					need = 3
+				}
+			}
+			if i+need > len(b) {
+				// keep the partial command for the next write
+				p.pending = append(p.pending, b[i:]...)
 				return closed
 			}
 			p.byteCount += 2
@@ -77,9 +98,6 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 					p.align = 0
 					p.bold = false
 				case 'd', 'E', 'a':
-					if i >= len(b) {
-						return closed
-					}
 					n := b[i]
 					i++
 					p.byteCount++
@@ -98,9 +116,6 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 				}
 			case 0x1D:
 				if param == 'V' {
-					if i >= len(b) {
-						return closed
-					}
 					i++
 					p.byteCount++
 					if rc := p.cut(); rc != nil {
