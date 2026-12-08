@@ -1,4 +1,7 @@
-ENGINE ?= svr1
+# ENGINE selects the docker context the targets run the containers
+# on. The default context is the local engine; set ENGINE=<context>
+# when your docker context is not the default.
+ENGINE ?= default
 GOIMG ?= golang:1.25-bookworm
 PYIMG ?= python:3.12-bookworm
 NODEIMG ?= node:22-bookworm
