@@ -2,6 +2,7 @@ package fp
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
@@ -13,7 +14,15 @@ import (
 // OFFLINE (PTS-2 R12 page 43). Every transition emits an event.fp_state
 // carrying the widget fields; closes emit an event.transaction. Events
 // queue in order with seq 0; the service assigns the station wide seq.
+//
+// The machine is shared by the fcc listener goroutines, the dispenser
+// listener goroutines, the control plane and the clock timer
+// callbacks, so every exported method takes mu. Lock order: machine,
+// then core, then clock; the clock never holds its lock while running
+// timer callbacks, so no cycle exists.
 type Machine struct {
+	mu sync.Mutex
+
 	id                 string
 	nozzleID           string
 	productID          string
@@ -68,6 +77,13 @@ type Exported struct {
 
 // Export captures the machine state (snapshot support).
 func (m *Machine) Export() Exported {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.exported()
+}
+
+// exported is Export without the lock (caller holds mu).
+func (m *Machine) exported() Exported {
 	return Exported{
 		ID: m.id, State: m.state,
 		Authorised: m.authorised, Suspended: m.suspended, TransactionPending: m.transactionPending,
@@ -82,6 +98,8 @@ func (m *Machine) Export() Exported {
 // Import restores the machine state and re-arms the authorisation
 // timer if it was armed and still due in the future.
 func (m *Machine) Import(e Exported) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.state = e.State
 	m.authorised = e.Authorised
 	m.suspended = e.Suspended
@@ -94,7 +112,7 @@ func (m *Machine) Import(e Exported) {
 	m.amount = contract.MinorUnits(e.Amount)
 	m.carry = e.Carry
 	m.nozzleUp = e.NozzleUp
-	m.SetFillMode(e.FillMode)
+	m.setFillMode(e.FillMode)
 	m.tick = e.Tick
 	m.txnStart = e.TxnStart
 	m.txnID = e.TxnID
@@ -104,6 +122,8 @@ func (m *Machine) Import(e Exported) {
 	if m.authDue > m.clk.Nanos() {
 		due := m.authDue
 		m.authTimer = m.clk.After(time.Duration(due-m.clk.Nanos()), func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
 			if m.state == "IDLE" && m.authorised {
 				m.authorised = false
 				m.preset = contract.Preset{Kind: "none"}
@@ -139,16 +159,26 @@ func (m *Machine) NozzleID() string { return m.nozzleID }
 
 // AuthDue is the absolute due time of the authorisation expiry timer,
 // or -1 when disarmed (snapshot support).
-func (m *Machine) AuthDue() int64 { return m.authDue }
+func (m *Machine) AuthDue() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.authDue
+}
 
 // State is the current machine state.
-func (m *Machine) State() string { return m.state }
+func (m *Machine) State() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state
+}
 
 // ID is the fuelling point id.
 func (m *Machine) ID() string { return m.id }
 
 // TakeEvents drains queued envelopes.
 func (m *Machine) TakeEvents() []contract.Envelope {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	out := m.events
 	m.events = nil
 	return out
@@ -164,11 +194,10 @@ func (m *Machine) emit(msgType string, data any) {
 	m.events = append(m.events, contract.Envelope{V: 1, Type: msgType, Ts: m.now(), Data: b})
 }
 
-func (m *Machine) emitState() { m.emit("event.fp_state", m.Status()) }
+func (m *Machine) emitState() { m.emit("event.fp_state", m.status()) }
 
-// Status is the widget: state, flags, live volume, amount, price,
-// grade, nozzle and last user.
-func (m *Machine) Status() contract.FpStatus {
+// status is Status without the lock (caller holds mu).
+func (m *Machine) status() contract.FpStatus {
 	return contract.FpStatus{
 		FuellingPoint:      m.id,
 		State:              m.state,
@@ -185,8 +214,22 @@ func (m *Machine) Status() contract.FpStatus {
 	}
 }
 
+// Status is the widget: state, flags, live volume, amount, price,
+// grade, nozzle and last user.
+func (m *Machine) Status() contract.FpStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status()
+}
+
 // SetFillMode switches realtime / instant (control action).
 func (m *Machine) SetFillMode(mode string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.setFillMode(mode)
+}
+
+func (m *Machine) setFillMode(mode string) {
 	if mode == "realtime" || mode == "instant" {
 		m.fillMode = mode
 	}
@@ -196,6 +239,8 @@ func (m *Machine) armAuth() {
 	m.disarmAuth()
 	m.authDue = m.clk.Nanos() + 120000000000
 	m.authTimer = m.clk.After(120000000000, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		// row 9: the expiry only touches an idle authorised point
 		if m.state == "IDLE" && m.authorised {
 			m.authorised = false
@@ -218,6 +263,8 @@ func (m *Machine) disarmAuth() {
 // and resume of a suspended fill. An amount preset on a product priced
 // zero is refused (the clamp would divide by zero).
 func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID string) (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "OFFLINE" {
 		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "point is locked"}
 	}
@@ -261,6 +308,8 @@ func (m *Machine) startFill() {
 // UpdatePreset is request.preset: change the preset of an authorised
 // point (row 7 behaviour).
 func (m *Machine) UpdatePreset(preset contract.Preset) (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if !m.authorised {
 		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "point is not authorised"}
 	}
@@ -274,6 +323,8 @@ func (m *Machine) UpdatePreset(preset contract.Preset) (contract.AcceptedResult,
 
 // KeypadPreset sets the volume on a full-tank authorisation (row 8).
 func (m *Machine) KeypadPreset(volumeML contract.VolumeML) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.authorised && m.preset.Kind == "full_tank" {
 		m.preset = contract.Preset{Kind: "volume", VolumeML: &volumeML}
 		m.emitState()
@@ -282,6 +333,8 @@ func (m *Machine) KeypadPreset(volumeML contract.VolumeML) {
 
 // Stop suspends a running fill (row 11).
 func (m *Machine) Stop() (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "FILLING" {
 		m.suspended = true
 		m.emitState()
@@ -291,6 +344,8 @@ func (m *Machine) Stop() (contract.AcceptedResult, error) {
 
 // Lock goes OFFLINE (row 2); a running fill closes its transaction.
 func (m *Machine) Lock() (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "OFFLINE" {
 		return contract.AcceptedResult{Accepted: true}, nil
 	}
@@ -305,6 +360,8 @@ func (m *Machine) Lock() (contract.AcceptedResult, error) {
 
 // Unlock returns an OFFLINE point to IDLE (row 1).
 func (m *Machine) Unlock() (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "OFFLINE" {
 		m.state = "IDLE"
 		m.emitState()
@@ -315,6 +372,8 @@ func (m *Machine) Unlock() (contract.AcceptedResult, error) {
 // Clear acknowledges a delivered transaction (row 17): the point
 // lands on IDLE with the pending flag cleared and the widget reset.
 func (m *Machine) Clear() (contract.AcceptedResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.transactionPending && (m.state == "IDLE" || m.state == "NOZZLE") {
 		m.transactionPending = false
 		m.delivered = 0
@@ -330,6 +389,8 @@ func (m *Machine) Clear() (contract.AcceptedResult, error) {
 
 // NozzleUp applies rows 4 and 4a.
 func (m *Machine) NozzleUp() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "OFFLINE" {
 		return
 	}
@@ -346,6 +407,8 @@ func (m *Machine) NozzleUp() {
 
 // NozzleDown applies rows 6, 14 and 17.
 func (m *Machine) NozzleDown() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state == "FILLING" {
 		m.nozzleUp = false
 		m.closeTxn("IDLE")
@@ -371,10 +434,16 @@ func (m *Machine) NozzleDown() {
 }
 
 // TagRead stores a tag; the next transaction carries it (row 19).
-func (m *Machine) TagRead(tag string) { m.tag = tag }
+func (m *Machine) TagRead(tag string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tag = tag
+}
 
 // FillZero closes a running fill with volume 0 (row 15, page 64).
 func (m *Machine) FillZero() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state != "FILLING" {
 		return
 	}
@@ -386,6 +455,8 @@ func (m *Machine) FillZero() {
 // FlowTick is one 100 ms flow step (row 10); the station drives all
 // machines in fuelling-point order from a single ticker.
 func (m *Machine) FlowTick() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.state != "FILLING" || m.suspended {
 		return
 	}

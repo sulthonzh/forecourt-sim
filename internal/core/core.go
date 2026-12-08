@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
@@ -35,8 +36,15 @@ func Amount(price contract.MinorUnits, ml contract.VolumeML) contract.MinorUnits
 	return (price*contract.MinorUnits(ml) + 500) / 1000
 }
 
-// Station is the core state of one station.
+// Station is the core state of one station. The fuelling-point
+// machines, the fcc and dispenser surfaces and the control plane all
+// touch it from different goroutines, so every exported method that
+// reads or writes live state takes mu. Lock order: machine, then
+// core, then clock. The config-derived maps (doc, capacity, product
+// and tank lookup) never change after Load and need no lock.
 type Station struct {
+	mu sync.Mutex
+
 	doc       contract.StationDocument
 	prices    map[string]contract.MinorUnits
 	stock     map[string]contract.VolumeML
@@ -113,10 +121,16 @@ func Load(doc contract.StationDocument, dataDir string) (*Station, error) {
 func (s *Station) Doc() contract.StationDocument { return s.doc }
 
 // Price is the live unit price of a product.
-func (s *Station) Price(productID string) contract.MinorUnits { return s.prices[productID] }
+func (s *Station) Price(productID string) contract.MinorUnits {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prices[productID]
+}
 
 // SetPrice changes the live price of a product.
 func (s *Station) SetPrice(productID string, price contract.MinorUnits) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, known := s.prices[productID]; !known {
 		return errf("not_found", "unknown product %s", productID)
 	}
@@ -125,16 +139,30 @@ func (s *Station) SetPrice(productID string, price contract.MinorUnits) error {
 }
 
 // Stock is the current stock of one tank in mL.
-func (s *Station) Stock(tankID string) contract.VolumeML { return s.stock[tankID] }
+func (s *Station) Stock(tankID string) contract.VolumeML {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stock[tankID]
+}
 
-// Capacity is the capacity of one tank in mL.
+// Capacity is the capacity of one tank in mL (fixed after Load).
 func (s *Station) Capacity(tankID string) contract.VolumeML { return s.capacity[tankID] }
 
 // Totals returns the cumulative totalisers of one nozzle.
-func (s *Station) Totals(nozzleID string) contract.TotalsResult { return s.totals[nozzleID] }
+func (s *Station) Totals(nozzleID string) contract.TotalsResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.totals[nozzleID]
+}
 
 // Ledger returns a copy of the ledger records.
 func (s *Station) Ledger() []contract.LedgerRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ledgerCopy()
+}
+
+func (s *Station) ledgerCopy() []contract.LedgerRecord {
 	out := make([]contract.LedgerRecord, len(s.ledger))
 	copy(out, s.ledger)
 	return out
@@ -147,10 +175,16 @@ func (s *Station) TankOf(nozzleID string) string { return s.tankOf[nozzleID] }
 func (s *Station) ProductOf(nozzleID string) string { return s.productOf[nozzleID] }
 
 // Available is stock minus what open sales have already drawn.
-func (s *Station) Available(tankID string) contract.VolumeML { return s.available(tankID) }
+func (s *Station) Available(tankID string) contract.VolumeML {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.available(tankID)
+}
 
 // TakeAlarms returns and clears pending alarm records.
 func (s *Station) TakeAlarms() []contract.AlarmData {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := s.alarms
 	s.alarms = nil
 	return out
@@ -158,6 +192,8 @@ func (s *Station) TakeAlarms() []contract.AlarmData {
 
 // SetOpenDelivered sets the absolute open-sale volume of a tank.
 func (s *Station) SetOpenDelivered(tankID string, ml contract.VolumeML) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, known := s.stock[tankID]; known {
 		s.openSale[tankID] = ml
 	}
@@ -166,6 +202,8 @@ func (s *Station) SetOpenDelivered(tankID string, ml contract.VolumeML) {
 // AddOpenDelivered adds a delta to the open-sale volume of a tank
 // (several fuelling points can draw the same tank).
 func (s *Station) AddOpenDelivered(tankID string, delta contract.VolumeML) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, known := s.stock[tankID]; known {
 		s.openSale[tankID] += delta
 	}
@@ -179,6 +217,8 @@ func (s *Station) available(tankID string) contract.VolumeML {
 // Authorise validates a fuelling request and returns the price
 // snapshot the whole transaction will use.
 func (s *Station) Authorise(fuellingPoint, nozzleID string, preset contract.Preset) (contract.MinorUnits, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	nozzleKnown := false
 	for _, fp := range s.doc.FuellingPoints {
 		if fp.ID != fuellingPoint {
@@ -228,6 +268,12 @@ func ImpliedVolume(amount contract.MinorUnits, price contract.MinorUnits) contra
 
 // NextTransactionID allocates the next transaction number.
 func (s *Station) NextTransactionID() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nextTransactionID()
+}
+
+func (s *Station) nextTransactionID() int64 {
 	s.txnSeq++
 	return s.txnSeq
 }
@@ -237,6 +283,8 @@ func (s *Station) NextTransactionID() int64 {
 // ledger record lands and a tank-low alarm crosses when stock falls
 // below 10 percent of capacity.
 func (s *Station) RecordSale(txn *contract.Transaction) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	tankID := s.tankOf[txn.Nozzle]
 	if tankID == "" {
 		return errf("not_found", "unknown nozzle %s", txn.Nozzle)
@@ -246,7 +294,7 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 		return errf("stock_shortage", "tank %s reads zero", tankID)
 	}
 	if txn.TransactionID == 0 {
-		txn.TransactionID = s.NextTransactionID()
+		txn.TransactionID = s.nextTransactionID()
 	}
 	if txn.VolumeML > stock {
 		txn.VolumeML = stock
@@ -265,6 +313,8 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 // Deliver adds volume to a tank (a refuelling lorry) with a ledger
 // record; it refuses to overflow capacity.
 func (s *Station) Deliver(tankID string, ml contract.VolumeML) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if _, known := s.stock[tankID]; !known {
 		return errf("not_found", "unknown tank %s", tankID)
 	}
@@ -294,6 +344,12 @@ func (s *Station) checkTankLow(tankID string) {
 // Restore replaces the ledger with the restored records and rewrites
 // the file (a reset truncates the ledger to the restored state).
 func (s *Station) Restore(records []contract.LedgerRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.restore(records)
+}
+
+func (s *Station) restore(records []contract.LedgerRecord) {
 	s.ledger = append([]contract.LedgerRecord(nil), records...)
 	if s.dataDir != "" {
 		s.writeLedgerFile()
@@ -312,13 +368,15 @@ type CoreState struct {
 
 // State captures the live core state.
 func (s *Station) State() CoreState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cs := CoreState{
 		Prices:   map[string]int64{},
 		Stock:    map[string]int64{},
 		OpenSale: map[string]int64{},
 		Totals:   map[string]contract.TotalsResult{},
 		TxnSeq:   s.txnSeq,
-		Ledger:   s.Ledger(),
+		Ledger:   s.ledgerCopy(),
 	}
 	for id, p := range s.prices {
 		cs.Prices[id] = int64(p)
@@ -337,6 +395,8 @@ func (s *Station) State() CoreState {
 
 // SetState replaces the live core state (snapshot restore).
 func (s *Station) SetState(cs CoreState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for id, p := range cs.Prices {
 		if _, known := s.prices[id]; known {
 			s.prices[id] = contract.MinorUnits(p)
@@ -358,7 +418,7 @@ func (s *Station) SetState(cs CoreState) {
 		s.totals[id] = t
 	}
 	s.txnSeq = cs.TxnSeq
-	s.Restore(cs.Ledger)
+	s.restore(cs.Ledger)
 }
 
 // AttachClock lets the core stamp ledger records with virtual time.

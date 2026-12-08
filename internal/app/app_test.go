@@ -245,3 +245,25 @@ func marshal(t *testing.T, v any) []byte {
 }
 
 func volumePtr(v contract.VolumeML) *contract.VolumeML { return &v }
+
+// TestSnapshotsRaceFreeAgainstControlActions hammers snapshot capture
+// while control actions mutate the machines and the core. The serve
+// goroutine captures the boot state the same way, so under -race this
+// fails on any unsynchronized machine or core field.
+func TestSnapshotsRaceFreeAgainstControlActions(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			_ = st.ApplyAction(contract.Action{Type: "authorise", FuellingPoint: "FP1", UserID: "u1"})
+			_ = st.ApplyAction(contract.Action{Type: "delivery", Tank: "T1", VolumeML: volumePtr(1)})
+			_ = st.ApplyAction(contract.Action{Type: "stop", FuellingPoint: "FP1"})
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		st.Snapshot("probe")
+	}
+	<-done
+}
