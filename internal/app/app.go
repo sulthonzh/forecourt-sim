@@ -593,7 +593,8 @@ func (s *Station) broadcastDevice(set *connSet, env contract.Envelope) {
 }
 
 // dispOf resolves the dispenser a request names (fuelling_point or
-// dispenser field; a single-dispenser station answers for any id).
+// dispenser field; only a single-dispenser station answers for any
+// id, a multi-dispenser station requires a known id).
 func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
@@ -607,16 +608,30 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	if d := s.dispenser[id]; d != nil {
 		return d
 	}
-	if len(s.fps) > 0 {
+	if len(s.fps) == 1 {
 		return s.dispenser[s.fps[0].ID()]
 	}
 	return nil
 }
 
+// dispenserTypeKnown reports whether the type belongs to the
+// dispenser request table (types outside it answer unknown_type even
+// when no dispenser can be resolved).
+func dispenserTypeKnown(t string) bool {
+	switch t {
+	case "request.get_status", "request.authorise", "request.preset",
+		"request.stop", "request.lock", "request.unlock", "request.clear",
+		"request.nozzle_up", "request.nozzle_down", "request.set_price",
+		"request.get_price", "request.get_totals":
+		return true
+	}
+	return false
+}
+
 func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, []contract.Envelope) {
 	d := s.dispOf(env)
-	if d == nil {
-		return s.errorFrame(env.ID, "bad_request", "no dispenser"), nil
+	if d == nil && dispenserTypeKnown(env.Type) {
+		return s.wireErrFrame(env.ID, &core.Error{Code: "not_found", Message: "unknown fuelling point or dispenser"}), nil
 	}
 	decode := func(into any) bool { return json.Unmarshal(env.Data, into) == nil }
 	switch env.Type {

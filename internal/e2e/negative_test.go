@@ -250,6 +250,47 @@ func TestStaleTankGauge(t *testing.T) {
 	}
 }
 
+// TestUnknownDispenserIdOnMultiDispenserStation: with more than one
+// fuelling point an unknown id must answer not_found and leave every
+// dispenser untouched; only a single-dispenser station may answer for
+// any id.
+func TestUnknownDispenserIdOnMultiDispenserStation(t *testing.T) {
+	st, stop := negBoot(t, "")
+	defer stop()
+	disp := dial(t, st.Addresses()["dispenser"])
+
+	// no nozzle named: on a multi-dispenser station this must not
+	// silently authorise the first dispenser
+	resp := disp.request("d9", "request.authorise", contract.AuthoriseData{
+		FuellingPoint: "FP9", UserID: "cashier-1",
+		Preset: &contract.Preset{Kind: "none"},
+	})
+	var rd contract.ResponseData
+	decodeData(t, resp, &rd)
+	if rd.OK {
+		t.Fatal("authorise FP9 on a 4-dispenser station must fail")
+	}
+	if rd.Error == nil || rd.Error.Code != "not_found" {
+		t.Fatalf("want not_found, got %+v", rd.Error)
+	}
+
+	// the station state is unchanged: FP1 is still idle with no
+	// authorisation and no pending transaction
+	resp = disp.request("d10", "request.get_status", contract.DispenserRef{Dispenser: "FP1"})
+	decodeData(t, resp, &rd)
+	if !rd.OK {
+		t.Fatalf("get_status FP1: %+v", rd.Error)
+	}
+	var ds contract.DispenserStatus
+	if err := json.Unmarshal(rd.Result, &ds); err != nil {
+		t.Fatal(err)
+	}
+	if ds.State != "IDLE" || len(ds.Nozzles) != 1 || ds.Nozzles[0].TransactionPending || ds.Nozzles[0].Authorised {
+		t.Fatalf("FP1 must be untouched: %+v", ds)
+	}
+	disp.conn.Close()
+}
+
 func posDrain(st *app.Station) {
 	_ = st
 }
