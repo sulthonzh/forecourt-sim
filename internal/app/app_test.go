@@ -267,3 +267,47 @@ func TestSnapshotsRaceFreeAgainstControlActions(t *testing.T) {
 	}
 	<-done
 }
+
+// TestSpeedUpdateIsRaceFreeAgainstTheWallDriver posts speed changes
+// from the control router while the real-mode wall driver reads the
+// speed every 10 ms; under -race this fails on an unsynchronized
+// speed field.
+func TestSpeedUpdateIsRaceFreeAgainstTheWallDriver(t *testing.T) {
+	opts := app.Options{ClockMode: "real", Speed: 1.0, Seed: 2027}
+	opts.Listen = app.Listen{
+		FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+		Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+		Control: "127.0.0.1:0",
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r := st.ControlRouter()
+	speeds := []float64{1.0, 2.5, 10, 0.5, 100, 3}
+	for i := 0; i < 500; i++ {
+		s := speeds[i%len(speeds)]
+		b, err := json.Marshal(contract.ClockInput{Speed: &s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status, out := r.Post("/clock", b); status != 200 {
+			t.Fatalf("POST /clock: %d %v", status, out)
+		}
+	}
+	cancel()
+	<-done
+}

@@ -96,6 +96,9 @@ type Station struct {
 	scenarioNext    int
 	scenarioCancels []func()
 
+	speedMu sync.Mutex
+	speed   float64
+
 	dispConns connSet
 	payConns  connSet
 
@@ -206,6 +209,7 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		payConns:  connSet{m: map[int64]server.Conn{}},
 		listeners: map[string]net.Listener{},
 		snapshots: map[string]snapshotEntry{},
+		speed:     o.Speed,
 		recPath:   o.Record,
 	}
 	if o.Record != "" {
@@ -857,6 +861,21 @@ func (s *Station) sampleGauge() {
 	}
 }
 
+// setSpeed stores the wall-driver multiplier (the control plane writes
+// it while the wall driver reads it).
+func (s *Station) setSpeed(v float64) {
+	s.speedMu.Lock()
+	defer s.speedMu.Unlock()
+	s.speed = v
+}
+
+// speedValue is the current wall-driver multiplier.
+func (s *Station) speedValue() float64 {
+	s.speedMu.Lock()
+	defer s.speedMu.Unlock()
+	return s.speed
+}
+
 // wallDriver advances the clock in real time (real mode).
 func (s *Station) wallDriver(ctx context.Context) {
 	t := time.NewTicker(10 * time.Millisecond)
@@ -866,7 +885,7 @@ func (s *Station) wallDriver(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			_ = s.clk.Advance(time.Duration(10 * float64(time.Millisecond) * s.o.Speed))
+			_ = s.clk.Advance(time.Duration(10 * float64(time.Millisecond) * s.speedValue()))
 		}
 	}
 }

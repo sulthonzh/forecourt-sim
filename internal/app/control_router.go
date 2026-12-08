@@ -94,7 +94,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 			if *in.Speed < 0.1 || *in.Speed > 100 {
 				return control.StatusBadRequest, control.ErrorBody("bad_request", "speed must be 0.1 to 100")
 			}
-			s.o.Speed = *in.Speed
+			s.setSpeed(*in.Speed)
 		}
 		return control.StatusOK, s.clockState()
 	case "/actions":
@@ -161,7 +161,7 @@ func (s *Station) clockState() contract.ClockState {
 		Now:   s.now(),
 		Nanos: s.clk.Nanos(),
 		Mode:  s.o.ClockMode,
-		Speed: s.o.Speed,
+		Speed: s.speedValue(),
 		Seed:  s.o.Seed,
 	}
 }
