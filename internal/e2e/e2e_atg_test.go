@@ -16,8 +16,9 @@ import (
 )
 
 // bootATG boots a station with the tank gauge listener on an
-// ephemeral loopback port.
-func bootATG(t *testing.T) (*app.Station, func()) {
+// ephemeral loopback port; the returned dir is the station data
+// directory (receipts land there).
+func bootATG(t *testing.T) (*app.Station, string, func()) {
 	t.Helper()
 	dir := t.TempDir()
 	opts := app.Options{
@@ -46,7 +47,7 @@ func bootATG(t *testing.T) (*app.Station, func()) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	return st, func() {
+	return st, dir, func() {
 		cancel()
 		<-done
 	}
@@ -111,7 +112,7 @@ func tankVolume(t *testing.T, resp []byte) float64 {
 }
 
 func TestAtgGaugeEndToEnd(t *testing.T) {
-	st, stop := bootATG(t)
+	st, _, stop := bootATG(t)
 	defer stop()
 	addrs := st.Addresses()
 
@@ -188,7 +189,7 @@ func TestAtgGaugeEndToEnd(t *testing.T) {
 // port. An HTTP request for a control plane path gets no answer from
 // it, because the serial protocol has no such message.
 func TestAtgPortStaysOffTheControlPlane(t *testing.T) {
-	st, stop := bootATG(t)
+	st, _, stop := bootATG(t)
 	defer stop()
 	c := dial(t, st.Addresses()["atg"]).conn
 	defer func() { _ = c.Close() }()
@@ -206,7 +207,7 @@ func TestAtgPortStaysOffTheControlPlane(t *testing.T) {
 // the snapshot, so a restore answers I11100 with the same records
 // instead of re-deriving the alarm from the tank stock.
 func TestAtgAlarmHistorySurvivesRestore(t *testing.T) {
-	st, stop := bootATG(t)
+	st, _, stop := bootATG(t)
 	defer stop()
 	addrs := st.Addresses()
 	gauge := dial(t, addrs["atg"]).conn

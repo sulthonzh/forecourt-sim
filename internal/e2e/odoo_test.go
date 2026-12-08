@@ -10,13 +10,16 @@ package e2e_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -641,6 +644,21 @@ func odooCreateSaleOrder(t *testing.T, c *odooClient, partner, pricelist, produc
 	return orderID
 }
 
+// waitForFile blocks until the path exists or the limit passes.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never appeared", path)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestOdooSaleReconciles proves one simulated sale against a real
 // Odoo Community server: the tank stock moves by the sold volume and
 // the odoo sale order carries the exact simulator amount.
@@ -648,7 +666,7 @@ func TestOdooSaleReconciles(t *testing.T) {
 	if os.Getenv(odooGateEnv) != "1" {
 		t.Skipf("set %s=1 to run the odoo integration proof", odooGateEnv)
 	}
-	st, stop := bootATG(t)
+	st, simDir, stop := bootATG(t)
 	defer stop()
 	addrs := st.Addresses()
 
@@ -755,6 +773,64 @@ func TestOdooSaleReconciles(t *testing.T) {
 	t.Logf("RECONCILIATION: payment odoo-pay-1 approved for %d IDR equals the odoo sale.order %d total",
 		pr.AmountMinor, orderID)
 	pay.conn.Close()
+
+	// the receipt leg: the POS prints the transaction on the printer
+	// simulator, the cut closes receipt-1.txt in the data directory,
+	// the text carries the volume and the amount, and the receipt is
+	// attached to the odoo sale order
+	printer := dial(t, addrs["printer"])
+	receipt := []byte{0x1B, 0x40}
+	receipt = append(receipt, []byte("FORECOURT SIM\n")...)
+	receipt = append(receipt, []byte(fmt.Sprintf("DIESEL %d mL\n", txn.VolumeML))...)
+	receipt = append(receipt, []byte(fmt.Sprintf("AMOUNT %d IDR\n", txn.AmountMinor))...)
+	receipt = append(receipt, 0x1D, 0x56, 0x00)
+	if _, err := printer.conn.Write(receipt); err != nil {
+		t.Fatal(err)
+	}
+	// the write must land before the read of the receipt file
+	_ = printer.conn.(*net.TCPConn).CloseWrite()
+	waitForFile(t, filepath.Join(simDir, "receipt-1.txt"))
+	receiptText, err := os.ReadFile(filepath.Join(simDir, "receipt-1.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	volumeText := fmt.Sprintf("DIESEL %d mL", txn.VolumeML)
+	amountText := fmt.Sprintf("AMOUNT %d IDR", txn.AmountMinor)
+	if !strings.Contains(string(receiptText), volumeText) || !strings.Contains(string(receiptText), amountText) {
+		t.Fatalf("the receipt must carry the volume and the amount: %q", receiptText)
+	}
+	encoded := base64.StdEncoding.EncodeToString(receiptText)
+	// odoo 20 takes attachment content through the raw field on create
+	// (datas does not survive _check_contents); binary fields carry
+	// base64 over xmlrpc
+	attachID := xrInt(t, oc.execute(t, "ir.attachment", "create", []any{map[string]any{
+		"name":      "receipt-1.txt",
+		"res_model": "sale.order",
+		"res_id":    orderID,
+		"raw":       encoded,
+	}}, nil))
+	aback := xrSlice(t, oc.execute(t, "ir.attachment", "read",
+		[]any{[]any{attachID}}, map[string]any{"fields": []any{"raw", "res_model", "res_id"}}))
+	if len(aback) != 1 {
+		t.Fatalf("odoo attachment read back: %v", aback)
+	}
+	a := xrMap(t, aback[0])
+	// odoo 20 reads the raw field back as a struct with the base64 in
+	// content; older shapes return the base64 string directly
+	rawField := a["raw"]
+	if m, ok := rawField.(map[string]any); ok {
+		rawField = m["content"]
+	}
+	decoded, err := base64.StdEncoding.DecodeString(xrStr(t, rawField))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(decoded) != string(receiptText) {
+		t.Fatalf("the odoo attachment must carry the receipt text: %q", decoded)
+	}
+	t.Logf("RECONCILIATION: receipt for transaction %d carries %q and %q and rides sale.order %d as ir.attachment %d",
+		txn.TransactionID, volumeText, amountText, orderID, attachID)
+	printer.conn.Close()
 
 	t.Logf("RECONCILIATION: sold %d mL for %d IDR at %d IDR per litre",
 		txn.VolumeML, txn.AmountMinor, txn.UnitPriceMinor)
