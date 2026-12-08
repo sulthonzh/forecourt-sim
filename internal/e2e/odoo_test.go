@@ -10,6 +10,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -713,6 +714,47 @@ func TestOdooSaleReconciles(t *testing.T) {
 
 	// the odoo sale order carries the exact volume and amount
 	orderID := odooCreateSaleOrder(t, oc, partner, pricelist, product, txn)
+
+	// the payment leg: the same amount goes through the payment
+	// terminal simulator and the terminal's final reported amount must
+	// equal the odoo order total
+	pay := dial(t, addrs["payment"])
+	resp = pay.request("o2", "request.sale", contract.SaleData{
+		Reference: "odoo-pay-1", AmountMinor: txn.AmountMinor, Currency: "IDR", Method: "card",
+	})
+	decodeData(t, resp, &rd)
+	if !rd.OK {
+		t.Fatalf("payment sale: %+v", rd.Error)
+	}
+	control(t, st, "POST", "/actions", contract.Action{Type: "card_inserted", Reference: "odoo-pay-1"})
+	advance = int64(3500) // the default approval fires at 3000 ms
+	control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+	var pr contract.PaymentResultData
+	decodeData(t, pay.readEvent("event.payment_result"), &pr)
+	if pr.Outcome != "approved" || pr.AmountMinor != txn.AmountMinor {
+		t.Fatalf("payment result must approve the order amount: %+v", pr)
+	}
+	resp = pay.request("o3", "request.status", contract.ReferenceQuery{Reference: "odoo-pay-1"})
+	decodeData(t, resp, &rd)
+	var sr contract.StatusResult
+	if err := json.Unmarshal(rd.Result, &sr); err != nil {
+		t.Fatal(err)
+	}
+	if sr.State != "approved" {
+		t.Fatalf("terminal status after approval: %+v", sr)
+	}
+	oback := xrSlice(t, oc.execute(t, "sale.order", "read",
+		[]any{[]any{orderID}}, map[string]any{"fields": []any{"amount_total"}}))
+	if len(oback) != 1 {
+		t.Fatalf("odoo sale order read back: %v", oback)
+	}
+	orderTotal := xrMoney(t, xrMap(t, oback[0])["amount_total"])
+	if orderTotal != int64(pr.AmountMinor) {
+		t.Fatalf("odoo order total %d does not equal the approved payment %d", orderTotal, pr.AmountMinor)
+	}
+	t.Logf("RECONCILIATION: payment odoo-pay-1 approved for %d IDR equals the odoo sale.order %d total",
+		pr.AmountMinor, orderID)
+	pay.conn.Close()
 
 	t.Logf("RECONCILIATION: sold %d mL for %d IDR at %d IDR per litre",
 		txn.VolumeML, txn.AmountMinor, txn.UnitPriceMinor)
