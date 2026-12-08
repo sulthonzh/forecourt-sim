@@ -1,0 +1,16 @@
+name: forecourt-sim
+services:
+  station:
+    build: .
+    image: forecourt-sim:dev
+    command: ["station", "--fcc-addr", "0.0.0.0:17001", "--dispenser-addr", "0.0.0.0:17010", "--payment-addr", "0.0.0.0:17020", "--printer-addr", "0.0.0.0:17030", "--control-addr", "0.0.0.0:17100", "--scenario", "golden", "--record", "/data/transcript.ndjson", "--data", "/data"]
+    ports:
+      - "127.0.0.1:17001:17001"
+      - "127.0.0.1:17010:17010"
+      - "127.0.0.1:17020:17020"
+      - "127.0.0.1:17030:17030"
+      - "127.0.0.1:17100:17100"
+    volumes:
+      - sim-data:/data
+volumes:
+  sim-data:
