@@ -72,3 +72,116 @@ type Nozzle struct {
 	ID        string `json:"id"`
 	ProductID string `json:"product_id"`
 }
+
+// Preset is a dispense limit: by volume, by amount, up to a full tank
+// or none (PTS-2 R12 page 43).
+type Preset struct {
+	Kind        string      `json:"kind"`
+	VolumeML    *VolumeML   `json:"volume_ml,omitempty"`
+	AmountMinor *MinorUnits `json:"amount_minor,omitempty"`
+}
+
+// AuthoriseData also serves preset updates (Preset set) and, with only
+// FuellingPoint set, stop/lock/unlock/clear/get_fp requests.
+type AuthoriseData struct {
+	FuellingPoint string  `json:"fuelling_point"`
+	Nozzle        string  `json:"nozzle,omitempty"`
+	UserID        string  `json:"user_id,omitempty"`
+	Preset        *Preset `json:"preset,omitempty"`
+}
+
+// PriceData sets a product price.
+type PriceData struct {
+	ProductID      string     `json:"product_id"`
+	UnitPriceMinor MinorUnits `json:"unit_price_minor"`
+}
+
+// FpRef names one fuelling point.
+type FpRef struct {
+	FuellingPoint string `json:"fuelling_point"`
+}
+
+// TotalsResult carries per-nozzle totalisers.
+type TotalsResult struct {
+	Nozzle           string     `json:"nozzle"`
+	VolumeTotalML    VolumeML   `json:"volume_total_ml"`
+	AmountTotalMinor MinorUnits `json:"amount_total_minor"`
+}
+
+// NozzleRef names one nozzle.
+type NozzleRef struct {
+	Nozzle string `json:"nozzle"`
+}
+
+// PriceResult answers get_price.
+type PriceResult struct {
+	ProductID      string     `json:"product_id"`
+	UnitPriceMinor MinorUnits `json:"unit_price_minor"`
+}
+
+// TotalsQuery asks for one nozzle's totals.
+type TotalsQuery struct {
+	Nozzle string `json:"nozzle"`
+}
+
+// AcceptedResult answers the fuelling-point operations.
+type AcceptedResult struct {
+	Accepted       bool       `json:"accepted"`
+	UnitPriceMinor MinorUnits `json:"unit_price_minor,omitempty"`
+}
+
+// FpStatus is the fuelling-point widget (state, flags, live values).
+type FpStatus struct {
+	FuellingPoint      string     `json:"fuelling_point"`
+	State              string     `json:"state"`
+	Authorised         bool       `json:"authorised"`
+	Suspended          bool       `json:"suspended"`
+	TransactionPending bool       `json:"transaction_pending"`
+	Nozzle             string     `json:"nozzle,omitempty"`
+	ProductID          string     `json:"product_id,omitempty"`
+	DeliveredML        VolumeML   `json:"delivered_ml"`
+	AmountMinor        MinorUnits `json:"amount_minor"`
+	UnitPriceMinor     MinorUnits `json:"unit_price_minor,omitempty"`
+	UserID             string     `json:"user_id,omitempty"`
+	TransactionID      int64      `json:"transaction_id,omitempty"`
+}
+
+// Transaction carries the delivered transaction (columns per PTS-2 R12
+// page 67).
+type Transaction struct {
+	TransactionID    int64      `json:"transaction_id"`
+	FuellingPoint    string     `json:"fuelling_point"`
+	Nozzle           string     `json:"nozzle"`
+	UserID           string     `json:"user_id"`
+	VolumeML         VolumeML   `json:"volume_ml"`
+	AmountMinor      MinorUnits `json:"amount_minor"`
+	UnitPriceMinor   MinorUnits `json:"unit_price_minor"`
+	VolumeTotalML    VolumeML   `json:"volume_total_ml"`
+	AmountTotalMinor MinorUnits `json:"amount_total_minor"`
+	Ts               string     `json:"ts"`
+	TsStart          string     `json:"ts_start"`
+	TCVolumeML       VolumeML   `json:"tc_volume_ml"`
+	TagLength        int        `json:"tag_length"`
+	Tag              string     `json:"tag"`
+}
+
+// PriceChangedData announces that a price change took effect.
+type PriceChangedData struct {
+	ProductID      string     `json:"product_id"`
+	UnitPriceMinor MinorUnits `json:"unit_price_minor"`
+}
+
+// DeviceStatusData announces a device state change.
+type DeviceStatusData struct {
+	Device string `json:"device"`
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// AlarmData announces an alarm (tank low, device offline).
+type AlarmData struct {
+	Code     string `json:"code"`
+	Device   string `json:"device,omitempty"`
+	Severity string `json:"severity"`
+	Detail   string `json:"detail,omitempty"`
+}

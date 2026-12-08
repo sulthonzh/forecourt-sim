@@ -2,6 +2,7 @@ package contract_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,247 @@ func roundTrip(t *testing.T, doc any) []byte {
 		t.Fatalf("round trip is not byte stable:\n%s\n%s", b1, b2)
 	}
 	return b1
+}
+
+// dispatch maps a message type to the $defs entry (with its file)
+// that its data payload validates against; empty means an absent or
+// empty data object.
+var dispatch = map[string]string{
+	"request.authorise":     "controller.json#/$defs/authoriseData",
+	"request.preset":        "controller.json#/$defs/presetData",
+	"request.stop":          "controller.json#/$defs/fpRef",
+	"request.lock":          "controller.json#/$defs/fpRef",
+	"request.unlock":        "controller.json#/$defs/fpRef",
+	"request.clear":         "controller.json#/$defs/fpRef",
+	"request.get_fp":        "controller.json#/$defs/fpRef",
+	"request.set_price":     "controller.json#/$defs/priceData",
+	"request.get_totals":    "controller.json#/$defs/totalsQuery",
+	"request.get_station":   "",
+	"request.nozzle_up":     "controller.json#/$defs/fpRef",
+	"request.nozzle_down":   "controller.json#/$defs/fpRef",
+	"request.get_price":     "dispenser.json#/$defs/nozzleRef",
+	"request.get_status":    "dispenser.json#/$defs/dispenserRef",
+	"event.dispenser_state": "dispenser.json#/$defs/dispenserStatus",
+	"response":              "common.json#/$defs/responseData",
+	"event.fp_state":        "controller.json#/$defs/fpStatus",
+	"event.transaction":     "controller.json#/$defs/transactionData",
+	"event.price_changed":   "controller.json#/$defs/priceChangedData",
+	"event.device_status":   "controller.json#/$defs/deviceStatusData",
+	"event.alarm":           "controller.json#/$defs/alarmData",
+	"request.sale":          "payment.json#/$defs/saleData",
+	"request.status":        "payment.json#/$defs/referenceQuery",
+	"request.reversal":      "payment.json#/$defs/referenceQuery",
+	"request.qr_present":    "payment.json#/$defs/qrPresentData",
+	"event.payment_result":  "payment.json#/$defs/paymentResultData",
+	"event.reversal_result": "payment.json#/$defs/reversalResultData",
+	"event.qris_status":     "payment.json#/$defs/qrisStatusData",
+}
+
+// resultTable pairs a request type with the $defs entry its response
+// result validates against.
+var resultTable = map[string]string{
+	"request.get_station": "station.json#/$defs/station",
+	"request.get_fp":      "controller.json#/$defs/fpStatus",
+	"request.authorise":   "controller.json#/$defs/acceptedResult",
+	"request.preset":      "controller.json#/$defs/acceptedResult",
+	"request.stop":        "controller.json#/$defs/acceptedResult",
+	"request.lock":        "controller.json#/$defs/acceptedResult",
+	"request.unlock":      "controller.json#/$defs/acceptedResult",
+	"request.clear":       "controller.json#/$defs/acceptedResult",
+	"request.get_totals":  "dispenser.json#/$defs/totalsResult",
+	"request.get_status":  "dispenser.json#/$defs/dispenserStatus",
+	"request.get_price":   "dispenser.json#/$defs/priceResult",
+	"request.sale":        "payment.json#/$defs/saleAccepted",
+	"request.qr_present":  "payment.json#/$defs/qrPresentResult",
+	"request.status":      "payment.json#/$defs/statusResult",
+	"request.reversal":    "payment.json#/$defs/reversalResultData",
+}
+
+// typedDecode decodes a data payload into the Go struct that mirrors
+// the named $defs entry.
+func typedDecode(defName string, raw json.RawMessage) (any, error) {
+	var target any
+	switch defName {
+	case "authoriseData":
+		target = &contract.AuthoriseData{}
+	case "presetData":
+		target = &struct {
+			FuellingPoint string          `json:"fuelling_point"`
+			Preset        contract.Preset `json:"preset"`
+		}{}
+	case "fpRef":
+		target = &contract.FpRef{}
+	case "priceData":
+		target = &contract.PriceData{}
+	case "totalsQuery":
+		target = &contract.TotalsQuery{}
+	case "responseData":
+		target = &contract.ResponseData{}
+	case "fpStatus":
+		target = &contract.FpStatus{}
+	case "transactionData":
+		target = &contract.Transaction{}
+	case "priceChangedData":
+		target = &contract.PriceChangedData{}
+	case "deviceStatusData":
+		target = &contract.DeviceStatusData{}
+	case "alarmData":
+		target = &contract.AlarmData{}
+	default:
+		target = &map[string]any{}
+	}
+	if err := json.Unmarshal(raw, target); err != nil {
+		return nil, err
+	}
+	return target, nil
+}
+
+// dataOf returns the decoded data payload of an element (nil for an
+// absent data field, which the envelope schema allows).
+func dataOf(el map[string]any) any {
+	switch d := el["data"].(type) {
+	case json.RawMessage:
+		var v any
+		if err := json.Unmarshal(d, &v); err != nil {
+			return map[string]any{}
+		}
+		return v
+	case map[string]any:
+		return d
+	default:
+		return map[string]any{}
+	}
+}
+
+func bytesOf(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return b
+}
+
+func TestMessageExamples(t *testing.T) {
+	set := contractSet(t)
+	dir := filepath.Join(repoRoot(t), "contracts", "v1", "examples")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), "-messages.json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var elements []map[string]any
+		if err := json.Unmarshal(raw, &elements); err != nil {
+			t.Fatalf("%s: %v", e.Name(), err)
+		}
+		// correlate response ids with their request types
+		requestType := map[string]string{}
+		for _, el := range elements {
+			if tp, _ := el["type"].(string); strings.HasPrefix(tp, "request.") {
+				id, _ := el["id"].(string)
+				requestType[id] = tp
+			}
+		}
+		for i, el := range elements {
+			where := fmt.Sprintf("%s[%d]", e.Name(), i)
+			tp, _ := el["type"].(string)
+			// 1: the whole element validates as an envelope
+			errs := set.ValidateAt("common.json#/$defs/envelope", el)
+			if len(errs) != 0 {
+				t.Fatalf("%s (%s): envelope: %s", where, tp, strings.Join(errs, "; "))
+			}
+			// 2: data validates against the dispatched def
+			def, ok := dispatch[tp]
+			if !ok {
+				t.Fatalf("%s: dispatch table has no entry for %q", where, tp)
+			}
+			if def != "" {
+				if errs := set.ValidateAt(def, dataOf(el)); len(errs) != 0 {
+					t.Fatalf("%s (%s): data: %s", where, tp, strings.Join(errs, "; "))
+				}
+				// 3: the typed decode must not error
+				defName := def[strings.LastIndex(def, "/")+1:]
+				if _, err := typedDecode(defName, bytesOf(dataOf(el))); err != nil {
+					t.Fatalf("%s (%s): typed decode: %v", where, tp, err)
+				}
+			}
+			// 4: a response result validates against the result table
+			if tp == "response" {
+				data, _ := dataOf(el).(map[string]any)
+				if ok, _ := data["ok"].(bool); ok {
+					id, _ := el["id"].(string)
+					reqType := requestType[id]
+					resDef, ok := resultTable[reqType]
+					if !ok {
+						t.Fatalf("%s: result table has no entry for %q", where, reqType)
+					}
+					if errs := set.ValidateAt(resDef, data["result"]); len(errs) != 0 {
+						t.Fatalf("%s: result of %s: %s", where, reqType, strings.Join(errs, "; "))
+					}
+				}
+			}
+			// 5: envelope round trip is byte stable (decode, marshal,
+			// decode, marshal; compare the byte sequences)
+			var env contract.Envelope
+			b, err := json.Marshal(el)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, &env); err != nil {
+				t.Fatalf("%s: envelope typed decode: %v", where, err)
+			}
+			b1, _ := json.Marshal(env)
+			var env2 contract.Envelope
+			if err := json.Unmarshal(b1, &env2); err != nil {
+				t.Fatal(err)
+			}
+			b2, _ := json.Marshal(env2)
+			if string(b1) != string(b2) {
+				t.Fatalf("%s: envelope round trip not byte stable:\n%s\n%s", where, b1, b2)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no message example files were checked")
+	}
+}
+
+func TestControllerSpotChecks(t *testing.T) {
+	raw := readExample(t, "controller-messages.json")
+	var elements []struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		t.Fatal(err)
+	}
+	var txn *contract.Transaction
+	for _, el := range elements {
+		if el.Type == "event.transaction" {
+			txn = &contract.Transaction{}
+			if err := json.Unmarshal(el.Data, txn); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if txn == nil {
+		t.Fatal("example has no event.transaction")
+	}
+	if txn.VolumeML != 10000 || txn.AmountMinor != 100000 {
+		t.Fatalf("want volume 10000 amount 100000, got %d/%d", txn.VolumeML, txn.AmountMinor)
+	}
+	if txn.TCVolumeML != 10000 || txn.TagLength != 0 {
+		t.Fatalf("want tc_volume 10000 tag_length 0, got %d/%d", txn.TCVolumeML, txn.TagLength)
+	}
+	roundTrip(t, txn)
 }
 
 func TestStationExample(t *testing.T) {
