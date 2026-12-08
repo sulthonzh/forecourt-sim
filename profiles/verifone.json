@@ -1,0 +1,41 @@
+{
+  "id": "verifone",
+  "vendor": "Verifone",
+  "device": "semi-integrated payment devices",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "semi-integrated",
+      "kind": "unspecified",
+      "parameters": {
+        "model": "the payment device holds a complete payment application interfacing to an external ECR or POS"
+      },
+      "source": {
+        "doc": "Verifone integration paradigms documentation",
+        "locator": "semi-integrated section",
+        "url": "https://docs.verifone.com/psdk/not-sure-where-these-live/integration_types"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "In semi-integrated mode the payment device contains a complete payment application which interfaces to an external ECR or POS system",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Verifone integration paradigms documentation",
+        "locator": "semi-integrated section",
+        "url": "https://docs.verifone.com/psdk/not-sure-where-these-live/integration_types"
+      }
+    },
+    {
+      "claim": "The cloud offer names a test header x-terminal-simulator and is available in the United States, EMEA and Australia",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Verifone POS Cloud getting started",
+        "locator": "test header note",
+        "url": "https://docs.verifone.com/pos-cloud/getting-started.md"
+      }
+    }
+  ],
+  "status": "data-only"
+}

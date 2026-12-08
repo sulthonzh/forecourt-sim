@@ -1,0 +1,34 @@
+{
+  "id": "nicepay",
+  "vendor": "NICEPay",
+  "device": "EDC integration",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "url scheme",
+      "kind": "unspecified",
+      "parameters": {
+        "handoff": "merchant app hands off to the NICEPAY Jump App by URL scheme",
+        "notification": "real-time notification for QRIS payments",
+        "qr_validity": "5 to 19 minutes"
+      },
+      "source": {
+        "doc": "NICEPay EDC documentation",
+        "locator": "EDC flow",
+        "url": "https://docs.nicepay.co.id/en/nicepay-edc"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The merchant must have its own application, which hands off to the NICEPAY Jump App by a URL scheme with a real-time notification for the QRIS payment method; the QR stays valid 5 to 19 minutes",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "NICEPay EDC guidance",
+        "locator": "EDC flow",
+        "url": "https://docs.nicepay.co.id/en/nicepay-edc-guidance"
+      }
+    }
+  ],
+  "status": "data-only"
+}

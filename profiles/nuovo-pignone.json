@@ -1,0 +1,34 @@
+{
+  "id": "nuovo-pignone",
+  "vendor": "Nuovo Pignone",
+  "device": "dispenser link (Nuovo Pignone)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs485",
+      "kind": "rs485",
+      "parameters": {
+        "rate": "2400",
+        "framing": "8 data bits, odd parity",
+        "note": "some models use Wayne DART"
+      },
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "RS-485 configuration table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-485 at 2400 bit/s with 8 data bits and odd parity; some models answer the Wayne DART protocol",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "RS-485 configuration table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "status": "data-only"
+}

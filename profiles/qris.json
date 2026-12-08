@@ -1,0 +1,60 @@
+{
+  "id": "qris",
+  "vendor": "Bank Indonesia / ASPI",
+  "device": "QRIS national QR payment standard",
+  "class": "payment_gateway",
+  "transport": [
+    {
+      "name": "QR code",
+      "kind": "unspecified",
+      "parameters": {
+        "models": "merchant presented mode (MPM) and customer presented mode (CPM)",
+        "limit": "at most Rp10,000,000 per transaction"
+      },
+      "source": {
+        "doc": "Bank Indonesia QRIS product page",
+        "locator": "usage models and limit",
+        "url": "https://www.bi.go.id/id/fungsi-utama/sistem-pembayaran/ritel/kanal-layanan/QRIS/default.aspx"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Two usage models are accommodated: merchant presented mode and customer presented mode; the transaction limit is ten million rupiah per transaction",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Bank Indonesia QRIS product page",
+        "locator": "usage models and limit",
+        "url": "https://www.bi.go.id/id/fungsi-utama/sistem-pembayaran/ritel/kanal-layanan/QRIS/default.aspx"
+      }
+    },
+    {
+      "claim": "A printed merchant-presented code shows the QRIS and GPN logos, the merchant name, the National Merchant ID and the acquirer name",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Bank Indonesia QRIS education deck",
+        "locator": "printed code requirements",
+        "url": "https://www.bi.go.id/id/edukasi/Documents/Bahan-Sosialisasi-QRIS.pdf"
+      }
+    },
+    {
+      "claim": "For fuel stations the merchant discount rate is 0 percent up to Rp100,000 and 0.4 percent above, effective 2026-10-01",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Bank Indonesia press release 28/159/DKom",
+        "locator": "SPBU MDR section",
+        "url": "https://www.bi.go.id/id/publikasi/ruang-media/news-release/Pages/sp_2815926.aspx"
+      }
+    },
+    {
+      "claim": "The QRIS payload specification is available only through the ASPI request form; nothing of it is implemented in this repository",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "ASPI request form for the QRIS standard",
+        "locator": "form page",
+        "url": "https://aspi-indonesia.or.id/assets/pdf/Formulir%20Permohonan%20Spesifikasi.docx"
+      }
+    }
+  ],
+  "status": "data-only"
+}

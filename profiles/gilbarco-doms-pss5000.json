@@ -1,0 +1,54 @@
+{
+  "id": "gilbarco-doms-pss5000",
+  "vendor": "Gilbarco Veeder-Root",
+  "device": "DOMS PSS 5000 forecourt controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "DOMS POS protocol",
+      "kind": "tcp",
+      "parameters": {
+        "layout": "not published",
+        "port": "not published",
+        "note": "TCP/IP transport named, message layout unpublished"
+      },
+      "source": {
+        "doc": "DOMS booklet, Gilbarco portal document 11883",
+        "locator": "POS protocol section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11883"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The POS link is a proprietary protocol over TCP/IP; the message layout, the TCP port and the session model are not published anywhere",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "DOMS booklet, Gilbarco portal document 11883",
+        "locator": "POS protocol section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11883"
+      }
+    },
+    {
+      "claim": "Drives a wide device estate: about 80 dispenser drivers, tank gauges, payment terminals, price poles, car wash and I/O",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Invenco DOMS Supported Devices sheet, Gilbarco portal document 11881",
+        "locator": "device list",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11881"
+      }
+    },
+    {
+      "claim": "An Integrators Development Kit exists with a demo POS, device simulators and the interface protocol documents; a virtual deployment on an edge platform is part of the 2026 direction",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Doms 2026 deck, Gilbarco portal document 12210",
+        "locator": "deployment slide",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=12210"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the protocol documents ship only with the Integrators Development Kit, whose terms need a founder licence review",
+  "unblocked_by": "receipt of the Integrators Development Kit and a founder decision on its licence"
+}

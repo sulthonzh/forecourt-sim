@@ -1,0 +1,44 @@
+{
+  "id": "station-controller",
+  "vendor": "STATION (stationdispenser.com)",
+  "device": "STATION forecourt controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "ethernet",
+      "kind": "tcp",
+      "parameters": {
+        "interfaces": "Ethernet"
+      },
+      "source": {
+        "doc": "STATION forecourt controller product page",
+        "locator": "interface list",
+        "url": "https://www.stationdispenser.com/forecourt-controller"
+      }
+    },
+    {
+      "name": "serial",
+      "kind": "rs485",
+      "parameters": {
+        "interfaces": "RS-232, RS-485, RS-422"
+      },
+      "source": {
+        "doc": "STATION forecourt controller product page",
+        "locator": "interface list",
+        "url": "https://www.stationdispenser.com/forecourt-controller"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The product page claims support for TCP/IP and IFSF protocols across Ethernet, RS-232, RS-485 and RS-422 interfaces",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "STATION forecourt controller product page",
+        "locator": "product page",
+        "url": "https://www.stationdispenser.com/forecourt-controller"
+      }
+    }
+  ],
+  "status": "data-only"
+}

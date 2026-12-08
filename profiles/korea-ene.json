@@ -1,0 +1,42 @@
+{
+  "id": "korea-ene",
+  "vendor": "Korea EnE",
+  "device": "dispenser links (Korea EnE, LG EnE)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs485",
+      "kind": "rs485",
+      "parameters": {
+        "rate": "9600",
+        "note": "connects directly without an interface converter"
+      },
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-485 direct connection at 9600 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    },
+    {
+      "claim": "Korea EnE started as Korea's first fuel pump manufacturer in 1988, was part of LG Industrial System, and became independent in 1998; Indonesia is listed first among its main markets",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Korea EnE company page on tradeKorea",
+        "locator": "company introduction",
+        "url": "https://koreaene.tradekorea.com/company.do"
+      }
+    }
+  ],
+  "status": "data-only"
+}

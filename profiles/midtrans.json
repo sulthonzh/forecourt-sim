@@ -1,0 +1,42 @@
+{
+  "id": "midtrans",
+  "vendor": "Midtrans",
+  "device": "QRIS charge API",
+  "class": "payment_gateway",
+  "transport": [
+    {
+      "name": "http",
+      "kind": "tcp",
+      "parameters": {
+        "endpoint": "POST /v2/charge",
+        "acquirer": "gopay"
+      },
+      "source": {
+        "doc": "Midtrans MPM API reference",
+        "locator": "QRIS charge section",
+        "url": "https://docs.midtrans.com/reference/mpm-api-qris.md"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "A QRIS charge is a POST to /v2/charge; the answer carries a qr_string and an actions entry named generate-qr-code, with acquirer gopay",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Midtrans MPM API reference",
+        "locator": "QRIS charge section",
+        "url": "https://docs.midtrans.com/reference/mpm-api-qris.md"
+      }
+    },
+    {
+      "claim": "Serve the customer only when the payment status on Midtrans is settlement",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Midtrans GoPay QRIS POS integration page",
+        "locator": "settlement rule",
+        "url": "https://docs.midtrans.com/docs/gopay-qris-pos-integration.md"
+      }
+    }
+  ],
+  "status": "data-only"
+}

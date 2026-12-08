@@ -1,0 +1,44 @@
+{
+  "id": "opw-sitesentinel-nano",
+  "vendor": "OPW",
+  "device": "SiteSentinel Nano tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "probes",
+      "kind": "rs485",
+      "parameters": {
+        "note": "ProGauge probes connect through their MagDirect barrier to the Nano RS-485 connection"
+      },
+      "source": {
+        "doc": "SiteSentinel Nano configuration guide",
+        "locator": "probe connection section",
+        "url": "https://www.jmesales.com/content/docs/OPW/M2011_SiteSentinel_Nano_Configuration_Guide.pdf"
+      }
+    },
+    {
+      "name": "pos",
+      "kind": "unspecified",
+      "parameters": {
+        "protocols": "unnamed; the installer selects protocol per port"
+      },
+      "source": {
+        "doc": "SiteSentinel Nano configuration guide",
+        "locator": "service to port mapping",
+        "url": "https://www.jmesales.com/content/docs/OPW/M2011_SiteSentinel_Nano_Configuration_Guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Communicates with most industry standard third-party POS protocols, which it does not name; the configuration guide maps services to ports and lets the installer select a protocol per connection",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "SiteSentinel Nano configuration guide",
+        "locator": "service to port mapping",
+        "url": "https://www.jmesales.com/content/docs/OPW/M2011_SiteSentinel_Nano_Configuration_Guide.pdf"
+      }
+    }
+  ],
+  "status": "data-only"
+}

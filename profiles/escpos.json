@@ -1,0 +1,42 @@
+{
+  "id": "escpos",
+  "vendor": "Seiko Epson",
+  "device": "ESC/POS receipt printer command set",
+  "class": "printer",
+  "transport": [
+    {
+      "name": "serial or tcp",
+      "kind": "tcp",
+      "parameters": {
+        "stage_a_subset": "init, text, line feed, feed, bold, align, cut",
+        "wire": "raw byte stream, no responses"
+      },
+      "source": {
+        "doc": "docs/contract/printer.md of this repository",
+        "locator": "stage A subset table",
+        "url": "docs/contract/printer.md"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The ESC/POS command set is public: initialize, printable text, line feed, paper feed, bold, alignment and cut; this repository implements that subset at byte level and speaks it on its printer listener",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "python-escpos (MIT) summarising the Epson ESC/POS command reference",
+        "locator": "command reference",
+        "url": "https://github.com/python-escpos/python-escpos"
+      }
+    },
+    {
+      "claim": "The same public command set is summarised by escpos-php (MIT), read 2026-12-08; the Epson command reference itself is distributed publicly by Seiko Epson",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "escpos-php (MIT)",
+        "locator": "command reference",
+        "url": "https://github.com/mike42/escpos-php"
+      }
+    }
+  ],
+  "status": "implemented"
+}

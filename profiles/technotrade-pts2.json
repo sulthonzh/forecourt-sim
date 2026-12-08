@@ -1,0 +1,69 @@
+{
+  "id": "technotrade-pts2",
+  "vendor": "Technotrade LLC",
+  "device": "PTS-2 forecourt controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "jsonPTS",
+      "kind": "tcp",
+      "parameters": {
+        "ports": "80 and 443 by default",
+        "security": "SSL/TLS 1.2",
+        "framing": "HTTP and HTTPS, plus WebSocket (RFC 6455) as client to a remote server"
+      },
+      "source": {
+        "doc": "PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17)",
+        "locator": "input protocols section",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-2-forecourt-controller-technical-guide.pdf"
+      }
+    },
+    {
+      "name": "UniPump",
+      "kind": "rs232",
+      "parameters": {
+        "wires": "TxD, RxD, Gnd (3 wires)",
+        "note": "binary protocol, backward compatibility mode for the PC port"
+      },
+      "source": {
+        "doc": "PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17)",
+        "locator": "PC port description",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-2-forecourt-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Names both input protocols and marks them proprietary: jsonPTS, a JSON based protocol on the Ethernet port, and UniPump, a binary protocol on the RS-232 PC port; security is TLS 1.2",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17)",
+        "locator": "input protocols section",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-2-forecourt-controller-technical-guide.pdf"
+      }
+    },
+    {
+      "claim": "Publishes the four fuelling-point widget states, the three preset kinds, the operation list of its built-in dispenser simulator, the transaction record columns of its transaction file, and its factory network values: address 192.168.1.117, HTTP port 80, HTTPS port 443; capacities: 4 pump ports, up to 120 pumps, 3 probe ports, up to 20 probes",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17)",
+        "locator": "pages 43, 63, 64 and 67",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-2-forecourt-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "status": "blocked",
+  "defaults": {
+    "factory_ip": "192.168.1.117",
+    "http_port": 80,
+    "https_port": 443
+  },
+  "inventory": {
+    "pump_ports": 4,
+    "pumps_max": 120,
+    "probe_ports": 3,
+    "probes_max": 20
+  },
+  "blocked_reason": "the command vocabulary of jsonPTS and UniPump ships only with the sold kit (order code PTS2-SDK-001; the controller is priced 950 USD on the vendor page)",
+  "unblocked_by": "purchase of PTS2-SDK-001 and a founder licence review of the kit terms"
+}

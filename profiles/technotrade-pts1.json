@@ -1,0 +1,44 @@
+{
+  "id": "technotrade-pts1",
+  "vendor": "Technotrade LLC",
+  "device": "PTS-1 controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "UniPump",
+      "kind": "rs232",
+      "parameters": {
+        "wires": "TxD, RxD, Gnd (3 wires)",
+        "note": "binary protocol on the RS-232 PC port"
+      },
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "PC port description",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The controller is a protocol converter holding more than 150 dispenser protocols and more than 50 tank gauge protocols; UniPump on the RS-232 port is its own binary input protocol",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "protocol converter description",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    },
+    {
+      "claim": "The protocol specification ships with kit PTS1-SDK-001; the controller is priced 600 USD on the vendor page",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 product page, technotrade.ua",
+        "locator": "order codes and price",
+        "url": "https://www.technotrade.ua/fuel-pump-controller.html"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the UniPump specification ships only with the sold kit PTS1-SDK-001",
+  "unblocked_by": "purchase of PTS1-SDK-001 and a founder licence review of the kit terms"
+}

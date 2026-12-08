@@ -1,0 +1,41 @@
+{
+  "id": "donghwa-prime",
+  "vendor": "Donghwa Prime",
+  "device": "dispenser links (5000, 6000, 8000 series)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs485",
+      "kind": "rs485",
+      "parameters": {
+        "rate": "9600"
+      },
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-485 direct connection at 9600 bit/s; the maker lists dispenser series 5000, 6000 and 8000 and station POS systems",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    },
+    {
+      "claim": "The vendor's own product page lists the dispenser series",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Donghwa Prime product page",
+        "locator": "product list",
+        "url": "http://www.dhprime.com/eng/product01.html"
+      }
+    }
+  ],
+  "status": "data-only"
+}

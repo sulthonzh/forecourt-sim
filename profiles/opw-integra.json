@@ -1,0 +1,32 @@
+{
+  "id": "opw-integra",
+  "vendor": "OPW",
+  "device": "SiteSentinel Integra 100 and 500 tank gauges",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "pos",
+      "kind": "unspecified",
+      "parameters": {
+        "note": "industry standard third-party POS protocol, unnamed"
+      },
+      "source": {
+        "doc": "OPW product notices page",
+        "locator": "SiteSentinel Integra end of life notice",
+        "url": "https://www.doverfuelingsolutions.com/na/en/legal-pages/product-notices.html"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Integra 100 and 500 reached end of sale on 2024-04-23 and end of support on 2025-04-23; the direct replacements are the ProGauge MagLink LX consoles",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "OPW product notices page",
+        "locator": "SiteSentinel Integra end of life notice",
+        "url": "https://www.doverfuelingsolutions.com/na/en/legal-pages/product-notices.html"
+      }
+    }
+  ],
+  "status": "data-only"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "petrotec-pcc4",
+  "vendor": "Petrotec / Postec",
+  "device": "PCC4 communications controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "dispenser side",
+      "kind": "rs232",
+      "parameters": {
+        "modules": "serial, modem and wide area network options",
+        "cards": "Universal Pump Interface cards"
+      },
+      "source": {
+        "doc": "Postec Communications Controller brochure, Gilbarco portal document 3935",
+        "locator": "modules",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=3935"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "An embedded controller with Universal Pump Interface cards and add-on modules for tank gauging, price signs, car wash and card readers",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Postec Communications Controller brochure, Gilbarco portal document 3935",
+        "locator": "product description",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=3935"
+      }
+    },
+    {
+      "claim": "Petrotec-Inovacao holds the only Controller Device certificate on the IFSF active list: PET0001, dated 2008-04-17",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "IFSF active certifications list",
+        "locator": "controller device section",
+        "url": "https://ifsf.org/software/active-certifications/"
+      }
+    }
+  ],
+  "status": "data-only"
+}

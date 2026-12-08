@@ -1,0 +1,32 @@
+{
+  "id": "castles",
+  "vendor": "Castles Technology",
+  "device": "payment terminals",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "note": "user manuals only are published"
+      },
+      "source": {
+        "doc": "Castles technical support documents page",
+        "locator": "documents library",
+        "url": "https://www.castlestechsupport.com/documents-downloads"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "User manuals are the only published material; no integration specification is public",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Castles technical support documents page",
+        "locator": "documents library",
+        "url": "https://www.castlestechsupport.com/documents-downloads"
+      }
+    }
+  ],
+  "status": "data-only"
+}

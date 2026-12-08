@@ -1,0 +1,34 @@
+{
+  "id": "invenco-infx",
+  "vendor": "Invenco by GVR",
+  "device": "iNFX Universal Forecourt Controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "transport": "not published"
+      },
+      "source": {
+        "doc": "Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682",
+        "locator": "architecture section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11682"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "One protocol, three architectures: the software runs on a traditional control box, virtualised, or distributed onto FlexPay 6 payment terminals; microservices with hardware agnostic APIs",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682",
+        "locator": "architecture section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11682"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the protocol itself is not published; the flyer names the architectures only",
+  "unblocked_by": "a vendor relationship with Gilbarco Veeder-Root"
+}

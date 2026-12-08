@@ -1,0 +1,112 @@
+{
+  "id": "veeder-root-tls450plus",
+  "vendor": "Veeder-Root",
+  "device": "TLS-450PLUS tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "inventory polling",
+      "kind": "rs232",
+      "parameters": {
+        "rates": "300 to 115200 bit/s, default 9600",
+        "security": "optional six-digit security code",
+        "mode": "inquiry-only usage possible"
+      },
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "serial interface section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "name": "inventory polling over TCP",
+      "kind": "tcp",
+      "parameters": {
+        "port": 10001,
+        "note": "TLS-3XX consoles with the TCP/IP module"
+      },
+      "source": {
+        "doc": "TCP/IP Interface Module guide 577013-776 Rev F",
+        "locator": "example section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=9829"
+      }
+    },
+    {
+      "name": "sales feed EDIM",
+      "kind": "rs232",
+      "parameters": {
+        "protocols": "GilbarcoEDIM at 1200 bit/s 7 even, VRProtocolDIM at 9600 7 odd"
+      },
+      "source": {
+        "doc": "EDIM programming technical notification, Gilbarco portal document 11769",
+        "locator": "protocol choices",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11769"
+      }
+    },
+    {
+      "name": "sales feed TDIM",
+      "kind": "tcp",
+      "parameters": {
+        "listening_port": 35555
+      },
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "TDIM communications port",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "name": "IFSF node",
+      "kind": "tcp",
+      "parameters": {
+        "udp_port": 3486,
+        "tcp_port": 9000,
+        "medium": "LonWorks module or Ethernet port 1"
+      },
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "IFSF section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Inventory polling uses the Veeder-Root serial format over RS-232 or TCP port 10001; the command is a start-of-header, an optional security code, a six-character function code and data",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "inventory protocol section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "claim": "The sales feed runs EDIM with the GilbarcoEDIM or VRProtocolDIM protocol on a serial port, TDIM over Ethernet with listening port 35555, and CDIM tapping Gilbarco or Wayne current loop",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "sales feed sections",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "claim": "The IFSF service runs on UDP 3486 and TCP 9000 by default",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "IFSF section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "claim": "The function-code list of this console generation is not public; only the older TLS2 and TLS-250 consoles publish it",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "scope note",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    }
+  ],
+  "status": "data-only"
+}

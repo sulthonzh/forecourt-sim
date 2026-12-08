@@ -1,0 +1,65 @@
+{
+  "id": "gilbarco-passport-dbox",
+  "vendor": "Gilbarco Veeder-Root",
+  "device": "Passport D-Box dispenser distribution",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "two-wire",
+      "kind": "current_loop",
+      "parameters": {
+        "note": "one serial channel per dispenser; Wayne D-Box loops carry 34 mA"
+      },
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621",
+        "locator": "Wayne D-Box section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    },
+    {
+      "name": "rs422",
+      "kind": "rs422",
+      "parameters": {
+        "note": "D-Box to VeriFone Commander adapter uses RS-422 inputs"
+      },
+      "source": {
+        "doc": "D-Box to VeriFone Commander adapter kit MDE-5234B, Gilbarco portal document 5446",
+        "locator": "jumper settings",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=5446"
+      }
+    },
+    {
+      "name": "pc interface",
+      "kind": "rs232",
+      "parameters": {
+        "note": "a converter joins the PC port to the distribution box"
+      },
+      "source": {
+        "doc": "CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161",
+        "locator": "installation",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=8161"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The POS owns pump control; the D-Box gives one serial channel per dispenser: a Wayne D-Box carries eight pump loops and 16 CRIND pairs with loops set to 34 mA, and a Tokheim D-Box connects to the Model 67 Box",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621",
+        "locator": "Wayne D-Box and Tokheim D-Box sections",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    },
+    {
+      "claim": "Pumps on a PC interface channel can only be addressed from 1 to 16 per channel",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161",
+        "locator": "pump program",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=8161"
+      }
+    }
+  ],
+  "status": "data-only"
+}

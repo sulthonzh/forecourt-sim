@@ -1,0 +1,32 @@
+{
+  "id": "ingenico-axium",
+  "vendor": "Ingenico (via NMI)",
+  "device": "Axium SmartPOS connection",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "local",
+      "kind": "unspecified",
+      "parameters": {
+        "options": "Bluetooth or local IP"
+      },
+      "source": {
+        "doc": "NMI article on the Axium SmartPOS",
+        "locator": "connection section",
+        "url": "https://support.nmi.com/hc/en-gb/articles/48125979811729-Axium-SmartPos"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The partner's existing POS connects to the Axium SmartPOS device over Bluetooth or local IP",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "NMI article on the Axium SmartPOS",
+        "locator": "connection section",
+        "url": "https://support.nmi.com/hc/en-gb/articles/48125979811729-Axium-SmartPos"
+      }
+    }
+  ],
+  "status": "data-only"
+}

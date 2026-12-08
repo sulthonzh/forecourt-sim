@@ -1,0 +1,55 @@
+{
+  "id": "dover-fusion",
+  "vendor": "Dover Fueling Solutions",
+  "device": "Fusion V3 and Fusion Prizma",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "serial",
+      "kind": "rs232",
+      "parameters": {
+        "ports": "6 serial ports"
+      },
+      "source": {
+        "doc": "Wayne Fusion Forecourt System brochure WFS140006-B",
+        "locator": "specification list",
+        "url": "https://www.pfssb.com/wp-content/uploads/2024/06/Wayne-Fusion-Forecourt-System.pdf"
+      }
+    },
+    {
+      "name": "ethernet",
+      "kind": "tcp",
+      "parameters": {
+        "ports": "2 Ethernet ports"
+      },
+      "source": {
+        "doc": "Wayne Fusion Forecourt System brochure WFS140006-B",
+        "locator": "specification list",
+        "url": "https://www.pfssb.com/wp-content/uploads/2024/06/Wayne-Fusion-Forecourt-System.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Fusion V3 replaces a forecourt controller, an ATG system, a console and interface boxes; payment terminal support depends on the configuration",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "DFS Fusion automation server version 3 product page",
+        "locator": "product page",
+        "url": "https://www.doverfuelingsolutions.com/mea/en/products-and-solutions/site-management/dfs-fusion-automation-server-version-3.html"
+      }
+    },
+    {
+      "claim": "Fusion Prizma supports standard and proprietary communication protocols, including IFSF FDC, with compatibility depending on the site equipment",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "DFS Fusion Prizma product page",
+        "locator": "product page",
+        "url": "https://www.doverfuelingsolutions.com/mea/en/products-and-solutions/fuel-retail/dfs-fusion-prizma.html"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the IFSF FDC standard text is member-only and no Fusion protocol layout is public",
+  "unblocked_by": "IFSF Technical Associate membership and a lawyer's view on member documents"
+}

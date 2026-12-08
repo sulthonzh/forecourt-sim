@@ -1,0 +1,52 @@
+{
+  "id": "veeder-root-tls2",
+  "vendor": "Veeder-Root",
+  "device": "TLS2 tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "serial",
+      "kind": "rs232",
+      "parameters": {
+        "envelope": "SOH, optional six-digit security code, six-character function code, data",
+        "response": "ends with &&, four hex checksum characters, ETX",
+        "escape": "escape halts a response"
+      },
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The command and response envelope is public: start-of-header, optional six-digit security code, six-character function code, data; the response closes with two ampersands, a four character hexadecimal checksum and end-of-text; escape halts a response",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    },
+    {
+      "claim": "The complete function-code list for this console generation is published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "function code list",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    },
+    {
+      "claim": "The TLS-250 serial interface manual publishes the same envelope for that console",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-250 Serial Interface Manual",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6227"
+      }
+    }
+  ],
+  "status": "data-only"
+}

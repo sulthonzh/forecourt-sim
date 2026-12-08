@@ -1,0 +1,41 @@
+{
+  "id": "pax",
+  "vendor": "PAX Technology",
+  "device": "PAXSTORE developer programme",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "note": "developer programme material is under licence with restrictions"
+      },
+      "source": {
+        "doc": "PAXSTORE Developer Guide",
+        "locator": "licence notice",
+        "url": "https://www.pax.us/wp-content/uploads/2024/02/PAXSTORE-Developer-Guide-V1.08-02-04-2020-1.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "PAXSTORE developer programmes contain proprietary information provided under a licence agreement containing restrictions",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PAXSTORE Developer Guide",
+        "locator": "licence notice",
+        "url": "https://www.pax.us/wp-content/uploads/2024/02/PAXSTORE-Developer-Guide-V1.08-02-04-2020-1.pdf"
+      }
+    },
+    {
+      "claim": "PAX supplied readers to Bank Mandiri through VisioNet in 2013",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PAX press release on Bank Mandiri",
+        "locator": "press release",
+        "url": "https://www.pax.us/about/press-room/pax-cooperates-with-bank-mandiri-in-indonesia-for-pos-solutions"
+      }
+    }
+  ],
+  "status": "data-only"
+}
