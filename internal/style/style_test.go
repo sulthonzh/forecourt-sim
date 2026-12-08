@@ -38,6 +38,10 @@ var forbiddenDials = []string{
 	"http.Get(",
 	"http.Post(",
 	"http.Client{",
+	"http.PostForm(",
+	"http.Head(",
+	"new(http.Client",
+	"http.DefaultClient",
 }
 
 // scanForDials walks root (a repository checkout) and returns the
@@ -108,6 +112,10 @@ func TestNoOutboundDialPatterns(t *testing.T) {
 		"http.Get(",
 		"http.Post(",
 		"http.Client{",
+	"http.PostForm(",
+	"http.Head(",
+	"new(http.Client",
+	"http.DefaultClient",
 	}
 	root := t.TempDir()
 	for _, d := range [][]string{
