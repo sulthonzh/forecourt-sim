@@ -30,7 +30,10 @@ or the docker one-liner:
     docker run --rm -p 127.0.0.1:17001:17001 -p 127.0.0.1:17100:17100 forecourt-sim
 
 The ports publish on the host's loopback interface only, because the
-control plane has no authentication. Clients for Python and TypeScript
+control plane has no authentication. The compose file maps all ports on
+the host's loopback interface only, but `docker run -P` or
+`-p 17100:17100` exposes the unauthenticated control plane on every
+host interface. Clients for Python and TypeScript
 live in clients/; the full walkthrough is docs/quickstart.md, the
 message reference is docs/contract/, and the tank gauge listener is
 reserved for stage B (docs/stage-b-atg.md).

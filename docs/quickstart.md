@@ -11,7 +11,10 @@ the host.
 
 A station with four fuelling points, three tanks, IDR prices, running
 the golden scenario. The ports publish on the loopback interface only,
-because the control plane has no authentication.
+because the control plane has no authentication. The compose file maps
+all ports on the host's loopback interface only, but `docker run -P` or
+`-p 17100:17100` exposes the unauthenticated control plane on every
+host interface.
 
 ## 2. Compose
 
