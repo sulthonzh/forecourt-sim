@@ -7,9 +7,10 @@ gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
 ## Hard rules
 - Go 1.23+, standard library only. No third-party imports, no CGO, no
   native dependencies. Adding a dependency means reverting it.
-- Builds and tests run ONLY in containers on the remote engine (docker
-  context svr1), never with a host toolchain. Pipe the tree in:
-  tar -c --exclude .git . | docker --context svr1 run -i --rm
+- Builds and tests run ONLY in containers (docker), never with a host
+  toolchain. The Makefile ENGINE variable selects the docker context;
+  the default is the local context. Pipe the tree in:
+  tar -c --exclude .git . | docker run -i --rm
   golang:1.25-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
   go test ./...'. Use git archive HEAD to verify committed state.
 - Test first: see every package's tests red before the implementation
@@ -25,4 +26,13 @@ gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
   chore:), micro commits, one verified increment each, pushed when green.
 - Vendor facts live in profiles/ as data with citations. Never copy
   vendor text into code or docs; quote nothing from a vendor document.
-- The repository stays private until the founder publishes it.
+- The repository stays private until the founder decides to publish.
+
+## Publication
+Publishing the repository is the founder's call. In the same change as
+the visibility flip:
+- every CI job switches from the self-hosted runner list to
+  ubuntu-latest. Public repositories ride the hosted minutes, and the
+  engine runners must never serve pull requests from a public
+  repository, because a fork carries its own workflow file;
+- .github/actionlint.yaml drops the self-hosted runner label pin.
