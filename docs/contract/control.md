@@ -26,11 +26,15 @@ to a device port answers error code unknown_type.
 | /snapshots | POST | {"name": string} (optional) | the created snapshot (id, ts, clock_nanos) |
 | /reset | POST | resetInput (snapshot_id optional) | {"restored":true,"clock_nanos":nanos} |
 | /oracle | GET | none | oracleReport: per tank opening, delivered, sold, expected, gauge, variance, stale |
-
-The gauge reading is a 5-second-delayed sample of the station's
-internal stock state, so the oracle verifies the ledger against the
-internal truth, not against an independent measurement.
 | /recordings | GET | none | recorder status ({"recording":bool,"path":string}) |
+
+The oracle's gauge column is a five-second sample of the station's
+internal stock: a scan refreshes it every five seconds and the
+gauge_stale fault stops the refresh, so the oracle verifies the
+ledger against the internal truth, not against an independent
+measurement. The tank gauge listener is a separate surface: it reads
+the live stock on every request and ignores the gauge_stale fault
+(see contract/atg.md).
 
 Errors are `{"error":{"code","message"}}` with status 400 (bad input)
 or 404 (unknown path or resource). All bodies are JSON. A
