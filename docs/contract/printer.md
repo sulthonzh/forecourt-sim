@@ -23,7 +23,7 @@ Unknown two-byte commands are skipped and counted in
 unknown_commands. A cut closes the receipt: it is written as
 receipt-<n>.json (the receipt object: id, lines, cuts, byte count) and
 as receipt-<n>.txt (one line per rendered line, prefixed L, C or R for
-left, center or right). No image is rendered in stage A.
+left, center or right). No image is rendered.
 
 ## Device state
 

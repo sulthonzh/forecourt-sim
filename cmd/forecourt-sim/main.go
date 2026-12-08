@@ -1,4 +1,4 @@
-// Command forecourt-sim runs the stage A simulators.
+// Command forecourt-sim runs the forecourt simulators.
 package main
 
 import (

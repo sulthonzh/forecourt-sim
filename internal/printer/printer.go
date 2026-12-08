@@ -17,7 +17,7 @@ type lineInfo struct {
 	bold  bool
 }
 
-// Printer parses the stage A ESC/POS subset:
+// Printer parses the ESC/POS subset:
 //
 //	1B 40     initialize
 //	32..126   printable bytes accumulate a line (other bytes are
@@ -31,7 +31,7 @@ type lineInfo struct {
 //
 // Unknown two-byte commands are skipped and counted. A cut closes the
 // receipt: it is written as receipt-<n>.json and receipt-<n>.txt when
-// a data directory is set. No image is rendered in stage A.
+// a data directory is set. No image is rendered.
 type Printer struct {
 	// mu guards every mutable field; each exported method takes it
 	// for the whole call and never calls out while holding it.

@@ -20,10 +20,10 @@ public document the fact was read at, with the exact URL.
 
 Faithfulness is per claim, not per profile:
 
-- `byte-faithful`: this repository implements the wire format (stage A: the ESC/POS subset only)
+- `byte-faithful`: this repository implements the wire format (the ESC/POS printer subset and the Veeder-Root serial gauge format)
 - `behaviour-model`: a public document states behaviour this repository models on its own contract
 - `transport-parameters`: published transport facts carried as cited data
-- `vendor-verified`: never used in stage A
+- `vendor-verified`: not used; no vendor has confirmed any behaviour
 
 Status values:
 

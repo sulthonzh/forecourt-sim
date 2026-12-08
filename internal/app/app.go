@@ -120,7 +120,7 @@ type Station struct {
 	recPath string
 }
 
-// epochConstant is the fixed virtual epoch of stage A.
+// epochConstant is the fixed virtual epoch.
 const epochConstant = "2027-01-01T00:00:00.000Z"
 
 type snapshotEntry struct {

@@ -149,7 +149,7 @@ func TestNoVendorVerifiedAndByteFaithfulOnlyWhenImplemented(t *testing.T) {
 	for _, p := range loadAll(t) {
 		for _, c := range p.Claims {
 			if c.Faithfulness == "vendor-verified" {
-				t.Errorf("%s: vendor-verified must not appear in stage A", p.ID)
+				t.Errorf("%s: vendor-verified must not appear", p.ID)
 			}
 			if c.Faithfulness == "byte-faithful" && p.Status != "implemented" && p.Status != "partial" {
 				t.Errorf("%s: byte-faithful claim in a %s profile", p.ID, p.Status)
