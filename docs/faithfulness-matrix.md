@@ -48,8 +48,8 @@ nowhere in stage A.
 | tokheim-dispenser | Tokheim | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
 | tokheim-fuel-pos | Dover Fueling Solutions (Tokheim) | controller | blocked | behaviour-model | DFS news: site automation contracts by Shell |
 | tominaga | Tominaga | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| veeder-root-tls2 | Veeder-Root | tank_gauge | data-only | transport-parameters, behaviour-model | Serial Interface Manual for TLS2, 577013-767 Rev H; TLS-250 Serial Interface Manual |
-| veeder-root-tls450plus | Veeder-Root | tank_gauge | data-only | transport-parameters | POS Application Guide 577013-401 Rev N; TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J |
+| veeder-root-tls2 | Veeder-Root | tank_gauge | partial | transport-parameters, behaviour-model, byte-faithful | Serial Interface Manual for TLS2, 577013-767 Rev H; TLS-250 Serial Interface Manual |
+| veeder-root-tls450plus | Veeder-Root | tank_gauge | partial | transport-parameters | POS Application Guide 577013-401 Rev N; TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J |
 | verifone | Verifone | payment_terminal | data-only | behaviour-model, transport-parameters | Verifone integration paradigms documentation; Verifone POS Cloud getting started |
 | wayne-dart | Dresser Wayne | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K; PTS-1 controller technical guide, revision R08 (2024-06-12) |
 | wayne-us-cl | Dresser Wayne | dispenser | data-only | transport-parameters | FlexPay 6 P1-100 D-CL guide MDE-5843A; PTS-1 controller technical guide, revision R08 (2024-06-12) |

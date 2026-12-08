@@ -46,7 +46,16 @@
         "locator": "command format section",
         "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6227"
       }
+    },
+    {
+      "claim": "The repository implements this serial format byte for byte over TCP: the envelope is start-of-header, an optional six character security code, a six character function code, data and end-of-text; computer format responses echo the function code and close with the two ampersand tag, a four hexadecimal digit checksum and end-of-text, display format responses carry formatted text without a checksum; the checksum is the 16 bit two's complement of the byte sum as four ASCII hex digits; numeric fields encode IEEE 754 float32 bit patterns as eight ASCII hex nibbles; the served function codes are the inquire codes I10100, I10300, I11100, I11200, I11300, I11400 and the ranged codes I201, I202, I204, I205, I206, I231, I406, plus the setup codes S00100 (cold start) and S00300 (alarm reset)",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section and function code list",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
     }
   ],
-  "status": "data-only"
+  "status": "partial"
 }

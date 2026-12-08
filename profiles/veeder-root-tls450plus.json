@@ -106,7 +106,16 @@
         "locator": "scope note",
         "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
       }
+    },
+    {
+      "claim": "The repository's gauge speaks the same serial protocol family this console uses for inventory polling (start-of-header, optional security code, six character function code, data, end-of-text); the served function codes are the ones the TLS2 manual publishes, so the wire matches the envelope while the code-level report layouts are documented for the TLS2 generation, not for this console",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "inventory protocol section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
     }
   ],
-  "status": "data-only"
+  "status": "partial"
 }
