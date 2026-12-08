@@ -42,8 +42,8 @@ An unrecognized function code gets the fixed frame
 Numbers are packed without separators and keep their leading zeroes.
 Floating point fields are eight ASCII hex nibbles of an IEEE 754
 single precision value (nibble 1 through 8 in order; 461C4000 is
-10000; the all zero field is 0.0 by convention). Dates are packed
-YYMMDDHHmm. Tank selectors TT are two decimal digits, 00 for all
+10000; the all zero field is 0.0 by convention). Dates are
+packed YYMMDDHHmm. Tank selectors TT are two decimal digits, 00 for all
 tanks; a selector past the configured tanks comes back filled with
 question marks.
 
@@ -110,10 +110,14 @@ carry documented values:
 
 The envelope, the checksum rule, the float format and the fifteen
 function codes above follow the published TLS2 serial interface
-manual byte for byte (577013-767 Rev H); the responses are verified
-against the manual's worked examples in the package tests. The
-remaining function codes of that manual (setup, diagnostics, the
-leak detect family and the rest) are not implemented. The TLS-250
+manual byte for byte (577013-767 Rev H). The verification scope is
+exact: the package tests check the float format table and the error
+frame against the manual's worked examples; the report layouts are
+checked against the offsets this repository defines; the
+display-format text is a re-creation that is never compared with the
+manual. The remaining function codes of that manual (setup,
+diagnostics, the leak detect family and the rest) are not
+implemented. The TLS-250
 code map differs and is deferred. The sales feed (BIR, EDIM, TDIM)
 and the IFSF node stay out: their message layouts are not public.
 Snapshot restore carries the gauge's alarm state: the active alarms,
