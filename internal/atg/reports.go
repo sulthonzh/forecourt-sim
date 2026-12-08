@@ -506,19 +506,21 @@ func (g *Gauge) fullInventoryData(selector int) string {
 	return s
 }
 
-// tankDelivery is one simulated delivery record of a tank.
+// tankDelivery is one simulated delivery record of a tank. The
+// balances accumulate as integer milli-litres and convert to float
+// only at the wire encoding.
 type tankDelivery struct {
-	startVol, endVol float64
+	startVol, endVol int64
 	start, end       time.Time
 }
 
 // deliveriesFor walks the ledger and reconstructs the delivery
 // history of one tank: the stock before and after each delivery, from
 // the opening balance and the movements the ledger records. The
-// simulator records one instant per delivery, so the start and end
-// stamps match.
+// balances are integer milli-litres throughout. The simulator records
+// one instant per delivery, so the start and end stamps match.
 func (g *Gauge) deliveriesFor(tankID string) []tankDelivery {
-	balance := 0.0
+	balance := int64(0)
 	var out []tankDelivery
 	for _, rec := range g.core.Ledger() {
 		if rec.Tank != tankID {
@@ -526,18 +528,18 @@ func (g *Gauge) deliveriesFor(tankID string) []tankDelivery {
 		}
 		switch rec.Kind {
 		case "opening":
-			balance += float64(rec.VolumeML)
+			balance += int64(rec.VolumeML)
 		case "delivery":
 			ts := parseLedgerTs(rec.Ts, g.clk.Epoch())
 			out = append(out, tankDelivery{
 				startVol: balance,
-				endVol:   balance + float64(rec.VolumeML),
+				endVol:   balance + int64(rec.VolumeML),
 				start:    ts,
 				end:      ts,
 			})
-			balance += float64(rec.VolumeML)
+			balance += int64(rec.VolumeML)
 		case "sale":
-			balance -= float64(rec.VolumeML)
+			balance -= int64(rec.VolumeML)
 		}
 	}
 	return out
@@ -568,16 +570,16 @@ func (g *Gauge) deliveryRecord(t contract.Tank, deliveries []tankDelivery) strin
 	for _, d := range deliveries {
 		rec += FormatDate(d.start) + FormatDate(d.end)
 		rec += "0A"
-		rec += FormatFloat(d.startVol)
-		rec += FormatFloat(d.startVol) // TC mirrors
-		rec += FormatFloat(0)          // starting water
+		rec += FormatFloat(float64(d.startVol))
+		rec += FormatFloat(float64(d.startVol)) // TC mirrors
+		rec += FormatFloat(0)                   // starting water
 		rec += FormatFloat(productTemp)
-		rec += FormatFloat(d.endVol)
-		rec += FormatFloat(d.endVol) // TC mirrors
-		rec += FormatFloat(0)        // ending water
+		rec += FormatFloat(float64(d.endVol))
+		rec += FormatFloat(float64(d.endVol)) // TC mirrors
+		rec += FormatFloat(0)                 // ending water
 		rec += FormatFloat(productTemp)
-		rec += FormatFloat(g.heightOf(t, d.startVol))
-		rec += FormatFloat(g.heightOf(t, d.endVol))
+		rec += FormatFloat(g.heightOf(t, float64(d.startVol)))
+		rec += FormatFloat(g.heightOf(t, float64(d.endVol)))
 	}
 	return rec
 }
@@ -716,9 +718,9 @@ func (g *Gauge) deliveryDisplay() []string {
 		lines = append(lines, fmt.Sprintf(" TANK   %3d %-20s", g.tankNo(t.ID), g.productName(t.ID)))
 		for _, d := range deliveries {
 			lines = append(lines,
-				fmt.Sprintf("      START: %s %12.0f", alarmDate(d.start), d.startVol),
-				fmt.Sprintf("        END: %s %12.0f", alarmDate(d.end), d.endVol),
-				fmt.Sprintf("     AMOUNT: %18.0f", d.endVol-d.startVol))
+				fmt.Sprintf("      START: %s %12.0f", alarmDate(d.start), float64(d.startVol)),
+				fmt.Sprintf("        END: %s %12.0f", alarmDate(d.end), float64(d.endVol)),
+				fmt.Sprintf("     AMOUNT: %18.0f", float64(d.endVol-d.startVol)))
 		}
 	}
 	return lines
