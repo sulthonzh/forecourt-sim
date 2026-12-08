@@ -42,7 +42,10 @@ An unrecognized function code gets the fixed frame
 Numbers are packed without separators and keep their leading zeroes.
 Floating point fields are eight ASCII hex nibbles of an IEEE 754
 single precision value (nibble 1 through 8 in order; 461C4000 is
-10000; the all zero field is 0.0 by convention). Dates are
+10000; the all zero field is 0.0 by convention). Single precision
+narrows the gauge wire: volumes above 16,777,216 mL round in 2 mL
+steps, and the step widens as the value grows; the station ledger
+stays exact in integer milli-litres, only the wire narrows. Dates are
 packed YYMMDDHHmm. Tank selectors TT are two decimal digits, 00 for all
 tanks; a selector past the configured tanks comes back filled with
 question marks.
