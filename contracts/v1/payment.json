@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "payment.json",
+  "$defs": {
+    "saleData": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "amount_minor", "currency", "method"],
+      "properties": {
+        "reference": {"$ref": "common.json#/$defs/id"},
+        "amount_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "currency": {"$ref": "common.json#/$defs/currency"},
+        "method": {"enum": ["card", "qris"]}
+      }
+    },
+    "referenceQuery": {
+      "type": "object", "additionalProperties": false, "required": ["reference"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}}
+    },
+    "qrPresentData": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "amount_minor", "currency"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "amount_minor": {"$ref": "common.json#/$defs/minorUnits"}, "currency": {"$ref": "common.json#/$defs/currency"}}
+    },
+    "saleAccepted": {
+      "type": "object", "additionalProperties": false, "required": ["accepted", "terminal_id", "result_timeout_ms"],
+      "properties": {"accepted": {"type": "boolean"}, "terminal_id": {"type": "string"}, "result_timeout_ms": {"type": "integer", "minimum": 1}}
+    },
+    "qrPresentResult": {
+      "type": "object", "additionalProperties": false, "required": ["accepted", "qr_string", "expires_at"],
+      "properties": {"accepted": {"type": "boolean"}, "qr_string": {"type": "string", "minLength": 1}, "expires_at": {"$ref": "common.json#/$defs/ts"}}
+    },
+    "statusResult": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "state"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "state": {"enum": ["idle", "awaiting_card", "processing", "approved", "declined", "unknown", "reversed", "presented", "scanned", "pending", "settled", "expired", "failed"]}}
+    },
+    "paymentResultData": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "outcome", "amount_minor", "method"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "outcome": {"enum": ["approved", "declined", "timeout_unknown"]}, "amount_minor": {"$ref": "common.json#/$defs/minorUnits"}, "method": {"enum": ["card", "qris"]}}
+    },
+    "reversalResultData": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "outcome"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "outcome": {"enum": ["reversed", "unknown"]}}
+    },
+    "qrisStatusData": {
+      "type": "object", "additionalProperties": false, "required": ["reference", "state", "amount_minor"],
+      "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "state": {"enum": ["presented", "scanned", "pending", "settled", "expired", "failed"]}, "amount_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    }
+  }
+}

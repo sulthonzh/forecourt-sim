@@ -1,0 +1,22 @@
+[
+  {"v": 1, "type": "request.sale", "id": "p1", "ts": "2027-01-01T00:05:00.000Z",
+   "data": {"reference": "pay-1", "amount_minor": 100000, "currency": "IDR", "method": "card"}},
+  {"v": 1, "type": "response", "id": "p1", "seq": 1, "ts": "2027-01-01T00:05:00.000Z",
+   "data": {"ok": true, "result": {"accepted": true, "terminal_id": "term-01", "result_timeout_ms": 30000}}},
+  {"v": 1, "type": "event.payment_result", "seq": 2, "ts": "2027-01-01T00:05:03.000Z",
+   "data": {"reference": "pay-1", "outcome": "approved", "amount_minor": 100000, "method": "card"}},
+  {"v": 1, "type": "request.qr_present", "id": "p2", "ts": "2027-01-01T00:06:00.000Z",
+   "data": {"reference": "pay-2", "amount_minor": 50000, "currency": "IDR"}},
+  {"v": 1, "type": "response", "id": "p2", "seq": 3, "ts": "2027-01-01T00:06:00.000Z",
+   "data": {"ok": true, "result": {"accepted": true, "qr_string": "QRIS-SIM-pay-2", "expires_at": "2027-01-01T00:11:00.000Z"}}},
+  {"v": 1, "type": "event.qris_status", "seq": 4, "ts": "2027-01-01T00:06:30.000Z",
+   "data": {"reference": "pay-2", "state": "settled", "amount_minor": 50000}},
+  {"v": 1, "type": "request.status", "id": "p3", "ts": "2027-01-01T00:06:31.000Z",
+   "data": {"reference": "pay-1"}},
+  {"v": 1, "type": "response", "id": "p3", "seq": 5, "ts": "2027-01-01T00:06:31.000Z",
+   "data": {"ok": true, "result": {"reference": "pay-1", "state": "approved"}}},
+  {"v": 1, "type": "request.reversal", "id": "p4", "ts": "2027-01-01T00:06:32.000Z",
+   "data": {"reference": "pay-1"}},
+  {"v": 1, "type": "response", "id": "p4", "seq": 6, "ts": "2027-01-01T00:06:32.000Z",
+   "data": {"ok": true, "result": {"reference": "pay-1", "outcome": "unknown"}}}
+]

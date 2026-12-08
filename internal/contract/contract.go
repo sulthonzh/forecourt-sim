@@ -185,3 +185,95 @@ type AlarmData struct {
 	Severity string `json:"severity"`
 	Detail   string `json:"detail,omitempty"`
 }
+
+// DispenserRef names one dispenser.
+type DispenserRef struct {
+	Dispenser string `json:"dispenser"`
+}
+
+// DispenserStatus is the device level status of one dispenser.
+type DispenserStatus struct {
+	Dispenser        string     `json:"dispenser"`
+	State            string     `json:"state"`
+	Nozzles          []FpStatus `json:"nozzles"`
+	VolumeTotalML    VolumeML   `json:"volume_total_ml,omitempty"`
+	AmountTotalMinor MinorUnits `json:"amount_total_minor,omitempty"`
+}
+
+// SaleData opens a payment dialog.
+type SaleData struct {
+	Reference   string     `json:"reference"`
+	AmountMinor MinorUnits `json:"amount_minor"`
+	Currency    string     `json:"currency"`
+	Method      string     `json:"method"`
+}
+
+// ReferenceQuery names a payment reference.
+type ReferenceQuery struct {
+	Reference string `json:"reference"`
+}
+
+// SaleAccepted answers request.sale.
+type SaleAccepted struct {
+	Accepted        bool   `json:"accepted"`
+	TerminalID      string `json:"terminal_id"`
+	ResultTimeoutMS int64  `json:"result_timeout_ms"`
+}
+
+// QRPresentData opens a QRIS merchant-presented dialog.
+type QRPresentData struct {
+	Reference   string     `json:"reference"`
+	AmountMinor MinorUnits `json:"amount_minor"`
+	Currency    string     `json:"currency"`
+}
+
+// QRPresentResult answers request.qr_present.
+type QRPresentResult struct {
+	Accepted  bool   `json:"accepted"`
+	QRString  string `json:"qr_string"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// StatusResult answers request.status.
+type StatusResult struct {
+	Reference string `json:"reference"`
+	State     string `json:"state"`
+}
+
+// PaymentResultData is the terminal's final word on a sale.
+type PaymentResultData struct {
+	Reference   string     `json:"reference"`
+	Outcome     string     `json:"outcome"`
+	AmountMinor MinorUnits `json:"amount_minor"`
+	Method      string     `json:"method"`
+}
+
+// ReversalResultData is the final word on a reversal.
+type ReversalResultData struct {
+	Reference string `json:"reference"`
+	Outcome   string `json:"outcome"`
+}
+
+// QRISStatusData tracks a QRIS dialog.
+type QRISStatusData struct {
+	Reference   string     `json:"reference"`
+	State       string     `json:"state"`
+	AmountMinor MinorUnits `json:"amount_minor"`
+}
+
+// Receipt is the rendered record of one closed receipt.
+type Receipt struct {
+	ReceiptID int64    `json:"receipt_id"`
+	Lines     []string `json:"lines"`
+	Cuts      int      `json:"cuts"`
+	Bytes     int      `json:"bytes"`
+}
+
+// PrinterStatus is the printer device state.
+type PrinterStatus struct {
+	State           string `json:"state"`
+	Receipts        int64  `json:"receipts"`
+	Lines           int64  `json:"lines"`
+	Cuts            int64  `json:"cuts"`
+	UnknownCommands int64  `json:"unknown_commands"`
+}

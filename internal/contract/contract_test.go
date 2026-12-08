@@ -159,6 +159,22 @@ func typedDecode(defName string, raw json.RawMessage) (any, error) {
 		target = &contract.PriceData{}
 	case "totalsQuery":
 		target = &contract.TotalsQuery{}
+	case "nozzleRef":
+		target = &contract.NozzleRef{}
+	case "dispenserRef":
+		target = &contract.DispenserRef{}
+	case "dispenserStatus":
+		target = &contract.DispenserStatus{}
+	case "totalsResult":
+		target = &contract.TotalsResult{}
+	case "priceResult":
+		target = &contract.PriceResult{}
+	case "saleAccepted":
+		target = &contract.SaleAccepted{}
+	case "qrPresentResult":
+		target = &contract.QRPresentResult{}
+	case "statusResult":
+		target = &contract.StatusResult{}
 	case "responseData":
 		target = &contract.ResponseData{}
 	case "fpStatus":
@@ -171,6 +187,18 @@ func typedDecode(defName string, raw json.RawMessage) (any, error) {
 		target = &contract.DeviceStatusData{}
 	case "alarmData":
 		target = &contract.AlarmData{}
+	case "saleData":
+		target = &contract.SaleData{}
+	case "referenceQuery":
+		target = &contract.ReferenceQuery{}
+	case "qrPresentData":
+		target = &contract.QRPresentData{}
+	case "paymentResultData":
+		target = &contract.PaymentResultData{}
+	case "reversalResultData":
+		target = &contract.ReversalResultData{}
+	case "qrisStatusData":
+		target = &contract.QRISStatusData{}
 	default:
 		target = &map[string]any{}
 	}
@@ -214,12 +242,44 @@ func TestMessageExamples(t *testing.T) {
 	}
 	checked := 0
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), "-messages.json") {
+		name := e.Name()
+		if !strings.HasSuffix(name, "-messages.json") && !strings.HasSuffix(name, "-receipt.json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
+		}
+		// printer receipt records validate against printer.json#/$defs/receipt
+		if strings.HasSuffix(name, "-receipt.json") {
+			var receipts []map[string]any
+			if err := json.Unmarshal(raw, &receipts); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for i, rc := range receipts {
+				if errs := set.ValidateAt("printer.json#/$defs/receipt", rc); len(errs) != 0 {
+					t.Fatalf("%s[%d]: %s", name, i, strings.Join(errs, "; "))
+				}
+				var doc contract.Receipt
+				b, err := json.Marshal(rc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := json.Unmarshal(b, &doc); err != nil {
+					t.Fatalf("%s[%d]: typed decode: %v", name, i, err)
+				}
+				b1, _ := json.Marshal(doc)
+				var doc2 contract.Receipt
+				if err := json.Unmarshal(b1, &doc2); err != nil {
+					t.Fatal(err)
+				}
+				b2, _ := json.Marshal(doc2)
+				if string(b1) != string(b2) {
+					t.Fatalf("%s[%d]: receipt round trip not byte stable", name, i)
+				}
+				checked++
+			}
+			continue
 		}
 		var elements []map[string]any
 		if err := json.Unmarshal(raw, &elements); err != nil {
@@ -326,6 +386,33 @@ func TestControllerSpotChecks(t *testing.T) {
 		t.Fatalf("want tc_volume 10000 tag_length 0, got %d/%d", txn.TCVolumeML, txn.TagLength)
 	}
 	roundTrip(t, txn)
+}
+
+func TestPaymentSpotChecks(t *testing.T) {
+	raw := readExample(t, "payment-messages.json")
+	var elements []struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		t.Fatal(err)
+	}
+	var sale *contract.SaleData
+	for _, el := range elements {
+		if el.Type == "request.sale" {
+			sale = &contract.SaleData{}
+			if err := json.Unmarshal(el.Data, sale); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if sale == nil {
+		t.Fatal("example has no request.sale")
+	}
+	if sale.Method != "card" || sale.AmountMinor != 100000 {
+		t.Fatalf("want method card amount 100000, got %s/%d", sale.Method, sale.AmountMinor)
+	}
+	roundTrip(t, sale)
 }
 
 func TestStationExample(t *testing.T) {

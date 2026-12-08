@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dispenser.json",
+  "$defs": {
+    "nozzleRef": {
+      "type": "object", "additionalProperties": false, "required": ["nozzle"],
+      "properties": {"nozzle": {"$ref": "common.json#/$defs/id"}}
+    },
+    "dispenserRef": {
+      "type": "object", "additionalProperties": false, "required": ["dispenser"],
+      "properties": {"dispenser": {"$ref": "common.json#/$defs/id"}}
+    },
+    "dispenserStatus": {
+      "type": "object", "additionalProperties": false, "required": ["dispenser", "state", "nozzles"],
+      "properties": {
+        "dispenser": {"$ref": "common.json#/$defs/id"},
+        "state": {"enum": ["IDLE", "NOZZLE", "FILLING", "OFFLINE"]},
+        "nozzles": {"type": "array", "items": {"$ref": "controller.json#/$defs/fpStatus"}},
+        "volume_total_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "amount_total_minor": {"$ref": "common.json#/$defs/minorUnits"}
+      }
+    },
+    "totalsResult": {
+      "type": "object", "additionalProperties": false, "required": ["nozzle", "volume_total_ml", "amount_total_minor"],
+      "properties": {"nozzle": {"$ref": "common.json#/$defs/id"}, "volume_total_ml": {"$ref": "common.json#/$defs/volumeML"}, "amount_total_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "priceResult": {
+      "type": "object", "additionalProperties": false, "required": ["product_id", "unit_price_minor"],
+      "properties": {"product_id": {"$ref": "common.json#/$defs/id"}, "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    }
+  }
+}
