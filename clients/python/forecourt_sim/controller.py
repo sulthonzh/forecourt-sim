@@ -1,5 +1,6 @@
 import itertools
 import socket
+from collections import deque
 from datetime import datetime, timezone
 
 from .types import Envelope, ForecourtError
@@ -20,6 +21,7 @@ class ControllerClient:
         self._sock = socket.create_connection((host, port), timeout=timeout)
         self._rfile = self._sock.makefile("r", encoding="utf-8")
         self._ids = itertools.count(1)
+        self._events: deque[Envelope] = deque()
 
     def close(self) -> None:
         self._rfile.close()
@@ -35,17 +37,35 @@ class ControllerClient:
         req = Envelope(V1, f"request.{type_}", str(next(self._ids)),
                        ts=now_ts(), data=data or {})
         self._sock.sendall((req.encode() + "\n").encode("utf-8"))
-        resp = Envelope.decode(self._rfile.readline())
-        if resp.id != req.id:
-            raise ForecourtError("bad_correlation", f"expected id {req.id}, got {resp.id}")
+        # envelopes that arrive before the response are the station's
+        # broadcasts (every event reaches every connection); queue them
+        # and keep waiting for the id that matches the pending request
+        while True:
+            line = self._rfile.readline()
+            if not line:
+                raise ForecourtError("closed", "controller closed the connection")
+            resp = Envelope.decode(line)
+            if resp.id == req.id:
+                break
+            self._events.append(resp)
         rd = resp.data or {}
         if not rd.get("ok", False):
             err = rd.get("error", {})
             raise ForecourtError(err.get("code", "error"), err.get("message", ""))
         return rd.get("result", {})
 
+    def take_events(self) -> list[Envelope]:
+        """Every event queued while waiting for request responses,
+        oldest first."""
+        out = list(self._events)
+        self._events.clear()
+        return out
+
     def next_event(self) -> Envelope:
-        """Block for the next unsolicited event envelope."""
+        """Block for the next unsolicited event envelope; events queued
+        while a request was pending answer first."""
+        if self._events:
+            return self._events.popleft()
         line = self._rfile.readline()
         if not line:
             raise ForecourtError("closed", "controller closed the connection")

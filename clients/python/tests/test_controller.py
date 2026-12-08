@@ -45,7 +45,57 @@ class StubServer:
         conn.close()
 
 
+class InterleavedServer:
+    """A threaded NDJSON server that answers with an unsolicited
+    event BEFORE the response to the pending request: the live
+    station broadcasts every event to every connection."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        for _ in range(2):
+            req = json.loads(rfile.readline())
+            event = {"v": 1, "type": "event.fp_state", "seq": 1,
+                     "ts": "2027-01-01T00:00:00.500Z",
+                     "data": {"fuelling_point": "FP1", "state": "IDLE",
+                              "authorised": False, "suspended": False,
+                              "transaction_pending": False,
+                              "delivered_ml": 0, "amount_minor": 0}}
+            conn.sendall((json.dumps(event) + "\n").encode())
+            resp = {"v": 1, "type": "response", "id": req.get("id"),
+                    "ts": "2027-01-01T00:00:01.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        rfile.close()
+        conn.close()
+
+
 class TestControllerClient(unittest.TestCase):
+    def test_interleaved_event_before_response(self):
+        stub = InterleavedServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            # each request gets an unrelated broadcast event first; the
+            # client must queue the event and return the matching
+            # response
+            result = client.request("authorise", {"fuelling_point": "FP1"})
+            self.assertEqual(result, {"accepted": True})
+            result = client.request("get_totals", {"nozzle": "FP1.1"})
+            self.assertEqual(result, {"accepted": True})
+            # next_event prefers the queue before blocking on the socket
+            event = client.next_event()
+            self.assertEqual(event.type, "event.fp_state")
+            # the remaining queued events are readable
+            events = client.take_events()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].type, "event.fp_state")
+
     def test_stub_exchange(self):
         stub = StubServer()
         with ControllerClient("127.0.0.1", stub.port) as client:

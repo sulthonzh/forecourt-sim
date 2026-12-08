@@ -37,6 +37,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: cd clients/python && python -m unittest discover -s tests -t . -v
+      # the live exchange needs a real station: pull the Go toolchain,
+      # build the binary and talk to it over loopback
+      - name: Live exchange against a real station
+        run: |
+          curl -fsSL https://go.dev/dl/go1.25.0.linux-amd64.tar.gz -o /tmp/go.tgz
+          tar -C /usr/local -xzf /tmp/go.tgz
+          export PATH=/usr/local/go/bin:$PATH
+          go build -o /tmp/forecourt-sim ./cmd/forecourt-sim
+          /tmp/forecourt-sim station -clock-mode real -fill-mode instant > /tmp/station.log 2>&1 &
+          STATION_PID=$!
+          trap 'kill $STATION_PID 2>/dev/null' EXIT
+          python clients/python/live_exchange.py 127.0.0.1 17001
 
   typescript-client:
     runs-on: [self-hosted, Linux, X64, svr1]
