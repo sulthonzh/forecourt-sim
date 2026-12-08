@@ -53,6 +53,15 @@ func (c *Clock) Rng() *Rng { return c.rng }
 // Now is the current virtual wall time.
 func (c *Clock) Now() time.Time { return c.epoch.Add(time.Duration(c.nanos)) }
 
+// Restore sets the virtual nanos and the rng state (snapshot
+// restore). Pending timers are dropped: the owner components re-arm
+// them from the snapshot.
+func (c *Clock) Restore(nanos int64, rng uint64) {
+	c.timers = nil
+	c.nanos = nanos
+	c.rng.SetState(rng)
+}
+
 // Nanos is the monotonic virtual nanosecond count.
 func (c *Clock) Nanos() int64 { return c.nanos }
 

@@ -361,3 +361,17 @@ func (s *Service) dropSink(conn server.Conn) {
 	delete(s.sinks, conn.ID())
 	s.mu.Unlock()
 }
+
+// SeqSnapshot is the station wide counter value (snapshot support).
+func (s *Service) SeqSnapshot() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq
+}
+
+// SetSeq seeds the station wide counter (snapshot restore).
+func (s *Service) SetSeq(n int64) {
+	s.mu.Lock()
+	s.seq = n
+	s.mu.Unlock()
+}

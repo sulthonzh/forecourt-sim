@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
 )
 
@@ -49,6 +50,7 @@ type Station struct {
 	lowSeen   map[string]bool
 	openSale  map[string]contract.VolumeML // tank id -> delivered of open sales
 	dataDir   string
+	clkRef    *clock.Clock
 }
 
 // Load builds the core from a station document. With a dataDir set,
@@ -298,7 +300,74 @@ func (s *Station) Restore(records []contract.LedgerRecord) {
 	}
 }
 
+// CoreState is the live state of the core for snapshots.
+type CoreState struct {
+	Prices   map[string]int64                 `json:"prices"`
+	Stock    map[string]int64                 `json:"stock"`
+	OpenSale map[string]int64                 `json:"open_sale"`
+	Totals   map[string]contract.TotalsResult `json:"totals"`
+	TxnSeq   int64                            `json:"txn_seq"`
+	Ledger   []contract.LedgerRecord          `json:"ledger"`
+}
+
+// State captures the live core state.
+func (s *Station) State() CoreState {
+	cs := CoreState{
+		Prices:   map[string]int64{},
+		Stock:    map[string]int64{},
+		OpenSale: map[string]int64{},
+		Totals:   map[string]contract.TotalsResult{},
+		TxnSeq:   s.txnSeq,
+		Ledger:   s.Ledger(),
+	}
+	for id, p := range s.prices {
+		cs.Prices[id] = int64(p)
+	}
+	for id, v := range s.stock {
+		cs.Stock[id] = int64(v)
+	}
+	for id, v := range s.openSale {
+		cs.OpenSale[id] = int64(v)
+	}
+	for id, t := range s.totals {
+		cs.Totals[id] = t
+	}
+	return cs
+}
+
+// SetState replaces the live core state (snapshot restore).
+func (s *Station) SetState(cs CoreState) {
+	for id, p := range cs.Prices {
+		if _, known := s.prices[id]; known {
+			s.prices[id] = contract.MinorUnits(p)
+		}
+	}
+	for id, v := range cs.Stock {
+		if _, known := s.stock[id]; known {
+			s.stock[id] = contract.VolumeML(v)
+		}
+	}
+	s.openSale = map[string]contract.VolumeML{}
+	for id, v := range cs.OpenSale {
+		if _, known := s.stock[id]; known {
+			s.openSale[id] = contract.VolumeML(v)
+		}
+	}
+	s.totals = map[string]contract.TotalsResult{}
+	for id, t := range cs.Totals {
+		s.totals[id] = t
+	}
+	s.txnSeq = cs.TxnSeq
+	s.Restore(cs.Ledger)
+}
+
+// AttachClock lets the core stamp ledger records with virtual time.
+func (s *Station) AttachClock(clk *clock.Clock) { s.clkRef = clk }
+
 func (s *Station) appendLedger(rec contract.LedgerRecord) {
+	if rec.Ts == "" && s.clkRef != nil {
+		rec.Ts = s.clkRef.Now().UTC().Format(contract.TsLayout)
+	}
 	s.ledger = append(s.ledger, rec)
 	if s.dataDir != "" {
 		f, err := os.OpenFile(filepath.Join(s.dataDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)

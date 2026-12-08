@@ -2,6 +2,7 @@ package fp
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
@@ -38,7 +39,78 @@ type Machine struct {
 	txnID              int64
 	reported           contract.VolumeML
 	authTimer          func()
+	authDue            int64
 	events             []contract.Envelope
+}
+
+// Exported is the serializable machine state for snapshots.
+type Exported struct {
+	ID                 string          `json:"id"`
+	State              string          `json:"state"`
+	Authorised         bool            `json:"authorised"`
+	Suspended          bool            `json:"suspended"`
+	TransactionPending bool            `json:"transaction_pending"`
+	Preset             contract.Preset `json:"preset"`
+	Price              int64           `json:"price"`
+	User               string          `json:"user"`
+	Tag                string          `json:"tag"`
+	Delivered          int64           `json:"delivered"`
+	Amount             int64           `json:"amount"`
+	Carry              int64           `json:"carry"`
+	NozzleUp           bool            `json:"nozzle_up"`
+	FillMode           string          `json:"fill_mode"`
+	Tick               int64           `json:"tick"`
+	TxnStart           string          `json:"txn_start"`
+	TxnID              int64           `json:"txn_id"`
+	Reported           int64           `json:"reported"`
+	AuthDue            int64           `json:"auth_due"`
+}
+
+// Export captures the machine state (snapshot support).
+func (m *Machine) Export() Exported {
+	return Exported{
+		ID: m.id, State: m.state,
+		Authorised: m.authorised, Suspended: m.suspended, TransactionPending: m.transactionPending,
+		Preset: m.preset, Price: int64(m.price), User: m.user, Tag: m.tag,
+		Delivered: int64(m.delivered), Amount: int64(m.amount), Carry: m.carry,
+		NozzleUp: m.nozzleUp, FillMode: m.fillMode, Tick: m.tick,
+		TxnStart: m.txnStart, TxnID: m.txnID, Reported: int64(m.reported),
+		AuthDue: m.authDue,
+	}
+}
+
+// Import restores the machine state and re-arms the authorisation
+// timer if it was armed and still due in the future.
+func (m *Machine) Import(e Exported) {
+	m.state = e.State
+	m.authorised = e.Authorised
+	m.suspended = e.Suspended
+	m.transactionPending = e.TransactionPending
+	m.preset = e.Preset
+	m.price = contract.MinorUnits(e.Price)
+	m.user = e.User
+	m.tag = e.Tag
+	m.delivered = contract.VolumeML(e.Delivered)
+	m.amount = contract.MinorUnits(e.Amount)
+	m.carry = e.Carry
+	m.nozzleUp = e.NozzleUp
+	m.SetFillMode(e.FillMode)
+	m.tick = e.Tick
+	m.txnStart = e.TxnStart
+	m.txnID = e.TxnID
+	m.reported = contract.VolumeML(e.Reported)
+	m.disarmAuth()
+	m.authDue = e.AuthDue
+	if m.authDue > m.clk.Nanos() {
+		due := m.authDue
+		m.authTimer = m.clk.After(time.Duration(due-m.clk.Nanos()), func() {
+			if m.state == "IDLE" && m.authorised {
+				m.authorised = false
+				m.preset = contract.Preset{Kind: "none"}
+				m.emitState()
+			}
+		})
+	}
 }
 
 // New builds one machine; rate is its flow in mL per second (the app
@@ -61,6 +133,13 @@ func New(id, nozzleID string, station *core.Station, clk *clock.Clock, rateMLs i
 // Jitter is the plan's flow-rate formula: 666 + Intn(41) - 20 mL/s,
 // range 646 to 686, drawn once per fuelling point from the seeded rng.
 func Jitter(r *clock.Rng) int64 { return 666 + int64(r.Intn(41)) - 20 }
+
+// NozzleID is the machine's nozzle id.
+func (m *Machine) NozzleID() string { return m.nozzleID }
+
+// AuthDue is the absolute due time of the authorisation expiry timer,
+// or -1 when disarmed (snapshot support).
+func (m *Machine) AuthDue() int64 { return m.authDue }
 
 // State is the current machine state.
 func (m *Machine) State() string { return m.state }
@@ -113,15 +192,9 @@ func (m *Machine) SetFillMode(mode string) {
 	}
 }
 
-func (m *Machine) disarmAuth() {
-	if m.authTimer != nil {
-		m.authTimer()
-		m.authTimer = nil
-	}
-}
-
 func (m *Machine) armAuth() {
 	m.disarmAuth()
+	m.authDue = m.clk.Nanos() + 120000000000
 	m.authTimer = m.clk.After(120000000000, func() {
 		// row 9: the expiry only touches an idle authorised point
 		if m.state == "IDLE" && m.authorised {
@@ -130,6 +203,14 @@ func (m *Machine) armAuth() {
 			m.emitState()
 		}
 	})
+}
+
+func (m *Machine) disarmAuth() {
+	if m.authTimer != nil {
+		m.authTimer()
+		m.authTimer = nil
+	}
+	m.authDue = -1
 }
 
 // Authorise applies rows 3, 5, 7 and 12: fresh authorise, authorise

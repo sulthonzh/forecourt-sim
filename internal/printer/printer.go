@@ -205,3 +205,25 @@ func (p *Printer) boldNow() bool           { return p.bold }
 func (p *Printer) lastReceiptID() int64    { return p.lastID }
 
 func (p *Printer) metaSnapshot() []lineInfo { return p.meta }
+
+// Counters is the serializable counter state (snapshot support).
+type Counters struct {
+	Seq     int64 `json:"seq"`
+	Lines   int64 `json:"lines"`
+	Cuts    int64 `json:"cuts"`
+	Unknown int64 `json:"unknown_commands"`
+}
+
+// ExportCounters captures the counter state.
+func (p *Printer) ExportCounters() Counters {
+	return Counters{Seq: p.seq, Lines: p.linesTotal, Cuts: p.cuts, Unknown: p.unknown}
+}
+
+// ImportCounters restores the counter state.
+func (p *Printer) ImportCounters(c Counters) {
+	p.seq = c.Seq
+	p.linesTotal = c.Lines
+	p.cuts = c.Cuts
+	p.unknown = c.Unknown
+	p.lastID = c.Seq
+}

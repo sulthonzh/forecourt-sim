@@ -1,0 +1,21 @@
+{
+  "station_id": "stn-01",
+  "name": "Forecourt Sim Station One",
+  "currency": "IDR",
+  "products": [
+    {"id": "GAS95", "name": "Gasoline 95", "unit_price_minor": 10000},
+    {"id": "GAS98", "name": "Gasoline 98", "unit_price_minor": 12500},
+    {"id": "DSL", "name": "Diesel", "unit_price_minor": 6800}
+  ],
+  "tanks": [
+    {"id": "T1", "product_id": "GAS95", "capacity_ml": 30000000, "opening_stock_ml": 20000000},
+    {"id": "T2", "product_id": "GAS98", "capacity_ml": 25000000, "opening_stock_ml": 15000000},
+    {"id": "T3", "product_id": "DSL", "capacity_ml": 20000000, "opening_stock_ml": 10000000}
+  ],
+  "fuelling_points": [
+    {"id": "FP1", "label": "1", "nozzles": [{"id": "FP1.1", "product_id": "GAS95"}]},
+    {"id": "FP2", "label": "2", "nozzles": [{"id": "FP2.1", "product_id": "GAS95"}]},
+    {"id": "FP3", "label": "3", "nozzles": [{"id": "FP3.1", "product_id": "GAS98"}]},
+    {"id": "FP4", "label": "4", "nozzles": [{"id": "FP4.1", "product_id": "DSL"}]}
+  ]
+}

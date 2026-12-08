@@ -28,12 +28,19 @@ type Dispenser struct {
 // New builds one dispenser around a fuelling point. rateMLs is the
 // seeded flow rate (fp.Jitter).
 func New(id, nozzleID string, station *core.Station, clk *clock.Clock, rateMLs int64) *Dispenser {
+	return Wrap(id, fp.New(id, nozzleID, station, clk, rateMLs), station, clk)
+}
+
+// Wrap builds a dispenser surface over an existing fuelling-point
+// machine (the station drives one machine set from the fcc and the
+// dispenser listener).
+func Wrap(id string, machine *fp.Machine, station *core.Station, clk *clock.Clock) *Dispenser {
 	d := &Dispenser{
 		id:       id,
-		nozzleID: nozzleID,
+		nozzleID: machine.NozzleID(),
 		station:  station,
 		clk:      clk,
-		fp:       fp.New(id, nozzleID, station, clk, rateMLs),
+		fp:       machine,
 	}
 	d.lastState = d.fp.State()
 	return d
@@ -41,6 +48,9 @@ func New(id, nozzleID string, station *core.Station, clk *clock.Clock, rateMLs i
 
 // ID is the dispenser id.
 func (d *Dispenser) ID() string { return d.id }
+
+// NozzleID is the nozzle the dispenser serves.
+func (d *Dispenser) NozzleID() string { return d.nozzleID }
 
 // State is the device level state (same four states as the point).
 func (d *Dispenser) State() string { return d.fp.State() }

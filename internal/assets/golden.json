@@ -1,0 +1,11 @@
+{
+  "name": "golden",
+  "description": "pack verification chapter shape: 4 pumps, 3 tanks, IDR, deterministic seed 2027",
+  "steps": [
+    {"at_ms": 0, "action": {"type": "delivery", "tank": "T1", "volume_ml": 10000000}},
+    {"at_ms": 500, "action": {"type": "authorise", "fuelling_point": "FP1", "nozzle": "FP1.1", "user_id": "cashier-1", "preset": {"kind": "volume", "volume_ml": 10000}}},
+    {"at_ms": 1500, "action": {"type": "nozzle_up", "fuelling_point": "FP1"}},
+    {"at_ms": 25000, "action": {"type": "nozzle_down", "fuelling_point": "FP1"}},
+    {"at_ms": 26000, "action": {"type": "clear", "fuelling_point": "FP1"}}
+  ]
+}

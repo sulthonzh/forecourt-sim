@@ -28,6 +28,8 @@ type Terminal struct {
 	qrState  string
 	qrAmount contract.MinorUnits
 	qrTimer  func()
+	qrDue    int64
+	saleDue  int64
 
 	events []contract.Envelope
 }
@@ -77,6 +79,7 @@ func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
 	if t.saleTimer != nil {
 		t.saleTimer()
 	}
+	t.saleDue = t.clk.Nanos() + 30000000000
 	t.saleTimer = t.clk.After(30000000000, func() {
 		// result timeout with no card and no outcome: unknown
 		if t.state == "awaiting_card" || t.state == "processing" {
@@ -112,6 +115,73 @@ func (t *Terminal) CardInserted(reference string) error {
 		})
 	})
 	return nil
+}
+
+// Exported is the serializable terminal state for snapshots.
+type Exported struct {
+	State     string `json:"state"`
+	Reference string `json:"reference"`
+	Method    string `json:"method"`
+	Outcome   string `json:"outcome"`
+	Amount    int64  `json:"amount"`
+	SaleDue   int64  `json:"sale_due"`
+	QRState   string `json:"qr_state"`
+	QRRef     string `json:"qr_ref"`
+	QRAmount  int64  `json:"qr_amount"`
+	QRDue     int64  `json:"qr_due"`
+}
+
+// Export captures the terminal state (snapshot support).
+func (t *Terminal) Export() Exported {
+	return Exported{
+		State: t.state, Reference: t.reference, Method: t.method, Outcome: t.outcome,
+		Amount: int64(t.amount), SaleDue: t.saleDue,
+		QRState: t.qrState, QRRef: t.reference, QRAmount: int64(t.qrAmount), QRDue: t.qrDue,
+	}
+}
+
+// Import restores the terminal state and re-arms its timers.
+func (t *Terminal) Import(e Exported) {
+	t.state = e.State
+	t.reference = e.Reference
+	t.method = e.Method
+	t.outcome = e.Outcome
+	t.amount = contract.MinorUnits(e.Amount)
+	if t.saleTimer != nil {
+		t.saleTimer()
+		t.saleTimer = nil
+	}
+	t.saleDue = e.SaleDue
+	if t.saleDue > t.clk.Nanos() {
+		due := t.saleDue
+		t.saleTimer = t.clk.After(time.Duration(due-t.clk.Nanos()), func() {
+			if t.state == "awaiting_card" || t.state == "processing" {
+				t.state = "unknown"
+				t.emit("event.payment_result", contract.PaymentResultData{
+					Reference: t.reference, Outcome: "timeout_unknown",
+					AmountMinor: t.amount, Method: t.method,
+				})
+			}
+		})
+	}
+	t.qrState = e.QRState
+	t.qrAmount = contract.MinorUnits(e.QRAmount)
+	if t.qrTimer != nil {
+		t.qrTimer()
+		t.qrTimer = nil
+	}
+	t.qrDue = e.QRDue
+	if t.qrDue > t.clk.Nanos() {
+		due := t.qrDue
+		t.qrTimer = t.clk.After(time.Duration(due-t.clk.Nanos()), func() {
+			if t.qrState == "presented" || t.qrState == "scanned" || t.qrState == "pending" {
+				t.qrState = "expired"
+				t.emit("event.qris_status", contract.QRISStatusData{
+					Reference: t.reference, State: "expired", AmountMinor: t.qrAmount,
+				})
+			}
+		})
+	}
 }
 
 // SetOutcome pins the scenario outcome (approved, declined) for the
@@ -176,6 +246,7 @@ func (t *Terminal) QRPresent(data contract.QRPresentData) (contract.QRPresentRes
 	if t.qrTimer != nil {
 		t.qrTimer()
 	}
+	t.qrDue = t.clk.Nanos() + 300000000000
 	t.qrTimer = t.clk.After(300000000000, func() {
 		if t.qrState == "presented" || t.qrState == "scanned" || t.qrState == "pending" {
 			t.qrState = "expired"

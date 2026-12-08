@@ -1,0 +1,247 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+)
+
+func bootManual(t *testing.T, opts app.Options) (*app.Station, func()) {
+	t.Helper()
+	opts.ClockMode = "manual"
+	if opts.Speed == 0 {
+		opts.Speed = 1.0
+	}
+	if opts.Seed == 0 {
+		opts.Seed = 2027
+	}
+	opts.Listen = app.Listen{
+		FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+		Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+		Control: "127.0.0.1:0",
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return st, func() {
+		cancel()
+		<-done
+	}
+}
+
+func TestBootAddressesNonEmpty(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	addrs := st.Addresses()
+	for _, name := range []string{"fcc", "dispenser", "payment", "printer", "control"} {
+		a := addrs[name]
+		if a == "" || !strings.HasPrefix(a, "127.0.0.1:") {
+			t.Fatalf("%s listener: %q", name, a)
+		}
+		if _, port, err := net.SplitHostPort(a); err != nil || port == "0" {
+			t.Fatalf("%s must report its bound port: %q", name, a)
+		}
+	}
+}
+
+func controlCall(t *testing.T, st *app.Station, method, path string, body any) map[string]any {
+	t.Helper()
+	r := st.ControlRouter()
+	var raw []byte
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = b
+	}
+	var status int
+	var out any
+	if method == "GET" {
+		status, out = r.Get(path)
+	} else {
+		status, out = r.Post(path, raw)
+	}
+	if status != 200 {
+		t.Fatalf("%s %s: status %d, body %v", method, path, status, out)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	return m
+}
+
+func action(t *testing.T, st *app.Station, a contract.Action) {
+	controlCall(t, st, "POST", "/actions", a)
+}
+
+func advance(t *testing.T, st *app.Station, ms int64) {
+	controlCall(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &ms})
+}
+
+func TestSnapshotRestoreIsStateIdentical(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	snap := controlCall(t, st, "POST", "/snapshots", map[string]any{"name": "before"})
+	id := snap["id"].(string)
+	before := st.SnapshotState()
+
+	action(t, st, contract.Action{Type: "authorise", FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "cashier-1",
+		Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(10000)}})
+	action(t, st, contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+	advance(t, st, 20000)
+	action(t, st, contract.Action{Type: "clear", FuellingPoint: "FP1"})
+
+	if err := st.Restore(id); err != nil {
+		t.Fatal(err)
+	}
+	after := st.SnapshotState()
+	if !bytes.Equal(before, after) {
+		t.Fatalf("restored state differs from the snapshot:\n%s\n%s", before, after)
+	}
+}
+
+func TestMidSaleSnapshotRestoresTheSameSale(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	runTo := func() contract.Transaction {
+		action(t, st, contract.Action{Type: "authorise", FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "cashier-1",
+			Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(10000)}})
+		action(t, st, contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+		advance(t, st, 5000)
+		// snapshot mid-sale
+		snap := controlCall(t, st, "POST", "/snapshots", map[string]any{"name": "midsale"})
+		id := snap["id"].(string)
+		advance(t, st, 15000)
+		action(t, st, contract.Action{Type: "clear", FuellingPoint: "FP1"})
+		txn := lastLedgerSale(st)
+		if err := st.Restore(id); err != nil {
+			t.Fatal(err)
+		}
+		return txn
+	}
+	first := runTo()
+	second := runTo()
+	if first.VolumeML != second.VolumeML || first.Ts != second.Ts || first.TransactionID != second.TransactionID {
+		t.Fatalf("the restored run must replay the same transaction:\n%+v\n%+v", first, second)
+	}
+}
+
+func lastLedgerSale(st *app.Station) contract.Transaction {
+	ledger := st.Core().Ledger()
+	var out contract.Transaction
+	for _, rec := range ledger {
+		if rec.Kind == "sale" {
+			out = contract.Transaction{VolumeML: rec.VolumeML, Ts: rec.Ts}
+		}
+	}
+	return out
+}
+
+func TestPrinterOfflineFaultClosesTheListener(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	addr := st.Addresses()["printer"]
+	r := st.ControlRouter()
+	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: true})); status != 200 {
+		t.Fatal("set fault failed")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err != nil {
+			break // refused: the fault is live
+		}
+		c.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("printer_offline must refuse connections")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: false})); status != 200 {
+		t.Fatal("clear fault failed")
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err == nil {
+			c.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("clearing the fault must accept connections again")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestGoldenScenarioFiresInOrder(t *testing.T) {
+	st, stop := bootManual(t, app.Options{Scenario: "golden"})
+	defer stop()
+	for i := 0; i < 30; i++ {
+		advance(t, st, 1000)
+	}
+	ledger := st.Core().Ledger()
+	var deliveries, sales int
+	for _, rec := range ledger {
+		switch rec.Kind {
+		case "delivery":
+			deliveries++
+			if rec.Tank != "T1" || rec.VolumeML != 10000000 {
+				t.Fatalf("delivery step: %+v", rec)
+			}
+			if rec.Ts != "2027-01-01T00:00:00.000Z" {
+				t.Fatalf("the delivery fires at at_ms 0: %+v", rec)
+			}
+		case "sale":
+			sales++
+			if rec.VolumeML != 10000 {
+				t.Fatalf("the golden sale is a 10000 mL preset: %+v", rec)
+			}
+		}
+	}
+	if deliveries != 1 || sales != 1 {
+		t.Fatalf("want one delivery and one sale, got %d and %d", deliveries, sales)
+	}
+	m := st.FCC().Machine("FP1")
+	if m.State() != "IDLE" || m.Status().TransactionPending {
+		t.Fatalf("after clear the point is idle: %s pending %t", m.State(), m.Status().TransactionPending)
+	}
+}
+
+func marshal(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func volumePtr(v contract.VolumeML) *contract.VolumeML { return &v }
