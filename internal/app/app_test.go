@@ -311,3 +311,50 @@ func TestSpeedUpdateIsRaceFreeAgainstTheWallDriver(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// TestTankLowAlarmReachesTheWire drives a sale that drops a tank
+// below 10 percent of capacity and expects one event.alarm with code
+// tank_low on both the dispenser surface and the controller (fcc)
+// surface. core queues the alarm; the engine tick drains it.
+func TestTankLowAlarmReachesTheWire(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	var dispAlarms []contract.Envelope
+	st.SetEngineCapture(func(surface string, env contract.Envelope) {
+		if surface == "disp_out" && env.Type == "event.alarm" {
+			dispAlarms = append(dispAlarms, env)
+		}
+	})
+	var fccAlarms []contract.Envelope
+	st.FCC().SetCapture(func(env contract.Envelope) {
+		if env.Type == "event.alarm" {
+			fccAlarms = append(fccAlarms, env)
+		}
+	})
+	vol := contract.VolumeML(8000001)
+	action(t, st, contract.Action{Type: "set_fill_mode", FuellingPoint: "FP1", Mode: "instant"})
+	action(t, st, contract.Action{Type: "authorise", FuellingPoint: "FP4", Preset: &contract.Preset{Kind: "volume", VolumeML: &vol}})
+	action(t, st, contract.Action{Type: "nozzle_up", FuellingPoint: "FP4"})
+	advance(t, st, 200)
+	if len(dispAlarms) != 1 {
+		t.Fatalf("want one alarm on the dispenser surface, got %d", len(dispAlarms))
+	}
+	var data contract.AlarmData
+	if err := json.Unmarshal(dispAlarms[0].Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data.Code != "tank_low" || data.Device != "T3" || data.Severity != "warning" {
+		t.Fatalf("alarm data: %+v", data)
+	}
+	if len(fccAlarms) != 1 || fccAlarms[0].Type != "event.alarm" {
+		t.Fatalf("want one alarm on the controller surface, got %+v", fccAlarms)
+	}
+	// the alarm does not repeat while the tank stays low
+	vol2 := contract.VolumeML(1000)
+	action(t, st, contract.Action{Type: "authorise", FuellingPoint: "FP4", Preset: &contract.Preset{Kind: "volume", VolumeML: &vol2}})
+	action(t, st, contract.Action{Type: "nozzle_up", FuellingPoint: "FP4"})
+	advance(t, st, 200)
+	if len(dispAlarms) != 1 || len(fccAlarms) != 1 {
+		t.Fatalf("tank_low must not repeat: disp %d fcc %d", len(dispAlarms), len(fccAlarms))
+	}
+}

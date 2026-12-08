@@ -1131,11 +1131,12 @@ func (s *Station) SetEngineCapture(fn func(surface string, env contract.Envelope
 	s.engineCapture = fn
 }
 
-// drainEngines moves every queued machine and terminal event to its
-// subscribers: fuelling-point events to the fcc sinks, transaction
-// and alarm events also to the dispenser surfaces, payment events to
-// the payment surfaces. It runs after flow ticks, control actions and
-// scenario steps.
+// drainEngines moves every queued machine, core and terminal event to
+// its subscribers: fuelling-point events to the fcc sinks, transaction
+// and alarm events also to the dispenser surfaces, core alarms as
+// event.alarm on the controller and dispenser surfaces, payment
+// events to the payment surfaces. It runs after flow ticks, control
+// actions and scenario steps.
 func (s *Station) drainEngines() {
 	for _, d := range s.sortedDispensers() {
 		for _, ev := range d.Machine().TakeEvents() {
@@ -1154,6 +1155,19 @@ func (s *Station) drainEngines() {
 				s.broadcastDevice(&s.dispConns, out)
 			}
 		}
+	}
+	for _, al := range s.core.TakeAlarms() {
+		ev := s.machineEvent("event.alarm", al)
+		s.fccSvc.EmitEvent(ev)
+		out := ev
+		s.stamp(&out)
+		if s.engineCapture != nil {
+			s.engineCapture("disp_out", out)
+		}
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", 0, out)
+		}
+		s.broadcastDevice(&s.dispConns, out)
 	}
 	for _, ev := range s.term.TakeEvents() {
 		out := ev
