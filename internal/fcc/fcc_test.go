@@ -115,11 +115,17 @@ func TestTenRequestTypesAnswerOK(t *testing.T) {
 		t.Fatalf("authorise: %s", errCode(rd))
 	}
 
-	preset := call(t, svc, mem, reqEnv("r4", "request.preset", contract.AuthoriseData{
+	preset := call(t, svc, mem, reqEnv("r4", "request.preset", contract.PresetData{
 		FuellingPoint: "FP1", Preset: &contract.Preset{Kind: "amount", AmountMinor: amountPtr(50000)},
 	}))
 	if rd = decodeResponse(t, preset); !rd.OK {
 		t.Fatalf("preset: %s", errCode(rd))
+	}
+
+	// a preset without a preset answers bad_request
+	bad := call(t, svc, mem, reqEnv("r4b", "request.preset", contract.PresetData{FuellingPoint: "FP1"}))
+	if rd = decodeResponse(t, bad); rd.OK || errCode(rd) != "bad_request" {
+		t.Fatalf("preset without a preset: %+v", rd)
 	}
 
 	for i, r := range []struct {

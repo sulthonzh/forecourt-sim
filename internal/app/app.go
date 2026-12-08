@@ -622,7 +622,7 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 		}
 		return s.okFrame(env.ID, res), s.drainDispenser(d)
 	case "request.preset":
-		var r contract.AuthoriseData
+		var r contract.PresetData
 		if !decode(&r) || r.Preset == nil {
 			return s.errorFrame(env.ID, "bad_request", "preset needs a preset"), nil
 		}

@@ -94,6 +94,13 @@ type AuthoriseData struct {
 	Preset        *Preset `json:"preset,omitempty"`
 }
 
+// PresetData is the payload of request.preset: a fuelling point and
+// the new dispense limit.
+type PresetData struct {
+	FuellingPoint string  `json:"fuelling_point"`
+	Preset        *Preset `json:"preset"`
+}
+
 // PriceData sets a product price.
 type PriceData struct {
 	ProductID      string     `json:"product_id"`

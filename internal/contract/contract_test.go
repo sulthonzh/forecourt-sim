@@ -149,10 +149,7 @@ func typedDecode(defName string, raw json.RawMessage) (any, error) {
 	case "authoriseData":
 		target = &contract.AuthoriseData{}
 	case "presetData":
-		target = &struct {
-			FuellingPoint string          `json:"fuelling_point"`
-			Preset        contract.Preset `json:"preset"`
-		}{}
+		target = &contract.PresetData{}
 	case "fpRef":
 		target = &contract.FpRef{}
 	case "priceData":

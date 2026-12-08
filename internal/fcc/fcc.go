@@ -302,7 +302,7 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 		}
 		return okResp(env.ID, res), s.drain(r.FuellingPoint)
 	case "request.preset":
-		var r contract.AuthoriseData
+		var r contract.PresetData
 		if err := decodeData(env.Data, &r); err != nil || s.byFP[r.FuellingPoint] == nil || r.Preset == nil {
 			return s.errorResp(env.ID, "bad_request", "preset needs a fuelling point and a preset"), nil
 		}
