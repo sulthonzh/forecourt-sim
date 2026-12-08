@@ -7,19 +7,19 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"os"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
+	"github.com/sulthonzh/forecourt-sim/internal/atg"
 	"github.com/sulthonzh/forecourt-sim/internal/recording"
 )
 
-const usage = `forecourt-sim: open-source forecourt equipment simulators (stage A)
+const usage = `forecourt-sim: open-source forecourt equipment simulators
 
 usage: forecourt-sim <subcommand> [flags]
 
 subcommands:
-  station    whole virtual station: controller, dispensers, payment, printer, control plane
+  station    whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane
   fcc        controller, core and control plane only
   dispenser  one dispenser and its control plane
   payment    one payment terminal and its control plane
@@ -39,12 +39,13 @@ var stderrWriter io.Writer = os.Stderr
 func setStderr(w io.Writer) { stderrWriter = w }
 
 type listenFlags struct {
-	addr, dispAddr, payAddr, printAddr, ctlAddr, atgAddr string
-	seed                                                 int64
-	clockMode                                            string
-	speed                                                float64
-	fillMode                                             string
-	scenario, record, dataDir, cfg                       string
+	addr, dispAddr, payAddr, printAddr, ctlAddr string
+	atgAddr, atgProfile                         string
+	seed                                        int64
+	clockMode                                   string
+	speed                                       float64
+	fillMode                                    string
+	scenario, record, dataDir, cfg              string
 }
 
 func addCommon(fs *flag.FlagSet, l *listenFlags) {
@@ -67,7 +68,8 @@ func stationFlagSet(l *listenFlags) *flag.FlagSet {
 	fs.StringVar(&l.payAddr, "payment-addr", Loopback+":17020", "payment terminal TCP (NDJSON) listen address")
 	fs.StringVar(&l.printAddr, "printer-addr", Loopback+":17030", "printer raw TCP (ESC/POS) listen address")
 	fs.StringVar(&l.ctlAddr, "control-addr", Loopback+":17100", "control plane HTTP listen address (separate listener, no authentication)")
-	fs.StringVar(&l.atgAddr, "atg-addr", "", "reserved for the stage B tank gauge listener; ignored in stage A")
+	fs.StringVar(&l.atgAddr, "atg-addr", "auto", "tank gauge listen address (auto: 17040, or 8001 with the franklin profile; empty disables the gauge)")
+	fs.StringVar(&l.atgProfile, "atg-profile", atg.ProfileTLS2, "tank gauge profile: tls2, tls-250 or franklin")
 	return fs
 }
 
@@ -95,12 +97,13 @@ func (l listenFlags) options(c app.Component) app.Options {
 		listen = app.Listen{Printer: l.addr, Control: l.ctlAddr}
 	default:
 		listen = app.Listen{FCC: l.addr, Dispenser: l.dispAddr, Payment: l.payAddr,
-			Printer: l.printAddr, Control: l.ctlAddr}
+			Printer: l.printAddr, Control: l.ctlAddr, ATG: l.atgAddr}
 	}
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		Listen: listen,
+		ATGProfile: l.atgProfile,
+		Listen:     listen,
 	}
 }
 
@@ -139,10 +142,22 @@ func runStation(args []string) (int, error) {
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
-	if l.atgAddr != "" {
-		log.Printf("atg: -atg-addr is reserved for stage B and ignored (see docs/stage-b-atg.md)")
-	}
+	l.atgAddr = resolveAtgAddr(l.atgProfile, l.atgAddr)
 	return serve(l, app.ComponentAll)
+}
+
+// resolveAtgAddr maps the auto address to the profile's documented
+// port: 17040 is the simulator's reserved gauge port, 8001 is the
+// Franklin documented Veeder-Root compatible port. An explicit
+// address wins; an empty address disables the gauge.
+func resolveAtgAddr(profile, addr string) string {
+	if addr != "auto" {
+		return addr
+	}
+	if profile == atg.ProfileFranklin {
+		return Loopback + ":8001"
+	}
+	return Loopback + ":17040"
 }
 
 type component struct {
@@ -178,6 +193,11 @@ func validateFlags(l listenFlags) error {
 	}
 	if l.fillMode != "realtime" && l.fillMode != "instant" {
 		return fmt.Errorf("invalid -fill-mode %q: want realtime or instant", l.fillMode)
+	}
+	switch l.atgProfile {
+	case "", atg.ProfileTLS2, atg.ProfileTLS250, atg.ProfileFranklin:
+	default:
+		return fmt.Errorf("invalid -atg-profile %q: want tls2, tls-250 or franklin", l.atgProfile)
 	}
 	return nil
 }

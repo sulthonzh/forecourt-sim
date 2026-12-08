@@ -172,3 +172,60 @@ func TestCommonFlagsExist(t *testing.T) {
 		}
 	}
 }
+
+// TestStationHasAtgFlags: the gauge flags exist on the station
+// subcommand and resolve the auto address per profile.
+func TestStationHasAtgFlags(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	for _, name := range []string{"atg-addr", "atg-profile"} {
+		if fs.Lookup(name) == nil {
+			t.Fatalf("station flag -%s missing", name)
+		}
+	}
+	if got := fs.Lookup("atg-profile").DefValue; got != "tls2" {
+		t.Fatalf("the gauge profile defaults to tls2, got %q", got)
+	}
+	if got := fs.Lookup("atg-addr").DefValue; got != "auto" {
+		t.Fatalf("the gauge address defaults to auto, got %q", got)
+	}
+}
+
+func TestResolveAtgAddr(t *testing.T) {
+	cases := []struct {
+		profile, addr, want string
+	}{
+		{"tls2", "auto", "127.0.0.1:17040"},
+		{"tls-250", "auto", "127.0.0.1:17040"},
+		{"franklin", "auto", "127.0.0.1:8001"},
+		{"franklin", "127.0.0.1:9000", "127.0.0.1:9000"},
+		{"tls2", "", ""}, // empty disables the gauge
+	}
+	for _, tc := range cases {
+		if got := resolveAtgAddr(tc.profile, tc.addr); got != tc.want {
+			t.Fatalf("resolveAtgAddr(%q, %q): want %q, got %q", tc.profile, tc.addr, tc.want, got)
+		}
+	}
+}
+
+func TestStationRejectsUnknownAtgProfile(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runStation([]string{"-atg-profile", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("want exit 2, got %d", code)
+	}
+	if !strings.Contains(out, "-atg-profile") {
+		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}
+
+func TestAtgFlagsRouteToOptions(t *testing.T) {
+	l := listenFlags{atgAddr: "127.0.0.1:17040", atgProfile: "franklin", ctlAddr: "127.0.0.1:17101"}
+	o := l.options(app.ComponentAll)
+	if o.Listen.ATG != "127.0.0.1:17040" {
+		t.Fatalf("the gauge address must route to the options: %q", o.Listen.ATG)
+	}
+	if o.ATGProfile != "franklin" {
+		t.Fatalf("the gauge profile must route to the options: %q", o.ATGProfile)
+	}
+}

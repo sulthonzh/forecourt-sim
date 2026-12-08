@@ -1,0 +1,203 @@
+// The tank gauge end to end: the serial format over the ATG listener
+// of a whole station, with a sale moving the tank volumes.
+package e2e_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+	"github.com/sulthonzh/forecourt-sim/internal/atg"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+)
+
+// bootATG boots a station with the tank gauge listener on an
+// ephemeral loopback port.
+func bootATG(t *testing.T) (*app.Station, func()) {
+	t.Helper()
+	dir := t.TempDir()
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0, DataDir: dir,
+		ATGProfile: "tls2",
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0", ATG: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 6 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return st, func() {
+		cancel()
+		<-done
+	}
+}
+
+// atgExchange sends one request frame over the gauge socket and reads
+// one response frame.
+func atgExchange(t *testing.T, c net.Conn, request string) []byte {
+	t.Helper()
+	if _, err := c.Write([]byte(request)); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := bufio.NewReader(c).ReadBytes(atg.ETX)
+	if err != nil {
+		t.Fatalf("read gauge response: %v", err)
+	}
+	return resp
+}
+
+// gaugeChecksum verifies the response checksum the way a host does:
+// everything up to the checksum plus the checksum value adds to zero
+// mod 65536.
+func gaugeChecksum(t *testing.T, resp []byte) {
+	t.Helper()
+	body := resp[:len(resp)-1]
+	sum := 0
+	for _, b := range body[:len(body)-4] {
+		sum += int(b)
+	}
+	cs := 0
+	for _, r := range string(body[len(body)-4:]) {
+		var d int
+		switch {
+		case r >= '0' && r <= '9':
+			d = int(r - '0')
+		case r >= 'A' && r <= 'F':
+			d = int(r-'A') + 10
+		default:
+			t.Fatalf("bad checksum digit %q in %q", r, resp)
+		}
+		cs = cs*16 + d
+	}
+	if (sum+cs)%65536 != 0 {
+		t.Fatalf("the response checksum must verify: %q", resp)
+	}
+}
+
+// tankVolume reads the volume float of the first tank record of an
+// i201TT computer format response: SOH, the code, the date, then TT,
+// the product code, the status bits and the field count.
+func tankVolume(t *testing.T, resp []byte) float64 {
+	t.Helper()
+	const off = 1 + len("i20101") + 10 + 2 + 1 + 4 + 2
+	if len(resp) < off+8 {
+		t.Fatalf("response too short for a tank record: %q", resp)
+	}
+	vol, err := atg.ParseFloat(string(resp[off : off+8]))
+	if err != nil {
+		t.Fatalf("volume field: %v", err)
+	}
+	return vol
+}
+
+func TestAtgGaugeEndToEnd(t *testing.T) {
+	st, stop := bootATG(t)
+	defer stop()
+	addrs := st.Addresses()
+
+	gauge := dial(t, addrs["atg"]).conn
+	defer func() { _ = gauge.Close() }()
+
+	// 1. inventory for all tanks: three tank records in one frame.
+	resp := atgExchange(t, gauge, "\x01i20100\x03")
+	if resp[0] != atg.SOH || resp[len(resp)-1] != atg.ETX {
+		t.Fatalf("the response must be framed: %q", resp)
+	}
+	if !bytes.HasPrefix(resp, []byte{atg.SOH, 'i', '2', '0', '1', '0', '0'}) {
+		t.Fatalf("the function code must be echoed: %q", resp)
+	}
+	gaugeChecksum(t, resp)
+	// SOH + code + date + three 65 character tank records + tag +
+	// checksum + ETX
+	if len(resp) != 1+6+10+3*65+2+4+1 {
+		t.Fatalf("want three tank records, got %d bytes: %q", len(resp), resp)
+	}
+
+	// 2. an unknown function gets the fixed error frame.
+	resp = atgExchange(t, gauge, "\x01I99999\x03")
+	if !bytes.Equal(resp, []byte{atg.SOH, '9', '9', '9', '9', 'F', 'F', '1', 'B', atg.ETX}) {
+		t.Fatalf("want the 9999FF1B error frame, got %q", resp)
+	}
+
+	// 3. an upper case request asks for the display format: no tag.
+	resp = atgExchange(t, gauge, "\x01I20100\x03")
+	if bytes.Contains(resp, []byte("&&")) {
+		t.Fatalf("the display format carries no checksum: %q", resp)
+	}
+	if !bytes.Contains(resp, []byte("INVENTORY REPORT")) {
+		t.Fatalf("the display report carries its title: %q", resp)
+	}
+
+	// 4. one tank inventory before any sale: T1 at its opening stock.
+	resp = atgExchange(t, gauge, "\x01i20101\x03")
+	if vol := tankVolume(t, resp); vol != 20000000 {
+		t.Fatalf("T1 opens at 20000000 mL, got %v", vol)
+	}
+
+	// 5. a sale through the controller port: authorise, nozzle up,
+	// advance the clock until the transaction lands.
+	pos := dialSub(t, st, addrs["fcc"])
+	auth := contract.AuthoriseData{
+		FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "atg-e2e",
+		Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(10000)},
+	}
+	r := pos.request("a1", "request.authorise", auth)
+	var rd contract.ResponseData
+	decodeData(t, r, &rd)
+	if !rd.OK {
+		t.Fatalf("authorise: %+v", rd.Error)
+	}
+	control(t, st, "POST", "/actions", contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+	advance := int64(20000)
+	control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+	for {
+		env := pos.readEventAny()
+		if env.Type == "event.transaction" {
+			break
+		}
+	}
+
+	// 6. the gauge sees the stock drop: 20000000 minus 10000.
+	resp = atgExchange(t, gauge, "\x01i20101\x03")
+	if vol := tankVolume(t, resp); vol != 19990000 {
+		t.Fatalf("after a 10000 mL sale the gauge reads 19990000 mL, got %v", vol)
+	}
+}
+
+// TestAtgPortStaysOffTheControlPlane: the gauge listener is a device
+// port. An HTTP request for a control plane path gets no answer from
+// it, because the serial protocol has no such message.
+func TestAtgPortStaysOffTheControlPlane(t *testing.T) {
+	st, stop := bootATG(t)
+	defer stop()
+	c := dial(t, st.Addresses()["atg"]).conn
+	defer func() { _ = c.Close() }()
+	if _, err := c.Write([]byte("GET /clock HTTP/1.1\r\nHost: x\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
+	buf := make([]byte, 512)
+	if n, err := c.Read(buf); err == nil {
+		t.Fatalf("the gauge port must not answer control plane traffic, got %q", buf[:n])
+	}
+}

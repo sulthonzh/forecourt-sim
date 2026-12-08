@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/assets"
+	"github.com/sulthonzh/forecourt-sim/internal/atg"
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
@@ -50,19 +51,21 @@ type Listen struct {
 	Payment   string
 	Printer   string
 	Control   string
+	ATG       string
 }
 
 // Options configures one station process.
 type Options struct {
-	Seed      int64
-	ClockMode string // real or manual
-	Speed     float64
-	FillMode  string // realtime or instant
-	Component Component
-	Scenario  string
-	Record    string
-	DataDir   string
-	Listen    Listen
+	Seed       int64
+	ClockMode  string // real or manual
+	Speed      float64
+	FillMode   string // realtime or instant
+	Component  Component
+	Scenario   string
+	Record     string
+	DataDir    string
+	ATGProfile string // tls2, tls-250 or franklin
+	Listen     Listen
 }
 
 // Station is one assembled virtual station process.
@@ -77,6 +80,7 @@ type Station struct {
 	term      *payment.Terminal
 	printer   *printer.Printer
 	fccSvc    *fcc.Service
+	atg       *atg.Gauge
 
 	gauge   map[string]oracle.Reading
 	gaugeMu sync.Mutex
@@ -233,6 +237,7 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		s.dispenser[f.ID] = dispenser.Wrap(f.ID, m, st, clk)
 	}
 	s.fccSvc = fcc.NewService(st, clk, s.fps)
+	s.atg = atg.New(st, clk, o.ATGProfile)
 	if s.rec != nil {
 		s.fccSvc.SetHooks(fcc.Hooks{
 			OnIn: func(connID int64, env contract.Envelope) {
@@ -274,6 +279,9 @@ func (s *Station) Terminal() *payment.Terminal { return s.term }
 
 // Printer exposes the printer parser.
 func (s *Station) Printer() *printer.Printer { return s.printer }
+
+// ATG exposes the tank gauge.
+func (s *Station) ATG() *atg.Gauge { return s.atg }
 
 func (s *Station) nextSeq() int64 {
 	s.seqMu.Lock()
@@ -401,6 +409,13 @@ func (s *Station) startListeners() error {
 		}
 		if err := start("printer", addr, func(l net.Listener) {
 			go s.acceptPrinter(l)
+		}); err != nil {
+			return err
+		}
+	}
+	if c == ComponentAll && s.o.Listen.ATG != "" {
+		if err := start("atg", s.o.Listen.ATG, func(l net.Listener) {
+			go func() { _ = s.atg.ServeOn(l) }()
 		}); err != nil {
 			return err
 		}
