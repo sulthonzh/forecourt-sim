@@ -83,6 +83,16 @@ func (g *Gauge) alarmReset() {
 	}
 }
 
+// coldStart resets the gauge to its power-up state: the alarm list,
+// the history and the latches are wiped, so a condition that still
+// holds alarms again on the next scan. The station core is untouched
+// (the gauge resets itself, not the station).
+func (g *Gauge) coldStart() {
+	g.active = map[string]gaugeAlarm{}
+	g.history = nil
+	g.lowLatched = map[string]bool{}
+}
+
 // tankNumber parses the digits at the end of a tank id ("T3" is tank
 // 3); a tank id without trailing digits counts from one in document
 // order.

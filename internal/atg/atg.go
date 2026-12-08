@@ -196,6 +196,12 @@ func (g *Gauge) answer(upper string, computer bool) []byte {
 		return packed(g.activeAlarmsData(), g.activeAlarmsDisplay())
 	case "I11400":
 		return packed(g.clearedAlarmsData(), g.clearedAlarmsDisplay())
+	case "S00100":
+		g.coldStart()
+		return packed(FormatDate(g.clk.Now()), []string{g.displayDateLine()})
+	case "S00300":
+		g.alarmReset()
+		return packed(FormatDate(g.clk.Now()), []string{g.displayDateLine()})
 	}
 	if len(upper) == 6 {
 		if selector, err := strconv.Atoi(upper[4:6]); err == nil {
