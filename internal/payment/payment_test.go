@@ -3,6 +3,7 @@
 package payment
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -227,6 +228,63 @@ func TestEveryEventCarriesTheAmount(t *testing.T) {
 		}
 		if _, ok := data["amount_minor"]; !ok {
 			t.Fatalf("%s carries no amount_minor: %+v", ev.Type, data)
+		}
+	}
+}
+
+// TestTerminalSurvivesConcurrentAdvance advances the clock (the timer
+// callback mutates the terminal) while another goroutine reads and
+// drains it, the way the control plane and the wall driver overlap in
+// real mode. Under -race this fails on any unsynchronized terminal
+// field.
+func TestTerminalSurvivesConcurrentAdvance(t *testing.T) {
+	term, clk := newTerminal()
+	if _, err := term.Sale(saleData()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var result []contract.Envelope
+	var adv sync.WaitGroup
+	adv.Add(1)
+	go func() {
+		defer adv.Done()
+		defer close(done)
+		// 50 s of virtual time crosses the 30 s result timeout
+		for i := 0; i < 5000; i++ {
+			if err := clk.Advance(10 * time.Millisecond); err != nil {
+				t.Errorf("advance %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			result = append(result, term.TakeEvents()...)
+			_ = term.State()
+			_, _ = term.Status("pay-1")
+			_ = term.Export()
+			var fired []map[string]any
+			for _, ev := range result {
+				if ev.Type != "event.payment_result" {
+					continue
+				}
+				var data map[string]any
+				if err := jsonUnmarshal(ev.Data, &data); err != nil {
+					t.Fatal(err)
+				}
+				fired = append(fired, data)
+			}
+			if len(fired) != 1 || fired[0]["outcome"] != "timeout_unknown" {
+				t.Fatalf("want one timeout_unknown result, got %+v", fired)
+			}
+			adv.Wait()
+			return
+		default:
+			_ = term.State()
+			_, _ = term.Status("pay-1")
+			_ = term.Export()
+			result = append(result, term.TakeEvents()...)
 		}
 	}
 }

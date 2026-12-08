@@ -2,6 +2,7 @@ package payment
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
@@ -15,8 +16,15 @@ func jsonUnmarshal(raw json.RawMessage, into any) error { return json.Unmarshal(
 // reversed) and a QRIS dialog machine (presented, scanned, pending,
 // settled, expired, failed) sharing one state register per reference.
 // Timers run on the virtual clock, so replays land identically.
+//
+// Device connection goroutines, control actions and the timer
+// callbacks inside clock Advance all touch the terminal, so every
+// exported method and every timer callback takes mu. The clock never
+// holds its lock while running callbacks, so the lock order
+// terminal, then clock has no cycle.
 type Terminal struct {
 	clk *clock.Clock
+	mu  sync.Mutex
 
 	state     string
 	reference string
@@ -42,6 +50,8 @@ func New(clk *clock.Clock) *Terminal {
 // State is the card machine state (or the QRIS dialog state while a
 // QRIS dialog is the active surface).
 func (t *Terminal) State() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.qrState != "" {
 		return t.qrState
 	}
@@ -50,6 +60,8 @@ func (t *Terminal) State() string {
 
 // TakeEvents drains queued event envelopes.
 func (t *Terminal) TakeEvents() []contract.Envelope {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	out := t.events
 	t.events = nil
 	return out
@@ -57,6 +69,7 @@ func (t *Terminal) TakeEvents() []contract.Envelope {
 
 func (t *Terminal) now() string { return t.clk.Now().UTC().Format(contract.TsLayout) }
 
+// emit queues an envelope; the caller holds mu.
 func (t *Terminal) emit(msgType string, data any) {
 	b, err := json.Marshal(data)
 	if err != nil {
@@ -68,6 +81,8 @@ func (t *Terminal) emit(msgType string, data any) {
 // Sale opens a card dialog (idle -> awaiting_card) and arms the result
 // timeout (default 30000 ms of virtual time).
 func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.state != "idle" {
 		return contract.SaleAccepted{}, &cardError{code: "bad_request", msg: "terminal is busy"}
 	}
@@ -81,6 +96,8 @@ func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
 	}
 	t.saleDue = t.clk.Nanos() + 30000000000
 	t.saleTimer = t.clk.After(30000000000, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
 		// result timeout with no card and no outcome: unknown
 		if t.state == "awaiting_card" || t.state == "processing" {
 			t.state = "unknown"
@@ -96,11 +113,15 @@ func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
 // CardInserted moves awaiting_card to processing and arms the default
 // approval (3000 ms of virtual time; a scenario outcome overrides it).
 func (t *Terminal) CardInserted(reference string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.state != "awaiting_card" || reference != t.reference {
 		return &cardError{code: "bad_request", msg: "no awaiting card dialog for " + reference}
 	}
 	t.state = "processing"
 	t.clk.After(3000000000, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
 		if t.state != "processing" {
 			return
 		}
@@ -133,6 +154,8 @@ type Exported struct {
 
 // Export captures the terminal state (snapshot support).
 func (t *Terminal) Export() Exported {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return Exported{
 		State: t.state, Reference: t.reference, Method: t.method, Outcome: t.outcome,
 		Amount: int64(t.amount), SaleDue: t.saleDue,
@@ -142,6 +165,8 @@ func (t *Terminal) Export() Exported {
 
 // Import restores the terminal state and re-arms its timers.
 func (t *Terminal) Import(e Exported) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.state = e.State
 	t.reference = e.Reference
 	t.method = e.Method
@@ -155,6 +180,8 @@ func (t *Terminal) Import(e Exported) {
 	if t.saleDue > t.clk.Nanos() {
 		due := t.saleDue
 		t.saleTimer = t.clk.After(time.Duration(due-t.clk.Nanos()), func() {
+			t.mu.Lock()
+			defer t.mu.Unlock()
 			if t.state == "awaiting_card" || t.state == "processing" {
 				t.state = "unknown"
 				t.emit("event.payment_result", contract.PaymentResultData{
@@ -174,6 +201,8 @@ func (t *Terminal) Import(e Exported) {
 	if t.qrDue > t.clk.Nanos() {
 		due := t.qrDue
 		t.qrTimer = t.clk.After(time.Duration(due-t.clk.Nanos()), func() {
+			t.mu.Lock()
+			defer t.mu.Unlock()
 			if t.qrState == "presented" || t.qrState == "scanned" || t.qrState == "pending" {
 				t.qrState = "expired"
 				t.emit("event.qris_status", contract.QRISStatusData{
@@ -187,6 +216,8 @@ func (t *Terminal) Import(e Exported) {
 // SetOutcome pins the scenario outcome (approved, declined) for the
 // active dialog; on a pending QRIS dialog it resolves at once.
 func (t *Terminal) SetOutcome(reference, outcome string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if outcome != "approved" && outcome != "declined" {
 		return &cardError{code: "bad_request", msg: "outcome must be approved or declined"}
 	}
@@ -214,15 +245,22 @@ func (t *Terminal) SetOutcome(reference, outcome string) error {
 
 // Status reports the state of one reference.
 func (t *Terminal) Status(reference string) (contract.StatusResult, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if reference != t.reference {
 		return contract.StatusResult{}, &cardError{code: "not_found", Message: "unknown reference"}
 	}
-	return contract.StatusResult{Reference: reference, State: t.State()}, nil
+	if t.qrState != "" {
+		return contract.StatusResult{Reference: reference, State: t.qrState}, nil
+	}
+	return contract.StatusResult{Reference: reference, State: t.state}, nil
 }
 
 // Reversal resolves an unknown outcome (reversed); everywhere else it
 // is refused.
 func (t *Terminal) Reversal(reference string) (contract.ReversalResultData, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.state != "unknown" || reference != t.reference {
 		return contract.ReversalResultData{}, &cardError{code: "bad_request", msg: "reversal needs an unknown outcome"}
 	}
@@ -234,6 +272,8 @@ func (t *Terminal) Reversal(reference string) (contract.ReversalResultData, erro
 // QRPresent opens a QRIS merchant-presented dialog with the
 // placeholder string and a 300000 ms virtual expiry.
 func (t *Terminal) QRPresent(data contract.QRPresentData) (contract.QRPresentResult, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.qrState != "" && t.qrState != "settled" && t.qrState != "failed" && t.qrState != "expired" {
 		return contract.QRPresentResult{}, &cardError{code: "bad_request", msg: "a QRIS dialog is already open"}
 	}
@@ -248,6 +288,8 @@ func (t *Terminal) QRPresent(data contract.QRPresentData) (contract.QRPresentRes
 	}
 	t.qrDue = t.clk.Nanos() + 300000000000
 	t.qrTimer = t.clk.After(300000000000, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
 		if t.qrState == "presented" || t.qrState == "scanned" || t.qrState == "pending" {
 			t.qrState = "expired"
 			t.emit("event.qris_status", contract.QRISStatusData{
@@ -264,6 +306,8 @@ func (t *Terminal) QRPresent(data contract.QRPresentData) (contract.QRPresentRes
 
 // QRScan moves the dialog presented -> scanned -> pending.
 func (t *Terminal) QRScan(reference string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.qrState != "presented" || reference != t.reference {
 		return &cardError{code: "bad_request", msg: "no presented dialog for " + reference}
 	}
