@@ -802,6 +802,7 @@ func (s *Station) armFlowTicker() {
 		for _, d := range s.sortedDispensers() {
 			d.FlowTick()
 		}
+		s.drainEngines()
 		s.flowNext = s.clk.Nanos() + 100000000
 		s.armFlowTicker()
 	})
@@ -1104,8 +1105,36 @@ func (s *Station) restoreState(raw []byte) {
 	s.armGaugeTicker()
 }
 
+// drainEngines moves every queued machine and terminal event to its
+// subscribers: fuelling-point events to the fcc sinks, transaction
+// and alarm events also to the dispenser surfaces, payment events to
+// the payment surfaces. It runs after flow ticks, control actions and
+// scenario steps.
+func (s *Station) drainEngines() {
+	for _, d := range s.sortedDispensers() {
+		for _, ev := range d.Machine().TakeEvents() {
+			ev := ev
+			s.fccSvc.EmitEvent(ev)
+			if ev.Type == "event.transaction" || ev.Type == "event.alarm" {
+				out := ev
+				s.broadcastDevice(&s.dispConns, s.stamp(&out))
+			}
+		}
+	}
+	for _, ev := range s.term.TakeEvents() {
+		out := ev
+		s.broadcastDevice(&s.payConns, s.stamp(&out))
+	}
+}
+
 // ApplyAction runs one control-plane action.
 func (s *Station) ApplyAction(a contract.Action) error {
+	err := s.applyAction(a)
+	s.drainEngines()
+	return err
+}
+
+func (s *Station) applyAction(a contract.Action) error {
 	switch a.Type {
 	case "authorise", "preset", "stop", "lock", "unlock", "clear", "nozzle_up", "nozzle_down", "keypad_preset", "tag_read", "fill_zero", "set_fill_mode":
 		m := s.byFp[a.FuellingPoint]

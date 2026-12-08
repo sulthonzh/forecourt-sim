@@ -157,13 +157,16 @@ func (s *Service) Handle(conn server.Conn, env contract.Envelope, mem *server.Co
 		hooks.OnIn(conn.ID(), env)
 	}
 	resp, events := s.process(mem, env)
+	// the response leaves first (its seq is lower), then the events
+	if conn != nil {
+		s.writeTo(conn, *resp)
+	}
 	for _, ev := range events {
 		s.emitToSinks(ev)
 	}
 	if conn == nil {
 		return resp, nil
 	}
-	s.writeTo(conn, *resp)
 	return nil, nil
 }
 
@@ -404,6 +407,15 @@ func (s *Service) dropSink(conn server.Conn) {
 	s.mu.Lock()
 	delete(s.sinks, conn.ID())
 	s.mu.Unlock()
+}
+
+// EmitEvent stamps one machine event with the station wide seq and
+// fans it out to the subscriber sinks (control actions and flow ticks
+// drive the machines outside the dispatch path).
+func (s *Service) EmitEvent(ev contract.Envelope) {
+	stamped := ev
+	s.stamp(&stamped)
+	s.emitToSinks(stamped)
 }
 
 // SeqSnapshot is the station wide counter value (snapshot support).

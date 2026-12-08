@@ -312,7 +312,8 @@ func (m *Machine) Unlock() (contract.AcceptedResult, error) {
 	return contract.AcceptedResult{Accepted: true}, nil
 }
 
-// Clear acknowledges a delivered transaction (row 17).
+// Clear acknowledges a delivered transaction (row 17): the point
+// lands on IDLE with the pending flag cleared and the widget reset.
 func (m *Machine) Clear() (contract.AcceptedResult, error) {
 	if m.transactionPending && (m.state == "IDLE" || m.state == "NOZZLE") {
 		m.transactionPending = false
@@ -320,6 +321,8 @@ func (m *Machine) Clear() (contract.AcceptedResult, error) {
 		m.amount = 0
 		m.carry = 0
 		m.tick = 0
+		m.nozzleUp = false
+		m.state = "IDLE"
 		m.emitState()
 	}
 	return contract.AcceptedResult{Accepted: true}, nil

@@ -266,19 +266,16 @@ func TestRow17ClearResetsPendingAndDelivered(t *testing.T) {
 	m, _, _ := setup(t, 666)
 	authFP1(t, m, contract.Preset{Kind: "volume", VolumeML: volume(10000)})
 	m.NozzleUp()
-	tickN(m, 200) // close with nozzle up: NOZZLE pending
+	tickN(m, 200) // close with nozzle up
 	if _, err := m.Clear(); err != nil {
 		t.Fatal(err)
 	}
-	if m.State() != "NOZZLE" || m.Status().TransactionPending {
+	// row 17: clear lands on IDLE with pending cleared
+	if m.State() != "IDLE" || m.Status().TransactionPending {
 		t.Fatalf("after clear: state %s pending %t", m.State(), m.Status().TransactionPending)
 	}
 	if m.delivered != 0 || m.amount != 0 {
 		t.Fatalf("clear must reset the widget: %d/%d", m.delivered, m.amount)
-	}
-	m.NozzleDown()
-	if m.State() != "IDLE" {
-		t.Fatalf("want IDLE, got %s", m.State())
 	}
 }
 
