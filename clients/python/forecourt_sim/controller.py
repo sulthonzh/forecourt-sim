@@ -74,10 +74,14 @@ class ControllerClient:
     def get_station(self) -> dict:
         return self.request("get_station")
 
-    def authorise(self, fuelling_point: str, user_id: str,
+    def authorise(self, fuelling_point: str, user_id: str | None = None,
                   preset: dict | None = None, nozzle: str = "") -> dict:
-        data: dict = {"fuelling_point": fuelling_point, "user_id": user_id,
+        data: dict = {"fuelling_point": fuelling_point,
                       "preset": preset or {"kind": "none"}}
+        if user_id is not None:
+            # the id schema requires minLength 1; an absent user id is
+            # omitted, never sent as an empty string
+            data["user_id"] = user_id
         if nozzle:
             data["nozzle"] = nozzle
         return self.request("authorise", data)

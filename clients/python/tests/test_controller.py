@@ -118,6 +118,45 @@ class TestControllerClient(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "unknown_type")
 
 
+class AuthoriseStubServer:
+    """A threaded NDJSON server that records two authorise payloads
+    and answers each with a plain acceptance."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.payloads: list[dict] = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        for _ in range(2):
+            req = json.loads(rfile.readline())
+            self.payloads.append(req.get("data", {}))
+            resp = {"v": 1, "type": "response", "id": req.get("id"),
+                    "ts": "2027-01-01T00:00:01.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        rfile.close()
+        conn.close()
+
+
+class TestAuthoriseUserId(unittest.TestCase):
+    def test_authorise_user_id_optional(self):
+        stub = AuthoriseStubServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            client.authorise("FP1", "cashier-7")
+            # the schema allows an authorise without a user id; the
+            # client must omit the key, because an empty string would
+            # violate the id schema (minLength 1)
+            client.authorise("FP1")
+        self.assertEqual(stub.payloads[0]["user_id"], "cashier-7")
+        self.assertNotIn("user_id", stub.payloads[1])
+
+
 @unittest.skipUnless(os.environ.get("FORECOURT_SIM_STATION"), "needs a live station")
 class TestLiveStation(unittest.TestCase):
     def test_live_exchange(self):
