@@ -3,8 +3,11 @@
 Open-source simulators of fuel-station forecourt equipment: a virtual
 forecourt controller, dispensers, a semi-integrated payment terminal and
 an ESC/POS receipt printer, on contracts of our own design. Integration
-software is developed without hardware; a real device replaces a
-simulator by changing a host and a port.
+software is developed without hardware; for the printer and the tank
+gauge, whose wire formats are public, a real device replaces the
+simulator by changing a host and a port. The controller, dispensers
+and payment terminal speak this repository's own contract, so a real
+device plugs in through software that speaks the same contract.
 
 ## What is faithful and what is not
 
@@ -12,7 +15,7 @@ simulator by changing a host and a port.
 |---|---|
 | Receipt printer | ESC/POS subset, byte level (public command set) |
 | Tank gauge | Veeder-Root serial format for legacy consoles (TLS2 manual): envelope, checksum, float format and 15 function codes, byte level; TCP on port 17040, Franklin profile on 8001 |
-| Controller, dispensers, payment terminal | behaviour model on the open contract in contracts/v1; no vendor protocol is copied, because none is public |
+| Controller, dispensers, payment terminal | behaviour model on the open contract in contracts/v1; nothing is copied verbatim: public behaviour is modelled on this repository's own contracts with citations (the controller state table and transaction columns follow the public Technotrade PTS-2 guide), and the two implemented wire formats, the ESC/POS subset and the Veeder-Root serial gauge format, are public |
 | Vendor facts (ports, serial parameters, device inventories) | carried as data with citations in profiles/ and the generated faithfulness matrix |
 
 The device simulators make no outbound connection (the recorder proxy
@@ -65,12 +68,14 @@ The test is behind the `integration` build tag and the
 `FORECOURT_SIM_ODOO_TEST=1` switch, so the default `go test ./...`
 never touches docker. Run it with `make odoo-integration`, or point
 `FORECOURT_SIM_ODOO_URL` at an already running Odoo to skip the
-container bootstrap. Containers and the network are labelled
-`forecourt-sim-odoo-itest`, are removed at the end of the run, and any
-leftover from a crashed run is swept by the next one. Run one test at
-a time: the sweep targets the shared daemon. The CI workflow runs the
-same test as the `odoo-integration` job, serialised with a
-concurrency group.
+container bootstrap. The instance must be a throwaway: the test acts
+as admin and changes the company currency, then creates products,
+partners, orders and attachments. Containers and the network are
+labelled `forecourt-sim-odoo-itest`, are removed at the end of the
+run, and any leftover from a crashed run is swept by the next one.
+Run one test at a time: the sweep targets the shared daemon. The CI
+workflow runs the same test as the `odoo-integration` job, serialised
+with a concurrency group.
 
 ## Legal
 
