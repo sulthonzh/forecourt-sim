@@ -25,6 +25,9 @@ host interface.
 `make compose-up` builds the image on the engine and starts the
 station with every device listener plus the control plane; the
 transcript and the ledger land in the `forecourt-sim_sim-data` volume.
+The make targets run the toolchains in containers on your Docker
+engine; set `ENGINE=<context>` when your Docker context is not the
+default.
 
 ## 3. Build the binary and run it
 
