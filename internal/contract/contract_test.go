@@ -512,6 +512,29 @@ func TestRecorderTranscriptExample(t *testing.T) {
 	roundTrip(t, &header)
 }
 
+// TestAuthoriseDataMatchesTheLaxServer pins the schema to the
+// server's optionality: only fuelling_point is required, user_id and
+// preset are optional (the server defaults a missing preset to none).
+func TestAuthoriseDataMatchesTheLaxServer(t *testing.T) {
+	set := contractSet(t)
+	cases := []struct {
+		name    string
+		payload json.RawMessage
+	}{
+		{"fuelling point only", json.RawMessage(`{"fuelling_point":"FP1"}`)},
+		{"with user and preset", json.RawMessage(`{"fuelling_point":"FP1","user_id":"u1","preset":{"kind":"volume","volume_ml":1000}}`)},
+	}
+	for _, tc := range cases {
+		var payload any
+		if err := json.Unmarshal(tc.payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if errs := set.ValidateAt("controller.json#/$defs/authoriseData", payload); len(errs) != 0 {
+			t.Fatalf("%s does not validate: %s", tc.name, strings.Join(errs, "; "))
+		}
+	}
+}
+
 func TestStationExample(t *testing.T) {
 	set := contractSet(t)
 	raw := readExample(t, "station.json")

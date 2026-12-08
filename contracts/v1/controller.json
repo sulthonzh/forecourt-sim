@@ -11,7 +11,7 @@
       }
     },
     "authoriseData": {
-      "type": "object", "additionalProperties": false, "required": ["fuelling_point", "user_id", "preset"],
+      "type": "object", "additionalProperties": false, "required": ["fuelling_point"],
       "properties": {
         "fuelling_point": {"$ref": "common.json#/$defs/id"},
         "nozzle": {"$ref": "common.json#/$defs/id"},
