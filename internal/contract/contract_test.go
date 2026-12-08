@@ -418,7 +418,7 @@ func TestPaymentSpotChecks(t *testing.T) {
 	}
 	var sale *contract.SaleData
 	for _, el := range elements {
-		if el.Type == "request.sale" {
+		if el.Type == "request.sale" && sale == nil {
 			sale = &contract.SaleData{}
 			if err := json.Unmarshal(el.Data, sale); err != nil {
 				t.Fatal(err)
@@ -432,6 +432,91 @@ func TestPaymentSpotChecks(t *testing.T) {
 		t.Fatalf("want method card amount 100000, got %s/%d", sale.Method, sale.AmountMinor)
 	}
 	roundTrip(t, sale)
+}
+
+// TestPaymentExampleIsSimulatable: the example dialogue must only use
+// transitions the terminal can produce. A reversal is only legal for
+// a reference whose outcome timed out to unknown, and a QRIS dialog
+// walks presented, scanned, pending, settled in order (expired and
+// failed may cut the walk short).
+func TestPaymentExampleIsSimulatable(t *testing.T) {
+	raw := readExample(t, "payment-messages.json")
+	var elements []struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		t.Fatal(err)
+	}
+	outcome := map[string]string{} // card sale reference -> last outcome
+	qrState := map[string]string{} // QRIS reference -> last state
+	qrNext := map[string]string{   // the QRIS ladder
+		"presented": "scanned",
+		"scanned":   "pending",
+		"pending":   "settled",
+	}
+	sold := map[string]bool{}
+	presented := map[string]bool{}
+	for i, el := range elements {
+		switch el.Type {
+		case "request.sale":
+			var d contract.SaleData
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			sold[d.Reference] = true
+			outcome[d.Reference] = "awaiting"
+		case "request.qr_present":
+			var d contract.QRPresentData
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			presented[d.Reference] = true
+			qrState[d.Reference] = ""
+		case "event.payment_result":
+			var d contract.PaymentResultData
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			if !sold[d.Reference] {
+				t.Fatalf("%d: payment_result for a sale the example never opened (%s)", i, d.Reference)
+			}
+			outcome[d.Reference] = d.Outcome
+		case "event.qris_status":
+			var d contract.QRISStatusData
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			if !presented[d.Reference] {
+				t.Fatalf("%d: qris_status for a dialog the example never presented (%s)", i, d.Reference)
+			}
+			if qrState[d.Reference] == "" {
+				if d.State != "presented" {
+					t.Fatalf("%d: qris %s: the first state must be presented, got %q", i, d.Reference, d.State)
+				}
+			} else if want := qrNext[qrState[d.Reference]]; d.State != want && d.State != "expired" && d.State != "failed" {
+				t.Fatalf("%d: qris %s: state %q cannot follow %q (want %s)", i, d.Reference, d.State, qrState[d.Reference], want)
+			}
+			qrState[d.Reference] = d.State
+		case "request.reversal":
+			var d contract.ReferenceQuery
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			if outcome[d.Reference] != "timeout_unknown" {
+				t.Fatalf("%d: reversal of %s with outcome %q: the terminal only reverses an unknown outcome", i, d.Reference, outcome[d.Reference])
+			}
+			outcome[d.Reference] = "reversed"
+		case "request.status":
+			var d contract.ReferenceQuery
+			if err := json.Unmarshal(el.Data, &d); err != nil {
+				t.Fatalf("%d: %v", i, err)
+			}
+			if !sold[d.Reference] && !presented[d.Reference] {
+				t.Fatalf("%d: status for a reference the example never opened (%s)", i, d.Reference)
+			}
+		}
+	}
 }
 
 // controlBodies pairs each element index of control-bodies.json with
