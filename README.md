@@ -23,6 +23,10 @@ types are separate from control-plane endpoints).
 
 ## Quick start
 
+The make targets run the toolchains in containers on your Docker
+engine; set `ENGINE=<context>` when your Docker context is not the
+default.
+
     make compose-up
     curl -s http://127.0.0.1:17100/healthz
     make compose-down
