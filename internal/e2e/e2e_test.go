@@ -15,6 +15,7 @@ import (
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/jsonschema"
 	"github.com/sulthonzh/forecourt-sim/internal/server"
 )
 
@@ -399,3 +400,87 @@ func (c *client) readEventAny() contract.Envelope {
 }
 
 func volumePtr(v contract.VolumeML) *contract.VolumeML { return &v }
+
+// loadContractSet loads every schema under contracts/v1.
+func loadContractSet(t *testing.T) *jsonschema.Set {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found above the test directory")
+		}
+		dir = parent
+	}
+	dir = filepath.Join(dir, "contracts", "v1")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := jsonschema.NewSet()
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := set.Add(e.Name(), raw); err != nil {
+			t.Fatalf("load %s: %v", e.Name(), err)
+		}
+	}
+	return set
+}
+
+// TestAuthoriseWithoutUserIDTransactionValidates: the authorise schema
+// does not require user_id, so the transaction it produces must still
+// validate against transactionData.
+func TestAuthoriseWithoutUserIDTransactionValidates(t *testing.T) {
+	st, stop := boot(t)
+	defer stop()
+	pos := dialSub(t, st, st.Addresses()["fcc"])
+
+	resp := pos.request("u1", "request.authorise", contract.AuthoriseData{
+		FuellingPoint: "FP1", Nozzle: "FP1.1",
+		Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(10000)},
+	})
+	var rd contract.ResponseData
+	decodeData(t, resp, &rd)
+	if !rd.OK {
+		t.Fatalf("authorise without user_id: %+v", rd.Error)
+	}
+	control(t, st, "POST", "/actions", contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+	advance := int64(20000)
+	control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+	var txn contract.Transaction
+	for {
+		env := pos.readEventAny()
+		if env.Type == "event.transaction" {
+			decodeData(t, env, &txn)
+			break
+		}
+	}
+	if txn.UserID != "" || txn.VolumeML != 10000 {
+		t.Fatalf("transaction without user_id: %+v", txn)
+	}
+	var doc any
+	raw, err := json.Marshal(txn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	errs := loadContractSet(t).ValidateAt("controller.json#/$defs/transactionData", doc)
+	if len(errs) != 0 {
+		t.Fatalf("transaction payload: %s", strings.Join(errs, "; "))
+	}
+	pos.conn.Close()
+}
