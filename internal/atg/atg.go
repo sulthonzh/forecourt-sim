@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
 )
 
@@ -31,6 +32,13 @@ type Gauge struct {
 	core    *core.Station
 	clk     *clock.Clock
 	profile string
+
+	doc          contract.StationDocument
+	productCodes map[string]byte
+
+	active     map[string]gaugeAlarm // tank id -> active alarm
+	history    []alarmRecord         // every occurrence and clear, in order
+	lowLatched map[string]bool       // tank id -> the low condition has fired
 }
 
 // New builds a gauge on top of the station core and the virtual
@@ -41,7 +49,23 @@ func New(c *core.Station, clk *clock.Clock, profile string) *Gauge {
 	default:
 		profile = defaultProfile
 	}
-	return &Gauge{core: c, clk: clk, profile: profile}
+	g := &Gauge{
+		core:         c,
+		clk:          clk,
+		profile:      profile,
+		productCodes: map[string]byte{},
+		active:       map[string]gaugeAlarm{},
+		lowLatched:   map[string]bool{},
+	}
+	for i, p := range c.Doc().Products {
+		if i < 26 {
+			g.productCodes[p.ID] = byte('A' + i)
+		} else {
+			g.productCodes[p.ID] = '?'
+		}
+	}
+	g.doc = c.Doc()
+	return g
 }
 
 // Profile is the gauge's profile name.
@@ -110,6 +134,7 @@ func (g *Gauge) serveConn(c net.Conn) {
 func (g *Gauge) Handle(request []byte) []byte {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.syncAlarms()
 	code, data, err := ParseRequest(request)
 	if err != nil {
 		return nil
@@ -147,13 +172,38 @@ func upperCode(code string) string {
 // requested format, or nil when the code is not one the gauge
 // answers.
 func (g *Gauge) answer(upper string, computer bool) []byte {
+	code := upperLower(upper, computer)
 	switch upper {
 	case "I10100":
-		code := upperLower(upper, computer)
 		if computer {
-			return BuildResponse(code, FormatDate(g.clk.Now()))
+			return BuildResponse(code, g.systemStatusData())
 		}
-		return BuildDisplayResponse(code, string(buildDisplay([]string{g.displayDateLine()})))
+		return BuildDisplayResponse(code, string(buildDisplay(g.systemStatusDisplay())))
+	case "I10300":
+		if computer {
+			return BuildResponse(code, g.systemIDData())
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(g.systemIDDisplay())))
+	case "I11100":
+		if computer {
+			return BuildResponse(code, g.alarmHistoryData(true))
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(g.alarmHistoryDisplay("PRIORITY ALARM HISTORY REPORT", true))))
+	case "I11200":
+		if computer {
+			return BuildResponse(code, g.alarmHistoryData(false))
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(g.alarmHistoryDisplay("NON PRIORITY ALARM HISTORY REPORT", false))))
+	case "I11300":
+		if computer {
+			return BuildResponse(code, g.activeAlarmsData())
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(g.activeAlarmsDisplay())))
+	case "I11400":
+		if computer {
+			return BuildResponse(code, g.clearedAlarmsData())
+		}
+		return BuildDisplayResponse(code, string(buildDisplay(g.clearedAlarmsDisplay())))
 	}
 	return nil
 }

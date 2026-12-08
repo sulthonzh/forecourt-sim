@@ -203,13 +203,18 @@ func TestHandleUnknownFunctionAnswers9999(t *testing.T) {
 }
 
 func TestNewNormalizesProfile(t *testing.T) {
+	st, err := core.Load(stationDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clock.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2027)
 	for _, p := range []string{"tls2", "tls-250", "franklin"} {
-		g := New(nil, nil, p)
+		g := New(st, clk, p)
 		if g.Profile() != p {
 			t.Fatalf("profile %q must be kept, got %q", p, g.Profile())
 		}
 	}
-	if got := New(nil, nil, "unknown").Profile(); got != "tls2" {
+	if got := New(st, clk, "unknown").Profile(); got != "tls2" {
 		t.Fatalf("an unknown profile must fall back to tls2, got %q", got)
 	}
 }
