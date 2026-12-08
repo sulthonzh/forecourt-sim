@@ -199,6 +199,28 @@ func typedDecode(defName string, raw json.RawMessage) (any, error) {
 		target = &contract.ReversalResultData{}
 	case "qrisStatusData":
 		target = &contract.QRISStatusData{}
+	case "clockState":
+		target = &contract.ClockState{}
+	case "clockInput":
+		target = &contract.ClockInput{}
+	case "fault":
+		target = &contract.Fault{}
+	case "action":
+		target = &contract.Action{}
+	case "scenario":
+		target = &contract.Scenario{}
+	case "scenarioStep":
+		target = &contract.ScenarioStep{}
+	case "snapshot":
+		target = &contract.Snapshot{}
+	case "resetInput":
+		target = &contract.ResetInput{}
+	case "oracleTank":
+		target = &contract.OracleTank{}
+	case "oracleReport":
+		target = &contract.OracleReport{}
+	case "transcriptRecord":
+		target = &contract.TranscriptRecord{}
 	default:
 		target = &map[string]any{}
 	}
@@ -413,6 +435,81 @@ func TestPaymentSpotChecks(t *testing.T) {
 		t.Fatalf("want method card amount 100000, got %s/%d", sale.Method, sale.AmountMinor)
 	}
 	roundTrip(t, sale)
+}
+
+// controlBodies pairs each element index of control-bodies.json with
+// the $defs entry its field shape names.
+var controlBodies = []string{"clockState", "clockInput", "action", "fault", "snapshot", "resetInput", "oracleReport"}
+
+func TestControlBodiesExample(t *testing.T) {
+	set := contractSet(t)
+	raw := readExample(t, "control-bodies.json")
+	var elements []map[string]any
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		t.Fatal(err)
+	}
+	if len(elements) != len(controlBodies) {
+		t.Fatalf("want %d control bodies, got %d", len(controlBodies), len(elements))
+	}
+	for i, el := range elements {
+		def := "control.json#/$defs/" + controlBodies[i]
+		if errs := set.ValidateAt(def, el); len(errs) != 0 {
+			t.Fatalf("control-bodies.json[%d] (%s): %s", i, controlBodies[i], strings.Join(errs, "; "))
+		}
+		defName := controlBodies[i]
+		if _, err := typedDecode(defName, bytesOf(el)); err != nil {
+			t.Fatalf("control-bodies.json[%d]: typed decode: %v", i, err)
+		}
+	}
+	// spot check: the oracle tank of the pack's worked example
+	var report contract.OracleReport
+	b, err := json.Marshal(elements[6])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &report); err != nil {
+		t.Fatal(err)
+	}
+	tk := report.Tanks[0]
+	if tk.ExpectedML != 29990000 || tk.VarianceML != 0 {
+		t.Fatalf("want expected 29990000 variance 0, got %d/%d", tk.ExpectedML, tk.VarianceML)
+	}
+	roundTrip(t, &report)
+}
+
+func TestRecorderTranscriptExample(t *testing.T) {
+	set := contractSet(t)
+	raw := readExample(t, "recorder-transcript.json")
+	var elements []map[string]any
+	if err := json.Unmarshal(raw, &elements); err != nil {
+		t.Fatal(err)
+	}
+	if len(elements) < 4 {
+		t.Fatalf("want at least 4 transcript records, got %d", len(elements))
+	}
+	for i, el := range elements {
+		if errs := set.ValidateAt("recorder.json#/$defs/transcriptRecord", el); len(errs) != 0 {
+			t.Fatalf("recorder-transcript.json[%d]: %s", i, strings.Join(errs, "; "))
+		}
+		if _, err := typedDecode("transcriptRecord", bytesOf(el)); err != nil {
+			t.Fatalf("recorder-transcript.json[%d]: typed decode: %v", i, err)
+		}
+	}
+	var header contract.TranscriptRecord
+	b, err := json.Marshal(elements[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.Kind != "header" || header.Seed == nil || *header.Seed != 2027 || header.Config == nil {
+		t.Fatalf("header: kind %s seed %v config nil %t", header.Kind, header.Seed, header.Config == nil)
+	}
+	if header.Config.StationID != "stn-01" {
+		t.Fatalf("header config station: %s", header.Config.StationID)
+	}
+	roundTrip(t, &header)
 }
 
 func TestStationExample(t *testing.T) {

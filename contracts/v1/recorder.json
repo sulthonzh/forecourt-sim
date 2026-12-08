@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recorder.json",
+  "$defs": {
+    "transcriptRecord": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "ts", "seq"],
+      "properties": {
+        "kind": {"enum": ["header", "fcc_in", "fcc_out", "disp_in", "disp_out", "pay_in", "pay_out", "printer_in", "printer_out", "ctl_req", "ctl_res", "end"]},
+        "conn": {"type": "integer", "minimum": 1},
+        "ts": {"$ref": "common.json#/$defs/ts"},
+        "seq": {"type": "integer", "minimum": 1},
+        "msg": {"type": "object"},
+        "raw": {"type": "string"},
+        "seed": {"type": "integer"},
+        "epoch": {"$ref": "common.json#/$defs/ts"},
+        "scenario": {"type": "string"},
+        "fill_mode": {"enum": ["realtime", "instant"]},
+        "config": {"$ref": "station.json#/$defs/station"}
+      }
+    }
+  }
+}

@@ -277,3 +277,110 @@ type PrinterStatus struct {
 	Cuts            int64  `json:"cuts"`
 	UnknownCommands int64  `json:"unknown_commands"`
 }
+
+// ClockState is the control plane's view of the virtual clock.
+type ClockState struct {
+	Now   string  `json:"now"`
+	Nanos int64   `json:"nanos"`
+	Mode  string  `json:"mode"`
+	Speed float64 `json:"speed"`
+	Seed  int64   `json:"seed"`
+}
+
+// ClockInput advances the clock or changes the speed (manual mode).
+type ClockInput struct {
+	AdvanceMS *int64   `json:"advance_ms,omitempty"`
+	Speed     *float64 `json:"speed,omitempty"`
+}
+
+// Fault turns a fault model on or off.
+type Fault struct {
+	Type string `json:"type"`
+	On   bool   `json:"on"`
+}
+
+// Action is one control-plane stimulus to the station.
+type Action struct {
+	Type           string      `json:"type"`
+	FuellingPoint  string      `json:"fuelling_point,omitempty"`
+	Nozzle         string      `json:"nozzle,omitempty"`
+	UserID         string      `json:"user_id,omitempty"`
+	ProductID      string      `json:"product_id,omitempty"`
+	Tank           string      `json:"tank,omitempty"`
+	Reference      string      `json:"reference,omitempty"`
+	Tag            string      `json:"tag,omitempty"`
+	Outcome        string      `json:"outcome,omitempty"`
+	Mode           string      `json:"mode,omitempty"`
+	VolumeML       *VolumeML   `json:"volume_ml,omitempty"`
+	AmountMinor    *MinorUnits `json:"amount_minor,omitempty"`
+	UnitPriceMinor *MinorUnits `json:"unit_price_minor,omitempty"`
+	Preset         *Preset     `json:"preset,omitempty"`
+}
+
+// Scenario is a timed action script for the scenario engine.
+type Scenario struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Steps       []ScenarioStep `json:"steps"`
+}
+
+// ScenarioStep fires one action at a virtual time offset.
+type ScenarioStep struct {
+	AtMS   int64  `json:"at_ms"`
+	Action Action `json:"action"`
+}
+
+// Snapshot names a captured station state.
+type Snapshot struct {
+	ID         string `json:"id"`
+	Name       string `json:"name,omitempty"`
+	Ts         string `json:"ts"`
+	ClockNanos int64  `json:"clock_nanos"`
+}
+
+// ResetInput restores a snapshot or, without an id, the initial state.
+type ResetInput struct {
+	SnapshotID string `json:"snapshot_id,omitempty"`
+}
+
+// OracleTank is the oracle's reconciliation row for one tank.
+type OracleTank struct {
+	TankID      string   `json:"tank_id"`
+	OpeningML   VolumeML `json:"opening_ml"`
+	DeliveredML VolumeML `json:"delivered_ml"`
+	SoldML      VolumeML `json:"sold_ml"`
+	ExpectedML  VolumeML `json:"expected_ml"`
+	GaugeML     VolumeML `json:"gauge_ml"`
+	VarianceML  int64    `json:"variance_ml"`
+	GaugeTs     string   `json:"gauge_ts"`
+	Stale       bool     `json:"stale"`
+}
+
+// OracleReport carries one row per tank.
+type OracleReport struct {
+	Tanks []OracleTank `json:"tanks"`
+}
+
+// LedgerRecord is one stock movement in the ledger.
+type LedgerRecord struct {
+	Kind      string   `json:"kind"`
+	Tank      string   `json:"tank"`
+	VolumeML  VolumeML `json:"volume_ml"`
+	Ts        string   `json:"ts"`
+	Reference string   `json:"reference,omitempty"`
+}
+
+// TranscriptRecord is one line of a recorded transcript.
+type TranscriptRecord struct {
+	Kind     string           `json:"kind"`
+	Conn     int64            `json:"conn,omitempty"`
+	Ts       string           `json:"ts"`
+	Seq      int64            `json:"seq"`
+	Msg      json.RawMessage  `json:"msg,omitempty"`
+	Raw      string           `json:"raw,omitempty"`
+	Seed     *int64           `json:"seed,omitempty"`
+	Epoch    string           `json:"epoch,omitempty"`
+	Scenario string           `json:"scenario,omitempty"`
+	FillMode string           `json:"fill_mode,omitempty"`
+	Config   *StationDocument `json:"config,omitempty"`
+}

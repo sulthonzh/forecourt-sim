@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "control.json",
+  "$defs": {
+    "clockState": {
+      "type": "object", "additionalProperties": false, "required": ["now", "nanos", "mode", "speed", "seed"],
+      "properties": {"now": {"$ref": "common.json#/$defs/ts"}, "nanos": {"type": "integer", "minimum": 0}, "mode": {"enum": ["real", "manual"]}, "speed": {"type": "number", "minimum": 0.1, "maximum": 100}, "seed": {"type": "integer"}}
+    },
+    "clockInput": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"advance_ms": {"type": "integer", "minimum": 1}, "speed": {"type": "number", "minimum": 0.1, "maximum": 100}}
+    },
+    "fault": {
+      "type": "object", "additionalProperties": false, "required": ["type", "on"],
+      "properties": {"type": {"enum": ["fcc_mute", "printer_offline", "gauge_stale"]}, "on": {"type": "boolean"}}
+    },
+    "action": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": {"enum": ["authorise", "preset", "stop", "lock", "unlock", "clear", "set_price", "nozzle_up", "nozzle_down", "keypad_preset", "tag_read", "card_inserted", "payment_outcome", "qr_scan", "delivery", "fill_zero", "set_fill_mode"]},
+        "fuelling_point": {"$ref": "common.json#/$defs/id"}, "nozzle": {"$ref": "common.json#/$defs/id"},
+        "user_id": {"$ref": "common.json#/$defs/id"}, "product_id": {"$ref": "common.json#/$defs/id"},
+        "tank": {"$ref": "common.json#/$defs/id"}, "reference": {"$ref": "common.json#/$defs/id"},
+        "tag": {"type": "string", "maxLength": 64}, "outcome": {"type": "string"}, "mode": {"enum": ["realtime", "instant"]},
+        "volume_ml": {"$ref": "common.json#/$defs/volumeML"}, "amount_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}, "preset": {"$ref": "controller.json#/$defs/preset"}
+      }
+    },
+    "scenario": {
+      "type": "object", "additionalProperties": false, "required": ["name", "steps"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "description": {"type": "string"}, "steps": {"type": "array", "items": {"$ref": "#/$defs/scenarioStep"}}}
+    },
+    "scenarioStep": {
+      "type": "object", "additionalProperties": false, "required": ["at_ms", "action"],
+      "properties": {"at_ms": {"type": "integer", "minimum": 0}, "action": {"$ref": "#/$defs/action"}}
+    },
+    "snapshot": {
+      "type": "object", "additionalProperties": false, "required": ["id", "ts", "clock_nanos"],
+      "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "ts": {"$ref": "common.json#/$defs/ts"}, "clock_nanos": {"type": "integer", "minimum": 0}}
+    },
+    "resetInput": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"snapshot_id": {"type": "string"}}
+    },
+    "oracleTank": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tank_id", "opening_ml", "delivered_ml", "sold_ml", "expected_ml", "gauge_ml", "variance_ml", "gauge_ts", "stale"],
+      "properties": {
+        "tank_id": {"$ref": "common.json#/$defs/id"},
+        "opening_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "delivered_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "sold_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "expected_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "gauge_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "variance_ml": {"type": "integer"},
+        "gauge_ts": {"$ref": "common.json#/$defs/ts"},
+        "stale": {"type": "boolean"}
+      }
+    },
+    "oracleReport": {
+      "type": "object", "additionalProperties": false, "required": ["tanks"],
+      "properties": {"tanks": {"type": "array", "items": {"$ref": "#/$defs/oracleTank"}}}
+    }
+  }
+}
