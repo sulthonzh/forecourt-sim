@@ -1,7 +1,7 @@
 # forecourt-sim documentation
 
-Stage A documentation set. Every page is plain Markdown; the contract
-pages carry the message reference for each schema under contracts/v1.
+Every page is plain Markdown; the contract pages carry the message
+reference for each schema under contracts/v1.
 
 ## Getting started
 
@@ -9,7 +9,7 @@ pages carry the message reference for each schema under contracts/v1.
 
 ## Contract reference (v1)
 
-One page per schema in contracts/v1:
+One page per schema in contracts/v1, plus the tank gauge wire:
 
 - common.md: envelope, response and error shapes
 - station.md: the station document (products, tanks, fuelling points)
@@ -20,6 +20,8 @@ One page per schema in contracts/v1:
 - control.md: the HTTP control plane (clock, faults, actions, snapshots,
   reset, oracle, recordings)
 - recorder.md: transcript record kinds and the replay report
+- atg.md: the tank gauge serial wire (the public Veeder-Root format,
+  not a contracts/v1 schema)
 
 ## Profiles and faithfulness
 
@@ -27,10 +29,10 @@ One page per schema in contracts/v1:
 - faithfulness-matrix.md: generated table of every profile, its status
   and the faithfulness level of each claim
 
-## Later stages
+## Tank gauge
 
-- stage-b-atg.md: the tank gauge listener (stage B, implemented; the
-  wire reference is contract/atg.md)
+- stage-b-atg.md: the stage B gauge listener, implemented; the wire
+  reference is contract/atg.md
 
 ## Clients
 
