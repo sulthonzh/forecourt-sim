@@ -288,3 +288,36 @@ func TestTerminalSurvivesConcurrentAdvance(t *testing.T) {
 		}
 	}
 }
+
+// TestSecondSaleAfterOutcome opens a second card dialog after the
+// first reached a final state; the QRIS path re-opens the same way
+// after settled, failed and expired. The terminal must not need a
+// reset between sales, and an open dialog must still refuse a sale.
+func TestSecondSaleAfterOutcome(t *testing.T) {
+	term, clk := newTerminal()
+	if _, err := term.Sale(saleData()); err != nil {
+		t.Fatal(err)
+	}
+	if err := term.CardInserted("pay-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := clk.Advance(3000 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if term.State() != "approved" {
+		t.Fatalf("want approved, got %s", term.State())
+	}
+	acc, err := term.Sale(contract.SaleData{Reference: "pay-2", AmountMinor: 50000, Currency: "IDR", Method: "card"})
+	if err != nil {
+		t.Fatalf("second sale after approved: %v", err)
+	}
+	if !acc.Accepted {
+		t.Fatal("second sale not accepted")
+	}
+	if term.State() != "awaiting_card" {
+		t.Fatalf("want awaiting_card, got %s", term.State())
+	}
+	if _, err := term.Sale(saleData()); err == nil {
+		t.Fatal("a sale while awaiting_card must be refused")
+	}
+}

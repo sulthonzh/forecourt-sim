@@ -79,11 +79,14 @@ func (t *Terminal) emit(msgType string, data any) {
 }
 
 // Sale opens a card dialog (idle -> awaiting_card) and arms the result
-// timeout (default 30000 ms of virtual time).
+// timeout (default 30000 ms of virtual time). A dialog that reached a
+// final state (approved, declined, unknown, reversed) accepts a new
+// sale, the way the QRIS surface re-opens after settled, failed and
+// expired; only an open dialog refuses.
 func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.state != "idle" {
+	if t.state == "awaiting_card" || t.state == "processing" {
 		return contract.SaleAccepted{}, &cardError{code: "bad_request", msg: "terminal is busy"}
 	}
 	t.state = "awaiting_card"
