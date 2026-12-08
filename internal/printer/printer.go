@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
 )
@@ -32,6 +33,9 @@ type lineInfo struct {
 // receipt: it is written as receipt-<n>.json and receipt-<n>.txt when
 // a data directory is set. No image is rendered in stage A.
 type Printer struct {
+	// mu guards every mutable field; each exported method takes it
+	// for the whole call and never calls out while holding it.
+	mu      sync.Mutex
 	dataDir string
 
 	seq        int64
@@ -59,6 +63,8 @@ func New(dataDir string) *Printer {
 // A command split across writes (its prefix ended the previous write)
 // completes when its remaining bytes arrive.
 func (p *Printer) Write(b []byte) []contract.Receipt {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if len(p.pending) > 0 {
 		combined := make([]byte, 0, len(p.pending)+len(b))
 		combined = append(combined, p.pending...)
@@ -203,6 +209,8 @@ func (p *Printer) writeReceipt(rc *contract.Receipt) {
 
 // Status is the printer device state.
 func (p *Printer) Status() contract.PrinterStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	return contract.PrinterStatus{
 		State:           "online",
 		Receipts:        p.seq,
@@ -231,11 +239,15 @@ type Counters struct {
 
 // ExportCounters captures the counter state.
 func (p *Printer) ExportCounters() Counters {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	return Counters{Seq: p.seq, Lines: p.linesTotal, Cuts: p.cuts, Unknown: p.unknown}
 }
 
 // ImportCounters restores the counter state.
 func (p *Printer) ImportCounters(c Counters) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.seq = c.Seq
 	p.linesTotal = c.Lines
 	p.cuts = c.Cuts

@@ -5,9 +5,11 @@ package printer
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
@@ -155,6 +157,31 @@ func TestSplitCommandAcrossWrites(t *testing.T) {
 	}
 	if st := p.Status(); st.Lines != 1 || st.Cuts != 1 {
 		t.Fatalf("status after the split cut: %+v", st)
+	}
+}
+
+// TestConcurrentStatusAndWrite races Status against Write (which
+// mutates the open receipt and counters) and cut-closing writes; the
+// race detector must stay silent.
+func TestConcurrentStatusAndWrite(t *testing.T) {
+	p := New("")
+	cut := []byte{0x1D, 0x56, 0x00}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			p.Status()
+		}()
+		go func(i int) {
+			defer wg.Done()
+			b := append([]byte{0x1B, 0x40}, []byte(fmt.Sprintf("R%d\n", i))...)
+			p.Write(append(b, cut...))
+		}(i)
+	}
+	wg.Wait()
+	if st := p.Status(); st.Receipts != 8 || st.Cuts != 8 || st.Lines != 8 {
+		t.Fatalf("want 8 receipts, cuts and lines: %+v", st)
 	}
 }
 
