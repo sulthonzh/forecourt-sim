@@ -3,6 +3,7 @@
 package style_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,15 +28,28 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// TestNoOutboundDial asserts that no non-test Go file under internal/ or
-// cmd/ dials out. The recorder proxy is the only permitted outbound path
-// (it is operator driven via --target); test files are excluded because
-// they exercise the loopback listeners.
-func TestNoOutboundDial(t *testing.T) {
-	root := repoRoot(t)
+// forbiddenDials are the API entry points that reach outside the
+// process: the raw socket dialers, the context dialer and the http
+// client shortcuts and constructor.
+var forbiddenDials = []string{
+	"net.Dial(",
+	"net.DialTimeout(",
+	"DialContext(",
+	"http.Get(",
+	"http.Post(",
+	"http.Client{",
+}
+
+// scanForDials walks root (a repository checkout) and returns the
+// relative paths of the non-test Go files that contain a forbidden
+// dial, each as "path: pattern". internal/recording/proxy.go is the
+// only permitted outbound path (it is operator driven via --target);
+// test files are excluded because they exercise the loopback
+// listeners.
+func scanForDials(root string) ([]string, error) {
 	allow := filepath.Join("internal", "recording", "proxy.go")
-	roots := []string{filepath.Join(root, "internal"), filepath.Join(root, "cmd")}
-	for _, r := range roots {
+	var hits []string
+	for _, r := range []string{filepath.Join(root, "internal"), filepath.Join(root, "cmd")} {
 		err := filepath.WalkDir(r, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -54,16 +68,94 @@ func TestNoOutboundDial(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			for _, call := range []string{"net.Dial(", "net.DialTimeout("} {
+			for _, call := range forbiddenDials {
 				if strings.Contains(string(src), call) {
-					t.Errorf("%s: outbound dial %s is forbidden (only internal/recording/proxy.go may dial)", rel, call)
+					hits = append(hits, rel+": "+call)
 				}
 			}
 			return nil
 		})
 		if err != nil && !os.IsNotExist(err) {
+			return hits, err
+		}
+	}
+	return hits, nil
+}
+
+// TestNoOutboundDial asserts that no non-test Go file under internal/
+// or cmd/ dials out. The recorder proxy is the only permitted outbound
+// path (it is operator driven via --target); test files are excluded
+// because they exercise the loopback listeners.
+func TestNoOutboundDial(t *testing.T) {
+	hits, err := scanForDials(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hits {
+		t.Errorf("%s: outbound dial is forbidden (only internal/recording/proxy.go may dial)", h)
+	}
+}
+
+// TestNoOutboundDialPatterns pins the pattern list on a scratch tree:
+// every pattern the guard must cover trips it in a non-test Go file,
+// and the recording proxy stays exempt with all of them at once. The
+// required list is pinned here, independently of the guard's list.
+func TestNoOutboundDialPatterns(t *testing.T) {
+	required := []string{
+		"net.Dial(",
+		"net.DialTimeout(",
+		"DialContext(",
+		"http.Get(",
+		"http.Post(",
+		"http.Client{",
+	}
+	root := t.TempDir()
+	for _, d := range [][]string{
+		{"internal", "recording"},
+		{"internal", "device"},
+		{"cmd", "scratch"},
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Join(d...)), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// the documented exception: every pattern, allowed in this one file
+	proxy := "package recording\n"
+	for _, p := range required {
+		proxy += "// " + p + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(root, "internal", "recording", "proxy.go"), []byte(proxy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range required {
+		dir := filepath.Join(root, "internal", "device")
+		if i%2 == 1 {
+			dir = filepath.Join(root, "cmd", "scratch")
+		}
+		name := fmt.Sprintf("scratch%d.go", i)
+		body := "package scratch\n\n// outbound: " + p + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := scanForDials(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range required {
+		found := false
+		for _, h := range hits {
+			if strings.HasSuffix(h, ": "+p) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("the guard must trip on %q in a non-test go file; hits were %v", p, hits)
+		}
+	}
+	if len(hits) != len(required) {
+		t.Errorf("want exactly one hit per pattern (%d), got %d: %v", len(required), len(hits), hits)
 	}
 }
 
