@@ -157,3 +157,25 @@ func FormatDate(t time.Time) string { return t.Format(dateLayout) }
 func FormatStatusBits(bits uint16) string {
 	return fmt.Sprintf("%04X", bits)
 }
+
+// lineTail closes every display format line: carriage return, line
+// feed and six null characters.
+const lineTail = "\r\n\x00\x00\x00\x00\x00\x00"
+
+// buildDisplay renders the body of a display format response: every
+// line ends with the line tail and the message starts and ends with a
+// blank line. BuildDisplayResponse wraps the result in SOH, the echoed
+// function code and ETX.
+func buildDisplay(lines []string) []byte {
+	var out []byte
+	emit := func(line string) {
+		out = append(out, line...)
+		out = append(out, lineTail...)
+	}
+	emit("")
+	for _, l := range lines {
+		emit(l)
+	}
+	emit("")
+	return out
+}

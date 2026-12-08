@@ -1,0 +1,174 @@
+package atg
+
+import (
+	"bufio"
+	"net"
+	"sync"
+
+	"github.com/sulthonzh/forecourt-sim/internal/clock"
+	"github.com/sulthonzh/forecourt-sim/internal/core"
+)
+
+// profiles are the supported gauge profiles. They share the wire
+// format; the Franklin profile differs only in its default TCP port
+// (8001, the documented Veeder-Root compatible port) and the TLS-250
+// profile differs only in the diagnostic code ranges, which stage B
+// does not implement.
+const (
+	ProfileTLS2      = "tls2"
+	ProfileTLS250    = "tls-250"
+	ProfileFranklin  = "franklin"
+	defaultProfile   = ProfileTLS2
+	maxRequestBuffer = 1024 // the console buffer is 128 characters; stay generous
+)
+
+// Gauge is the tank gauge simulator. It reads the station core and
+// the virtual clock and answers the serial format over TCP. The real
+// console serves one host on one port, so ServeOn serves one
+// connection at a time.
+type Gauge struct {
+	mu      sync.Mutex
+	core    *core.Station
+	clk     *clock.Clock
+	profile string
+}
+
+// New builds a gauge on top of the station core and the virtual
+// clock. An unknown profile falls back to the default profile.
+func New(c *core.Station, clk *clock.Clock, profile string) *Gauge {
+	switch profile {
+	case ProfileTLS2, ProfileTLS250, ProfileFranklin:
+	default:
+		profile = defaultProfile
+	}
+	return &Gauge{core: c, clk: clk, profile: profile}
+}
+
+// Profile is the gauge's profile name.
+func (g *Gauge) Profile() string { return g.profile }
+
+// Serve listens on addr and serves the serial protocol.
+func (g *Gauge) Serve(addr string) error {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return g.ServeOn(l)
+}
+
+// ServeOn accepts connections on l and serves them one at a time: the
+// next connection is handled after the current one closes. It returns
+// when the listener closes.
+func (g *Gauge) ServeOn(l net.Listener) error {
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		g.serveConn(conn)
+	}
+}
+
+// serveConn handles one connection to EOF. Requests end at ETX; an
+// ESC byte halts the exchange in progress and discards what came
+// before it; a buffer that overflows without ETX closes the
+// connection (the console's receive buffer is finite too).
+func (g *Gauge) serveConn(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	r := bufio.NewReader(c)
+	var buf []byte
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return
+		}
+		if b == ESC {
+			buf = buf[:0]
+			continue
+		}
+		buf = append(buf, b)
+		if b == ETX {
+			if resp := g.Handle(buf); resp != nil {
+				if _, err := c.Write(resp); err != nil {
+					return
+				}
+			}
+			buf = buf[:0]
+			continue
+		}
+		if len(buf) > maxRequestBuffer {
+			return
+		}
+	}
+}
+
+// Handle processes one request frame and returns the response bytes.
+// A nil return means the gauge stays silent (a malformed frame). The
+// first letter of the function code picks the response format: lower
+// case asks for the computer format, upper case for the display
+// format. An unrecognized function code gets the fixed error frame.
+func (g *Gauge) Handle(request []byte) []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	code, data, err := ParseRequest(request)
+	if err != nil {
+		return nil
+	}
+	if data != "" {
+		// The implemented inquire and control codes carry no data
+		// field; a frame that does is not one of them.
+		return BuildErrorResponse()
+	}
+	return g.dispatch(code)
+}
+
+// dispatch routes the six character function code. The response
+// format follows the case of the first letter and the code echoes
+// verbatim; the dispatch itself is case insensitive. An unknown code
+// gets the fixed error frame.
+func (g *Gauge) dispatch(code string) []byte {
+	computer := code[0] >= 'a' && code[0] <= 'z'
+	if resp := g.answer(upperCode(code), computer); resp != nil {
+		return resp
+	}
+	return BuildErrorResponse()
+}
+
+// upperCode uppercases the function letter and leaves the rest alone
+// (the tank and relay numbers are already digits).
+func upperCode(code string) string {
+	if code[0] >= 'a' && code[0] <= 'z' {
+		return string(code[0]-'a'+'A') + code[1:]
+	}
+	return code
+}
+
+// answer builds the response for a known function code in the
+// requested format, or nil when the code is not one the gauge
+// answers.
+func (g *Gauge) answer(upper string, computer bool) []byte {
+	switch upper {
+	case "I10100":
+		code := upperLower(upper, computer)
+		if computer {
+			return BuildResponse(code, FormatDate(g.clk.Now()))
+		}
+		return BuildDisplayResponse(code, string(buildDisplay([]string{g.displayDateLine()})))
+	}
+	return nil
+}
+
+// upperLower restores the case the request carried: computer format
+// answers echo the lower case letter, display format the upper case.
+func upperLower(upper string, computer bool) string {
+	if computer {
+		return string(upper[0]-'A'+'a') + upper[1:]
+	}
+	return upper
+}
+
+// displayDateLine is the first line of every display format response:
+// two spaces, the date and the wall clock time.
+func (g *Gauge) displayDateLine() string {
+	return "  " + g.clk.Now().Format("01-02-06 15:04")
+}

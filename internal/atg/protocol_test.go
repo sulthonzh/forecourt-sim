@@ -180,6 +180,22 @@ func TestBuildDisplayResponse(t *testing.T) {
 	}
 }
 
+// TestBuildDisplayLines: every display line ends with a carriage
+// return, a line feed and six null characters, and the body starts
+// and ends with a blank line (four line tails for two content lines).
+func TestBuildDisplayLines(t *testing.T) {
+	got := buildDisplay([]string{"  01-01-27 00:00", " SYSTEM STATUS REPORT"})
+	if want := 4*len(lineTail) + len("  01-01-27 00:00") + len(" SYSTEM STATUS REPORT"); len(got) != want {
+		t.Fatalf("body length: want %d, got %d (%q)", want, len(got), got)
+	}
+	if !bytes.HasPrefix(got, []byte(lineTail)) || !bytes.HasSuffix(got, []byte(lineTail)) {
+		t.Fatalf("the body must start and end with a blank line: %q", got)
+	}
+	if bytes.Contains(got, []byte("&&")) {
+		t.Fatalf("the display format carries no checksum: %q", got)
+	}
+}
+
 // TestFormatFloatManualExamples pins the format on the worked examples
 // printed in the manual's floating point section.
 func TestFormatFloatManualExamples(t *testing.T) {
