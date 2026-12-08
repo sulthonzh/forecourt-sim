@@ -75,4 +75,4 @@ Ten lines with the standard library only:
 - docs/quickstart clients: clients/python and clients/typescript
 - docs/profiles.md and docs/faithfulness-matrix.md for what is
   faithful and what is cited data
-- docs/stage-b-atg.md for the reserved tank gauge listener
+- docs/contract/atg.md for the tank gauge listener and the Veeder-Root serial format

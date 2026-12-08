@@ -85,10 +85,13 @@ export class ControllerClient {
     return this.request<StationDocument>("get_station");
   }
 
-  authorise(fuellingPoint: string, userId: string, preset: Preset = { kind: "none" },
+  authorise(fuellingPoint: string, userId?: string, preset: Preset = { kind: "none" },
             nozzle?: string): Promise<object> {
     const data: Record<string, unknown> =
-      { fuelling_point: fuellingPoint, user_id: userId, preset };
+      { fuelling_point: fuellingPoint, preset };
+    // the id schema requires minLength 1; an absent user id is
+    // omitted, never sent as an empty string
+    if (userId !== undefined) data.user_id = userId;
     if (nozzle !== undefined) data.nozzle = nozzle;
     return this.request("authorise", data);
   }

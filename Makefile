@@ -7,7 +7,7 @@ PYIMG ?= python:3.12-bookworm
 NODEIMG ?= node:22-bookworm
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 
-.PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration actionlint
+.PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
 
 test:
 	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \

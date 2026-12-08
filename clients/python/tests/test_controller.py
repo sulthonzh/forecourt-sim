@@ -43,6 +43,7 @@ class StubServer:
         conn.sendall((json.dumps(err) + "\n").encode())
         rfile.close()
         conn.close()
+        self.sock.close()
 
 
 class InterleavedServer:
@@ -75,6 +76,7 @@ class InterleavedServer:
             conn.sendall((json.dumps(resp) + "\n").encode())
         rfile.close()
         conn.close()
+        self.sock.close()
 
 
 class TestControllerClient(unittest.TestCase):
@@ -142,6 +144,7 @@ class AuthoriseStubServer:
             conn.sendall((json.dumps(resp) + "\n").encode())
         rfile.close()
         conn.close()
+        self.sock.close()
 
 
 class TestAuthoriseUserId(unittest.TestCase):
