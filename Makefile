@@ -59,4 +59,4 @@ odoo-integration:
 	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
 	  docker --context $(ENGINE) run -i --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	  -e FORECOURT_SIM_ODOO_TEST=1 $(GOIMG) sh -c '$(RUNGO) && \
-	  go test -tags integration -run TestOdooSaleReconciles -count=1 -timeout 25m -v ./internal/e2e/'
+	  go test -tags integration -run TestOdoo -count=1 -timeout 25m -v ./internal/e2e/'

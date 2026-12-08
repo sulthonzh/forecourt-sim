@@ -88,4 +88,4 @@ jobs:
       - name: Odoo sale reconciliation
         env:
           FORECOURT_SIM_ODOO_TEST: "1"
-        run: go test -tags integration -run TestOdooSaleReconciles -count=1 -timeout 25m -v ./internal/e2e/
+        run: go test -tags integration -run TestOdoo -count=1 -timeout 25m -v ./internal/e2e/

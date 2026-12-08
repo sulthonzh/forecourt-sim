@@ -253,6 +253,9 @@ func (d *dockerHost) run(t *testing.T, name, image string, cfg map[string]any) s
 	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
 		t.Fatalf("create %s: bad response %.300s", name, raw)
 	}
+	// a created container that never starts still exists on the engine;
+	// register its removal before start so a start failure cannot leak it
+	t.Cleanup(func() { _, _, _ = d.try(http.MethodDelete, "/containers/"+created.ID+"?force=1&v=1", nil) })
 	status, raw = d.api(t, http.MethodPost, "/containers/"+created.ID+"/start", nil)
 	if status != http.StatusNoContent {
 		t.Fatalf("start %s: http %d: %.300s", name, status, raw)
@@ -455,13 +458,6 @@ func TestOdooBootstrapFailureLeavesNothing(t *testing.T) {
 	if os.Getenv(odooGateEnv) != "1" {
 		t.Skipf("set %s=1 to run the odoo integration proofs", odooGateEnv)
 	}
-	if os.Getenv(odooEarlyFatalEnv) == "1" {
-		// child mode: fail the bootstrap on purpose; the teardown
-		// must still run, off the t.Cleanup registered before the
-		// containers exist
-		bootOdoo(t, "NotAValidReference", odooImageRef)
-		return
-	}
 	d := newDockerHost(t)
 	d.sweepStale(t)
 
@@ -475,6 +471,9 @@ func TestOdooBootstrapFailureLeavesNothing(t *testing.T) {
 	t.Logf("early-fatal probe exit %v (a bootstrap failure is expected): %.500s", err, out)
 	if err == nil {
 		t.Fatal("the early-fatal probe must fail; it exited zero")
+	}
+	if !strings.Contains(string(out), "NotAValidReference") {
+		t.Fatalf("the early-fatal probe must fail on the invalid image reference; got: %.500s", out)
 	}
 
 	cs, ns := d.listLabelled(t)
