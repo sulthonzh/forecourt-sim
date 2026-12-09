@@ -36,6 +36,33 @@
         "locator": "command reference",
         "url": "https://github.com/mike42/escpos-php"
       }
+    },
+    {
+      "claim": "The official ESC/POS command reference, Revision 3.40 (2025), catalogues 252 commands with exact byte formats in ASCII, hex and decimal notations, parameter notations for single bytes, two-byte words and multi-byte counts, a standard and page mode pair, and marks 17 commands obsolete with named substitutes",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Epson ESC/POS Command Reference for TM Printers, Revision 3.40",
+        "locator": "code-order command list and command format pages",
+        "url": "https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/index.html"
+      }
+    },
+    {
+      "claim": "A model-specific command reference for the SB-m30 receipt printer module documents the same control-code notation with model-specific status bits and fixed bits, memory switch defaults, printable areas for 58 and 80 mm paper, an ACK/NAK/CAN send handshake for split-data commands, and a two-second data-gap rule that auto-executes a reserved cut",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Epson SB-m30 ESC/POS Command Reference, Rev B (M10001101)",
+        "locator": "transmission handshake, memory switches and cut sections",
+        "url": "https://download4.epson.biz/sec_pubs/bs/pdf/SB-m30_escpos_ja_revB.pdf"
+      }
+    },
+    {
+      "claim": "Code-verified scope of this repository's printer implementation: exactly initialize (ESC @), print-and-feed (ESC d), bold (ESC E), alignment (ESC a), cut (GS V, full or partial), line feed (LF) and printable ASCII 32 to 126 text lines; unknown commands are counted, not executed",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Epson ESC/POS Command Reference for TM Printers, Revision 3.40",
+        "locator": "command catalogue compared against internal/printer",
+        "url": "https://download4.epson.biz/sec_pubs/pos/reference_en/escpos/index.html"
+      }
     }
   ],
   "status": "implemented"

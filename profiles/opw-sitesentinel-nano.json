@@ -38,6 +38,69 @@
         "locator": "service to port mapping",
         "url": "https://www.jmesales.com/content/docs/OPW/M2011_SiteSentinel_Nano_Configuration_Guide.pdf"
       }
+    },
+    {
+      "claim": "The operator guide documents a touchscreen surface with inventory, sensor, calendar, list, reports and settings views, six tanks or six leak statuses per page, eight sensors per page and ten alert boxes per calendar date; each tank graphic shows ullage, product and water volumes, product and water levels and product temperature",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "screen sections 4.1 to 4.4, pp. 27-39",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "The default operator password is 12345 entered on a numeric keypad; the login timeout spans 5 to 15 minutes of inactivity and the backlight off time 1 to 15 minutes with 00 meaning always on; a remote console view over TCP/IP exists (a remote-view password reset is offered) but no port or protocol is published for it",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "login and other settings sections, pp. 11, 18-19",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "Sentinel mode treats a decreased product level after the site-closed time as a theft alarm while still accepting increased levels as after-hours deliveries without an alarm",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "site schedule, sentinel mode, p. 21",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "In-tank leak tests are scheduled daily, weekly, monthly or yearly with durations in 30-minute steps and warning windows up to 6, 28 or 364 days depending on recurrence; static tests run at 0.1 or 0.2 gph with a minimum-volume percentage, and a run-later date cannot be set in the past",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "leak test sections, pp. 23-26",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "Net volume is referenced to 63 F / 15 C with expansion and contraction applied, and ullage is computed as the safe working capacity (95 percent of total capacity) minus the gross product volume",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "inventory detail and ullage formula, p. 31",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "The appendix defines alarm and warning icons in four states each (active or inactive, acknowledged or unacknowledged) and leak icons for passed, indicated or failed, in progress and stopped tests; the alarm silence button silences the buzzer without acknowledging the alarm",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "one-touch alarm silence p. 7 and icon appendix B, p. 46",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
+    },
+    {
+      "claim": "Upgrades load from a single USB flash drive as HTML, database, firmware or option files; a firmware upgrade restarts the system automatically while the other file types do not; backup writes a file to the internal SD card and restore searches for it and reboots",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3",
+        "locator": "upgrade and backup sections 3.3, pp. 15-17",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m2012_sitesentinel_nano_operator_s_guide.pdf?sfvrsn=f7652453_12"
+      }
     }
   ],
   "status": "data-only"

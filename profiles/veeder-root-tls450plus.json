@@ -115,6 +115,33 @@
         "locator": "inventory protocol section",
         "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
       }
+    },
+    {
+      "claim": "Software release 11.G for this console series adds containment monitoring to in-station diagnostics and expands ullage pressure data, reporting and display",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "release summary, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
+    },
+    {
+      "claim": "Release 11.G removes the in-station diagnostics gross and degradation pressure alarm criteria (CP-201) on the TLS-450PLUS, adds storage of 14 days of ullage pressure and volume data, and adds a monthly ullage pressure report covering the past 12 months; leak and atmospheric-efficiency calculations and assessment results are unchanged",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "in-station diagnostics changes, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
+    },
+    {
+      "claim": "Release 11.G reports ullage pressure to two decimal places in the daily details report, adds the year to report dates in both MM/DD/YY and MM/DD/YYYY forms, removes the Stage 1 fields from the GUI, web, printouts and the RS-232 command, and drops one vapor processor option from the selection list",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "report and configuration changes, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
     }
   ],
   "status": "partial"

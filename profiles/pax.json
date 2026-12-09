@@ -35,6 +35,42 @@
         "locator": "press release",
         "url": "https://www.pax.us/about/press-room/pax-cooperates-with-bank-mandiri-in-indonesia-for-pos-solutions"
       }
+    },
+    {
+      "claim": "The PAXSTORE developer guide (V2.10, 2021) describes the marketplace workflow: developer registration with approval, app submission with description and screenshots, review by a PAX administrator before an app becomes available, automatic signing of approved apps by the marketplace, and identical signing keys required across an app's versions",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PAXSTORE Developer Guide V2.10",
+        "locator": "developer registration and app submission sections",
+        "url": "https://faqs.pax.us/wp-content/uploads/2021/05/PAXSTORE-Developer-Guide-V2.10-05-17-2021-2.pdf"
+      }
+    },
+    {
+      "claim": "Version policy in that guide: the latest version must carry the highest version code or the application is rejected; from September 2020 a limit of five online versions applies with older versions taken offline; from May 2021 every version passes a security scan and high-risk apps are rejected until fixed",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PAXSTORE Developer Guide V2.10",
+        "locator": "version and security scan rules",
+        "url": "https://faqs.pax.us/wp-content/uploads/2021/05/PAXSTORE-Developer-Guide-V2.10-05-17-2021-2.pdf"
+      }
+    },
+    {
+      "claim": "A global marketplace distributes approved apps to any existing marketplaces while a test marketplace serves development only and its apps cannot be used for production deployment; apps are public by default and can be scoped privately to specified resellers, ISOs or customers",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "PAXSTORE Developer Guide V2.10",
+        "locator": "global and test marketplace and visibility sections",
+        "url": "https://faqs.pax.us/wp-content/uploads/2021/05/PAXSTORE-Developer-Guide-V2.10-05-17-2021-2.pdf"
+      }
+    },
+    {
+      "claim": "Payment terminal development uses the POSLink payment SDK provided by PAX while non-payment Android clients need no SDK; the guide names the SDK but publishes no commands, transports or endpoints for it",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PAXSTORE Developer Guide V2.10",
+        "locator": "POSLink SDK mention",
+        "url": "https://faqs.pax.us/wp-content/uploads/2021/05/PAXSTORE-Developer-Guide-V2.10-05-17-2021-2.pdf"
+      }
     }
   ],
   "status": "data-only"

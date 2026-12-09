@@ -55,6 +55,15 @@
         "locator": "command format section and function code list",
         "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
       }
+    },
+    {
+      "claim": "The TLS-HLD liquid distribution console documents the same envelope opening as this console family: start-of-header with an optional six-digit security code, then a command type with short numeric function codes (201, 205, 504) instead of this console's six-character function code form, closing with end-of-text and carrying no checksum",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "serial command description, p. 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
     }
   ],
   "status": "partial"
