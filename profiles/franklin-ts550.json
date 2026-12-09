@@ -58,6 +58,15 @@
         "locator": "daughterboard section",
         "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_ProgramGuide.pdf"
       }
+    },
+    {
+      "claim": "A Modbus surface exists in the vendor literature but is unreachable: document FFS 000-0536 Rev A describes installing and setting up Modbus TCP over the Ethernet ports and Modbus RTU over comm port 1 on the evo consoles, with register sets covering tanks, sensors, relays, TPI and alarms; the vendor literature URL for that document currently resolves to the site's page-not-found response and unauthorized mirror copies are not accepted as citations here, so this surface stays blocked and unimplemented until Franklin Fueling Systems republishes the document or another live vendor URL appears",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "FFS 000-0536 Rev A, MODBUS installation and setup on the evo console (vendor literature link returns the site 404 page)",
+        "locator": "document existence and register map scope; vendor literature library entry",
+        "url": "https://franklinfueling.com/media/526178/000-0536-ra-modbus-on-evo.pdf"
+      }
     }
   ],
   "status": "partial"
