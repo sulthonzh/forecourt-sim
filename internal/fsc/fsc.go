@@ -1,0 +1,172 @@
+package fsc
+
+import (
+	"bufio"
+	"encoding/json"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/clock"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/core"
+)
+
+// The session model constants of the command line guide: six wrong
+// password entries suspend the login and ten idle minutes drop the
+// privileged session. Both run on the virtual clock.
+const (
+	lockoutFailures = 6
+	lockoutDuration = 30 * time.Minute
+	idleDropAfter   = 10 * time.Minute
+	// defaultPassword is the factory default of both password gates,
+	// kept overridable in Options and documented as fidelity rather
+	// than a security boundary.
+	defaultPassword = "hello"
+)
+
+// Options configures one FSC3000 controller simulator.
+type Options struct {
+	// Path is the connection path the prompts follow: ethernet,
+	// modem or direct (default ethernet).
+	Path string
+	// RemotePassword gates the ethernet and modem entry (default
+	// hello, compared case sensitively).
+	RemotePassword string
+	// MainPassword gates the privileged HELLO command (default
+	// hello, compared case sensitively).
+	MainPassword string
+	// Echo echoes every typed line back before the answer.
+	Echo bool
+	// Authorise is the route the SET PUMP ON command takes into the
+	// fuelling point: the same body the control plane action runs.
+	Authorise func(fuellingPoint string, preset contract.Preset, userID string) error
+}
+
+// Controller is the FSC3000 command line simulator. It reads the
+// station core and the virtual clock, buffers the transactions it
+// observes on the controller service and serves the command line one
+// connection at a time, like the one terminal a real controller
+// serves per port.
+type Controller struct {
+	mu   sync.Mutex
+	core *core.Station
+	clk  *clock.Clock
+	o    Options
+	doc  contract.StationDocument
+
+	txns  map[int64]contract.Transaction
+	order []int64
+}
+
+// New builds a controller on top of the station core and the virtual
+// clock. An empty path falls back to ethernet, the empty passwords to
+// the factory defaults.
+func New(c *core.Station, clk *clock.Clock, o Options) *Controller {
+	if o.Path == "" {
+		o.Path = "ethernet"
+	}
+	o.Path = strings.ToLower(o.Path)
+	switch o.Path {
+	case "ethernet", "modem", "direct":
+	default:
+		o.Path = "ethernet"
+	}
+	if o.RemotePassword == "" {
+		o.RemotePassword = defaultPassword
+	}
+	if o.MainPassword == "" {
+		o.MainPassword = defaultPassword
+	}
+	return &Controller{
+		core:  c,
+		clk:   clk,
+		o:     o,
+		doc:   c.Doc(),
+		txns:  map[int64]contract.Transaction{},
+		order: []int64{},
+	}
+}
+
+// Observe receives one controller envelope: the event.transaction
+// envelopes land in the transaction buffer, everything else is
+// ignored. A transaction id is buffered once (the same event can
+// arrive from the capture hook and the frame hook).
+func (c *Controller) Observe(env contract.Envelope) {
+	if env.Type != "event.transaction" {
+		return
+	}
+	var txn contract.Transaction
+	if json.Unmarshal(env.Data, &txn) != nil {
+		return
+	}
+	if txn.TransactionID <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, dup := c.txns[txn.TransactionID]; dup {
+		return
+	}
+	c.txns[txn.TransactionID] = txn
+	c.order = append(c.order, txn.TransactionID)
+}
+
+// command dispatches one command line at a logged in prompt. The
+// command table grows with the SHOW and SET handlers of the later
+// files; until then every command is unknown.
+func (c *Controller) command(s *Session, line string) []byte {
+	return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
+}
+
+// Serve listens on addr and serves the command line.
+func (c *Controller) Serve(addr string) error {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return c.ServeOn(l)
+}
+
+// ServeOn accepts connections on l and serves them one at a time: the
+// next connection is handled after the current one closes. It returns
+// when the listener closes.
+func (c *Controller) ServeOn(l net.Listener) error {
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		c.serveConn(conn)
+	}
+}
+
+// serveConn handles one connection to EOF: every line the terminal
+// sends is fed to the session and the session's answer is written
+// back. The session closes the connection on BYE.
+func (c *Controller) serveConn(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	s := c.newSession()
+	if greeting := s.greeting(); len(greeting) > 0 {
+		if _, err := conn.Write(greeting); err != nil {
+			return
+		}
+	}
+	r := bufio.NewReader(conn)
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		out := s.Feed(strings.TrimRight(line, "\r\n"))
+		if len(out) > 0 {
+			if _, err := conn.Write(out); err != nil {
+				return
+			}
+		}
+		if s.closed {
+			return
+		}
+	}
+}
