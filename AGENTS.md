@@ -34,13 +34,16 @@ branch while the repository is still private, then: retire the runner
 registration and confirm the repository's runner list is empty, then
 flip visibility, then merge the runner switch. That order never leaves
 the engine reachable from a public repository and never spends hosted
-minutes on a private one. In the same change as the visibility flip:
-- every CI job switches from the self-hosted runner list to
-  ubuntu-latest. Public repositories ride the hosted minutes, and the
-  engine runners must never serve pull requests from a public
-  repository, because a fork carries its own workflow file;
-- the self-hosted runner registration for this repository is retired
-  (unregistered from the engine). With no runner listening for this
+minutes on a private one.
+
+The steps in that order:
+- retire the self-hosted runner registration for this repository
+  (unregister it from the engine). With no runner listening for this
   repository, no workflow file a fork ships can ever land on the
   engine, whatever it declares;
-- .github/actionlint.yaml drops the self-hosted runner label pin.
+- the runner switch, merged after the visibility flip: every CI job
+  moves from the self-hosted runner list to ubuntu-latest, and
+  .github/actionlint.yaml drops the self-hosted runner label pin.
+  Public repositories ride the hosted minutes, and the engine runners
+  must never serve pull requests from a public repository, because a
+  fork carries its own workflow file.
