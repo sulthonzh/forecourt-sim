@@ -1,0 +1,198 @@
+{
+  "id": "opw-petrovend-fsc3000",
+  "vendor": "OPW",
+  "device": "Petro Vend FSC3000 fuel site controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "command line serial",
+      "kind": "rs232",
+      "parameters": {
+        "rates": "2400, 9600, 19200, 38400 selectable",
+        "framing": "7 data bits, even parity, 1 stop bit",
+        "note": "the selected rate applies to terminal, Ethernet, modem and pass-through connections alike; a direct connection is treated as valid only within 50 feet, beyond which modems are required"
+      },
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "communication parameters section 1.1 and appendix A",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "name": "internal dial-in modem",
+      "kind": "unspecified",
+      "parameters": {
+        "gate": "a remote access password is always required for entry through the internal modem or the TCP/IP port",
+        "host_modem_types": "33.6k host, two 2400 baud host generations, or a device specific string; an IP converter in modem emulation uses the legacy host type"
+      },
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "connection methods section 1.2 and network menu section 15",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "name": "ethernet and socket devices",
+      "kind": "tcp",
+      "parameters": {
+        "network_port_default": 2101,
+        "wifi_socket_modem_example_port": 10001,
+        "socket_devices": "modem, Bluetooth, WiFi and cell occupy numbered sockets; Bluetooth and cell are documented as unavailable and auto-disabled under a PCI compliant network",
+        "ip_device_mode": "a TCP/IP connection device that does not emulate a modem sends no modem init strings and expects no modem response codes"
+      },
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "WiFi modem section 1.3, ethernet notes p. 14, network menu section 15",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "name": "mechanical pump pulser inputs",
+      "kind": "unspecified",
+      "parameters": {
+        "pulses_per_gallon": "programmable per fueling point (100 in the guide example, electronic dialogues annotated 1000); a weights-and-measures flag restricts pulse rates to 1, 10, 100 and 1000",
+        "sensing": "handle or current sense on PCT positions, handle or voltage sense on PCM positions, current sense on K800 hybrid positions"
+      },
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "pump interface sections 6.1 and 16",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "name": "direct pump communication serial",
+      "kind": "rs232",
+      "parameters": {
+        "wayne": "9600 baud, 8 data bits, odd parity, 1 stop bit",
+        "gilbarco": "5760 baud, 8 data bits, even parity, 1 stop bit, with a four-level transmission delay",
+        "gasboy": "9600 baud, 8 data bits, no parity, 1 stop bit",
+        "note": "the direct pump controller is limited to the first four pump control devices although the site supports up to eight"
+      },
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "DPC install dialogues sections 6.3 to 6.5",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The FSC3000 is a fleet fueling site controller that manages mechanical and electronic dispensers through pump control devices (PCT, PCM, K800, UPC and a direct pump controller), serves fuel island terminals of several documented types, declines tank inventory against assigned tanks, keeps proprietary card files and talks to up to seven fleet or bankcard networks, all configured and polled through a text command line",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "introduction and system description, pp. 1-11",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "The command line is a terminal session with a distinct prompt per connection path (direct serial, modem, Ethernet and a remote pre-password form), separate user and administrator levels, a mandatory remote access password over modem and TCP/IP, account suspension after six consecutive bad password entries, automatic logout of privileged access after ten minutes of keyboard inactivity, and a front-panel cold start that restores factory defaults and erases card and transaction records",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "security levels section 2 and cold start section 2.5",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Computer format (CF) transaction retrieval appends a show prefix and a CF suffix to transaction queries and supports date, time, card, vehicle and account filters combined with AND; the answer is a header carrying a four-digit transaction count, a nine-digit quantity sum, zero to fifteen field code characters and a two-digit checksum, followed by one record per line with slash-separated fields, each record closed by carriage return and line feed; the external computer paces every next record with a bare carriage return and line feed, end of data is marked by a double slash, and an abort from the computer is answered with a backslash terminator",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "computer format protocol, appendix A, pp. 162-165",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "The CF checksum is a two-digit decimal value: the sum of the ASCII codes of every character of the string including the separators, truncated to the last two digits",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "checksum definition, appendix A, p. 165",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Sixteen CF field codes (a through p) with fixed widths cover account, driver and vehicle names, date and time, transaction number, two card numbers, fuel type 01 to 32, pump number with an optional hose digit, quantity, unit price, total, odometer, MPG, a miscellaneous field carrying the card type indicator, receipt status, account number and prompt responses; a denied transaction transmits only its first four data fields",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "transaction field format table, appendix A, pp. 163-164",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Card and account files move through privileged backup, restore and update commands that reuse the CF record pacing and field-code scheme; while a backup or restore runs the terminals display a system-down message and cannot serve customers",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "card file commands, appendix A, pp. 166-169",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Every fleet or bankcard host is configured independently with its own connection path and serial parameters; the published per-host defaults include CFN at 1200 or 2400 baud 8N1, Buypass at 2400 8N1, QuikQ at 9600 7E1 and the remaining hosts at 2400 7E1",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "network communication parameters per host, section 15, pp. 93-132",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Host exchanges are described only at the token level: the network sends an enquiry after connect, packets are acknowledged or negatively acknowledged, three bad packets end the exchange, a packet checksum is validated, and 22 named result codes cover the path from dialing through capture; the byte-level frame format of any host protocol is not published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "network result codes section 16.6.3, pp. 159-160",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Published host timing constants: a 30 second enquiry wait over modem and 15 seconds over a device server, three send attempts about 45 seconds apart, a 30 second default connect time, and a forced transaction capture window defaulting to 15 minutes with an 18 minute ceiling that a TCP/IP connection raises to no less than 90 seconds",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "result codes pp. 159-160 and network options section 15.2",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Pumps are controlled through positions on pump control devices: mechanical pulsers wire to PCT and PCM positions with a programmable pulses-per-gallon value, and a pump sentry protects against pulser or wiring failure with four timers (five minutes maximum fueling, 60 seconds for handle retrieval, 60 seconds for the first fueling pulse and 30 seconds between pulses); transaction outcomes carry documented denial code letters and termination code letters, and an internal watchdog closes an open pump state",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "pump interface section 6.1 and termination codes section 16.6.2, pp. 36-38, 157-158",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Fuel island terminals come in documented types (DTC, FIT500, C/OPT and K800/PV100) configured per terminal with a decline message timeout in seconds, a prompt timeout code, receipt printing with a day limit, keyboard access and length, card reader error counting and emergency-stop pump lists; vehicle identification terminals of type 8 serve the PetroLink vehicle identification flow",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "terminal configuration sections 7.1 and 7.2, pp. 47-49",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "Fuel inventory declines against up to eight assigned tanks carrying straight products only with no blending; each tank has a low-quantity level and low tanks surface in the system status display",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "tank setup section 5.2 and system status section 17, pp. 35, 161",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "The guide publishes no wire formats beyond the CF two-digit ASCII-sum: neither the fleet or bankcard host protocols, the pump controller polling links, nor the terminal protocols carry frame layouts, field encodings or checksum algorithms, and the serial connector settings defer to a separate installation manual",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "appendix A scope and M1700 installation manual reference, pp. 162, 168",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    }
+  ],
+  "status": "data-only"
+}

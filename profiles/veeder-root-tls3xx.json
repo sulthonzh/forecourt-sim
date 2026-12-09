@@ -1,0 +1,169 @@
+{
+  "id": "veeder-root-tls3xx",
+  "vendor": "Veeder-Root",
+  "device": "TLS-3XX console family (TLS-300, TLS-350, TLS-350 Plus, TLS-350R, TLS-350J)",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "serial interface",
+      "kind": "rs232",
+      "parameters": {
+        "note": "alarm history reports are available on the console printer or through the RS-232 interface; this operator manual publishes no baud, parity, framing, connector or command set (setup belongs to the separate TLS-3XX setup manual)"
+      },
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "communications functions p. 13 and alarm history p. 94",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "name": "autodial modem",
+      "kind": "unspecified",
+      "parameters": {
+        "note": "call-outs to a remote receiver for alarms, alarm clears, deliveries and service reports; a dial-tone alarm is raised after three tries"
+      },
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "receiver alarm messages, pp. 13, 128",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "name": "tcp-ip interface",
+      "kind": "tcp",
+      "parameters": {
+        "note": "named only as a communications option; the companion PC software option gives direct or remote polling access to inventory, alarm and leak detection information; no addressing, ports or message formats are published"
+      },
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "communications functions pp. 13, 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "name": "sensor loops",
+      "kind": "current_loop",
+      "parameters": {
+        "two_wire": "type A current-loop sensors for discriminating interstitial detection, up to 64 per status report",
+        "three_wire": "type B current-loop sensors for dispenser pans and containment sumps, up to 48 per report"
+      },
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "sensor sections, pp. 15, 71-72",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "name": "relays and external inputs",
+      "kind": "unspecified",
+      "parameters": {
+        "relays": "output relays trigger external alarm devices when an alarm condition is sensed; a relay test energizes the selected relay",
+        "inputs": "external inputs let devices such as a generator or burglar alarm use the alarm, reporting and communications functions"
+      },
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "device functions pp. 13, 26, 81, 135",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "name": "tls-300 additional ports",
+      "kind": "unspecified",
+      "parameters": {
+        "rs232_port": "bottom-panel RS-232 port suggested for a modem on the North American layout and for a PC on the European layout",
+        "aux_port": "an RS-232 auxiliary port in both layouts with no documented purpose",
+        "dcd_connector": "an RJ45 connector for driver controlled delivery on the European layout",
+        "note": "no baud, parity, pinout or message data is printed anywhere in the addendum"
+      },
+      "source": {
+        "doc": "TLS-300 Additional Port Addendum, 577013-491 Rev A",
+        "locator": "bottom view figures 1 and 2",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=5925"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The TLS-3XX family of automatic tank gauges monitors fuel storage tanks and interstitial, line, vapor and groundwater sensors, runs in-tank and line leak tests, displays and prints reports and posts alarms and warnings",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "introduction, pp. 11-16",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "The front panel exposes operating, setup, diagnostic and (on the TLS-350R) reconciliation modes navigated by mode, function and step keys with multi-tap alphanumeric entry; with no conditions the top display shows the date and time above an all-functions-normal status line",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "front panel and mode navigation, pp. 22, 27-30",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "Conditions split into alarm and warning indicator classes; an alarm silences with the alarm/test key but clears only after the cause is corrected and the key is pressed again, indicator lights stay on until the cause is corrected, and multiple simultaneous conditions alternate-flash all messages on the display; the history keeps the last three occurrences of each alarm or warning type per device, reportable on the printer or through the serial interface",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "alarm behaviour pp. 29, 94, 120-121",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "Documented report formats cover inventory, delivery and tanker load accounting, fuel management by product code, shift and periodic reporting, leak-test results for in-tank, continuous statistical, pressurized-line, wireless-line, vacuum-line and sump tests, sensor statuses, adjusted deliveries and alarm history, each with fixed printed line formats",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "operator reports sections, pp. 31-101",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "Published capacity limits include 64 two-wire current-loop sensors and 48 three-wire current-loop sensors per status report, up to 18 vapor monitor controllers, up to 40 tanker loads recorded per tank per day with the oldest dropped beyond that, and a manual shift close limited to once per hour",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "sensor report limits pp. 71-72, vapor controllers pp. 91, 121, tanker loads p. 40, shift close p. 46",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "Line leak detection paces itself: pressurized and wireless line tests attempt a 3.0 gph test after every dispensing transaction, manual tests run in a fixed 3.0, 0.2, 0.1 gph order, vacuum line tests run a 3.0 gph test at dispenser shutoff plus 0.2 and 0.1 gph tests once per 12 hour period, and continuous statistical testing provides results automatically every 24 hours from idle-period data",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "leak test sections, pp. 49, 51, 56, 61",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "A recognized delivery auto-prints an adjusted delivery report for single or manifolded tanks accounting for dispensing during the delivery; dispensing during an in-tank test raises a sudden-loss alarm, a delivery invalidates a running test, and a test started less than eight hours after a delivery is invalid",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "delivery handling and test invalidation, pp. 73, 119, 124-125",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "Communications options are named (RS-232, modem, TCP/IP interface, remote printer interface) but this operator manual publishes no electrical parameters, ports, addressing or message formats for any of them, so no wire protocol for this console family is documented by the operator surface",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC",
+        "locator": "communications functions p. 13 and scope note p. 10",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6616"
+      }
+    },
+    {
+      "claim": "A later addendum documents an additional bottom-panel connector set for TLS-300-PC and TLS-300i-PC consoles: an RS-232 port suggested for a modem in North America and for a PC in Europe, an RS-232 auxiliary port, an RS-232 connector to a PC and an RJ45 connector for driver controlled delivery on European consoles; the addendum prints no parameters, pinouts or protocols for any of these ports",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-300 Additional Port Addendum, 577013-491 Rev A",
+        "locator": "bottom view figures, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=5925"
+      }
+    }
+  ],
+  "status": "data-only"
+}

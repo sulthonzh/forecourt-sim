@@ -28,7 +28,9 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// expectedSet is the exact 48 name set of section 4 of the plan.
+// expectedSet is the exact 51 name set of section 4 of the plan plus
+// the three N-batch profiles (opw-petrovend-fsc3000, veeder-root-tls3xx,
+// veeder-root-tls-hld).
 var expectedSet = []string{
 	"beijing-sanki", "bennett", "blue-sky", "castles", "cetil",
 	"donghwa-prime", "dover-fusion", "escpos", "franklin-ts550",
@@ -36,10 +38,12 @@ var expectedSet = []string{
 	"gilbarco-passport-dbox", "gilbarco-two-wire", "hongyang",
 	"ingenico-axium", "invenco-icf-p2828", "invenco-infx", "itl-enabler",
 	"korea-ene", "langfeng", "midco", "midtrans", "nicepay",
-	"nuovo-pignone", "opw-integra", "opw-sitesentinel-nano", "orpak-sitemat360",
+	"nuovo-pignone", "opw-integra", "opw-petrovend-fsc3000",
+	"opw-sitesentinel-nano", "orpak-sitemat360",
 	"pax", "petrotec-pcc4", "qris", "rohe-box69", "schlumberger",
 	"station-controller", "tatsuno", "technotrade-pts1", "technotrade-pts2",
-	"tokheim-dispenser", "tokheim-fuel-pos", "tominaga", "veeder-root-tls2",
+	"tokheim-dispenser", "tokheim-fuel-pos", "tominaga",
+	"veeder-root-tls-hld", "veeder-root-tls2", "veeder-root-tls3xx",
 	"veeder-root-tls450plus", "verifone", "wayne-dart", "wayne-us-cl",
 	"xendit", "changlong", "zhengcheng",
 }

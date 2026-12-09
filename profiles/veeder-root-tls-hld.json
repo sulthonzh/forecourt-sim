@@ -1,0 +1,97 @@
+{
+  "id": "veeder-root-tls-hld",
+  "vendor": "Veeder-Root",
+  "device": "TLS-HLD liquid distribution system console",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "serial interface",
+      "kind": "rs232",
+      "parameters": {
+        "menu_defaults": "9600 baud, no parity, 8 data bits, 1 stop bit, XOn/XOff handshake",
+        "selectable": "300 to 9600 baud; none, odd or even parity; 7 or 8 data bits (8 required when the comm type is printing); 1 or 2 stop bits; none or XOn/XOff handshake",
+        "comm_types": "printer, modem, or modem-or-serial with a report language selection; an auto-answer command is transmitted to the modem during initialization when the modem comm type is selected"
+      },
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "communication setup, pp. 5, 12",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The TLS-HLD console monitors up to six in-tank probes measuring product height, product temperature and water height across a variety of fluids, with status on the front panel display and remotely through an RS-232 serial interface port",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "introduction, p. 5",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "The serial command envelope is a start-of-header byte (Control-A), an optional six-digit security code present only when the serial security switch is enabled (default 000000, characters restricted to the printable ASCII range 20 to 7E hex), a command type letter (I for inquire, S for set), a function code and a device identifier; responses close with an end-of-text byte (Control-C)",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "serial command description, p. 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "Three function codes are documented: 201 returns a tank height, water and temperature report for all tanks (identifier 00) or one tank (01 to 06); 205 returns a tank status report whose status strings cover all functions normal, invalid height, probe out, low temperature and no tanks configured; 504 changes the serial security code and its response echoes an inquire-form identifier even though the request used the set type",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "function code sections, pp. 16-18",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "An unknown function code is answered with a start-of-header byte, the digits 9999 and an end-of-text byte",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "serial command description, p. 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "The documented envelope carries no checksum, no timing constants and no retry behaviour, and no unsolicited serial messages, alarm call-outs or scheduled serial reports are described; a companion site-prep manual carries the console's remaining serial commands and the connector wiring",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "serial command description and site prep manual reference, pp. 5, 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "A serial security switch can require the six-digit code on every serial command before the console responds, and a separate system security switch can block the setup and diagnostic menus after initial programming",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "security switches, pp. 6, 9, 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "Alarm annunciation drives the internal beeper, a flashing red panel LED and a status line change, auto-scrolling through multiple active alarms; documented conditions include probe out (unreliable probe communication), invalid height (two-float probes with floats too close) and low temperature (temperature probes reporting below minus 4 F, clearing back above it); when a parameter is missing for one tank the display shows a no-data message",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "status display and alarms, p. 8",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
+      "claim": "The printing comm type requires a serial printer with a 9-pin dot-matrix print head and Epson print command emulation, with optional page eject and a page length of 25 lines in Chinese or 50 lines in other languages; report layouts fit letter or A4 paper",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "printer requirements, pp. 12-13",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    }
+  ],
+  "status": "data-only"
+}
