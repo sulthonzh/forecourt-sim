@@ -229,3 +229,57 @@ func TestAtgFlagsRouteToOptions(t *testing.T) {
 		t.Fatalf("the gauge profile must route to the options: %q", o.ATGProfile)
 	}
 }
+
+// TestStationHasFscFlags: the fleet controller command line flags
+// exist on the station subcommand: the address defaults to empty (the
+// listener is opt-in) and the session path defaults to ethernet.
+func TestStationHasFscFlags(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	for _, name := range []string{"fsc-addr", "fsc-path"} {
+		if fs.Lookup(name) == nil {
+			t.Fatalf("station flag -%s missing", name)
+		}
+	}
+	if got := fs.Lookup("fsc-addr").DefValue; got != "" {
+		t.Fatalf("the fsc address defaults to empty (off), got %q", got)
+	}
+	if got := fs.Lookup("fsc-path").DefValue; got != "ethernet" {
+		t.Fatalf("the fsc path defaults to ethernet, got %q", got)
+	}
+}
+
+func TestResolveFscAddr(t *testing.T) {
+	cases := []struct{ addr, want string }{
+		{"auto", "127.0.0.1:17050"},
+		{"127.0.0.1:9000", "127.0.0.1:9000"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := resolveFscAddr(tc.addr); got != tc.want {
+			t.Fatalf("resolveFscAddr(%q): want %q, got %q", tc.addr, tc.want, got)
+		}
+	}
+}
+
+func TestStationRejectsUnknownFscPath(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runStation([]string{"-fsc-path", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("want exit 2, got %d", code)
+	}
+	if !strings.Contains(out, "-fsc-path") {
+		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}
+
+func TestFscFlagsRouteToOptions(t *testing.T) {
+	l := listenFlags{fscAddr: "127.0.0.1:17050", fscPath: "modem", ctlAddr: "127.0.0.1:17101"}
+	o := l.options(app.ComponentAll)
+	if o.Listen.FSC != "127.0.0.1:17050" {
+		t.Fatalf("the fsc address must route to the options: %q", o.Listen.FSC)
+	}
+	if o.FSCPath != "modem" {
+		t.Fatalf("the fsc path must route to the options: %q", o.FSCPath)
+	}
+}

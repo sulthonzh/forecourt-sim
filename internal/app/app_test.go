@@ -22,10 +22,20 @@ func bootManual(t *testing.T, opts app.Options) (*app.Station, func()) {
 	if opts.Seed == 0 {
 		opts.Seed = 2027
 	}
-	opts.Listen = app.Listen{
-		FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
-		Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
-		Control: "127.0.0.1:0",
+	if opts.Listen.FCC == "" {
+		opts.Listen.FCC = "127.0.0.1:0"
+	}
+	if opts.Listen.Dispenser == "" {
+		opts.Listen.Dispenser = "127.0.0.1:0"
+	}
+	if opts.Listen.Payment == "" {
+		opts.Listen.Payment = "127.0.0.1:0"
+	}
+	if opts.Listen.Printer == "" {
+		opts.Listen.Printer = "127.0.0.1:0"
+	}
+	if opts.Listen.Control == "" {
+		opts.Listen.Control = "127.0.0.1:0"
 	}
 	st, err := app.Load("", opts)
 	if err != nil {
@@ -356,5 +366,116 @@ func TestTankLowAlarmReachesTheWire(t *testing.T) {
 	advance(t, st, 200)
 	if len(dispAlarms) != 1 || len(fccAlarms) != 1 {
 		t.Fatalf("tank_low must not repeat: disp %d fcc %d", len(dispAlarms), len(fccAlarms))
+	}
+}
+
+// bootFSC boots a station with the fleet controller command line
+// listener on an ephemeral loopback port.
+func bootFSC(t *testing.T) (*app.Station, func()) {
+	t.Helper()
+	opts := app.Options{
+		DataDir: t.TempDir(),
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0", FSC: "127.0.0.1:0",
+		},
+	}
+	return bootManual(t, opts)
+}
+
+// TestFscListenerIsOptIn: an empty FSC address starts no command line
+// listener, a set address joins the listener set and answers the
+// remote password gate.
+func TestFscListenerIsOptIn(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	if _, ok := st.Addresses()["fsc"]; ok {
+		stop()
+		t.Fatal("an empty fsc address must not start the listener")
+	}
+	stop()
+
+	st, stop = bootFSC(t)
+	defer stop()
+	addr, ok := st.Addresses()["fsc"]
+	if !ok {
+		t.Fatal("the fsc listener must start with an address")
+	}
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	greeting := make([]byte, 64)
+	total := 0
+	for total < len("Password: ") {
+		n, err := conn.Read(greeting[total:])
+		total += n
+		if err != nil {
+			t.Fatalf("greeting read: %v (got %q)", err, string(greeting[:total]))
+		}
+	}
+	if !strings.Contains(string(greeting[:total]), "Password: ") {
+		t.Fatalf("the ethernet session must open at the password gate, got %q", string(greeting[:total]))
+	}
+}
+
+// fscTalk dials the fsc port, completes the ethernet login and runs
+// one privileged command, returning the answer bytes.
+func fscTalk(t *testing.T, addr, cmd string) string {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	read := func(suffix string) string {
+		t.Helper()
+		buf := make([]byte, 512)
+		out := ""
+		deadline := time.Now().Add(3 * time.Second)
+		for !strings.HasSuffix(out, suffix) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the answer never reached %q, got %q", suffix, out)
+			}
+			n, err := conn.Read(buf)
+			out += string(buf[:n])
+			if err != nil {
+				break
+			}
+		}
+		if !strings.HasSuffix(out, suffix) {
+			t.Fatalf("the answer must end with %q, got %q", suffix, out)
+		}
+		return out
+	}
+	read("Password: ")
+	for _, line := range []string{"hello", "HELLO", "hello"} {
+		if _, err := conn.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("L>")
+	if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	return read("L>")
+}
+
+// TestFscAuthoriseRoutesTheControlBody: SET PUMP ON through the fsc
+// port runs the same authorise body the control plane action runs:
+// the fuelling point machine lands authorised by the manager user.
+func TestFscAuthoriseRoutesTheControlBody(t *testing.T) {
+	st, stop := bootFSC(t)
+	defer stop()
+	out := fscTalk(t, st.Addresses()["fsc"], "SET PUMP ON 1")
+	if !strings.Contains(out, "PUMP 1 ON") {
+		t.Fatalf("SET PUMP ON must confirm, got %q", out)
+	}
+	status := st.Dispenser("FP1").Status().Nozzles[0]
+	if !status.Authorised || status.UserID != "manager" {
+		t.Fatalf("the fuelling point must be authorised by the manager user: %+v", status)
 	}
 }
