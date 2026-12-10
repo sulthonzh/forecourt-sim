@@ -105,6 +105,32 @@ func TestSessionLockoutAfterSixBad(t *testing.T) {
 	}
 }
 
+// TestSessionLockoutSurvivesReconnect: the suspension is device
+// wide, the guide's lockout of the port: a fresh connection meets the
+// suspension a previous connection triggered until the virtual clock
+// passes it.
+func TestSessionLockoutSurvivesReconnect(t *testing.T) {
+	s, c, clk := newTestSession(t)
+	for i := 0; i < lockoutFailures; i++ {
+		if out := string(s.Feed("nope")); !strings.Contains(out, "Password: ") && !strings.Contains(out, "LOGIN SUSPENDED") {
+			t.Fatalf("failure %d must ask again, got %q", i+1, out)
+		}
+	}
+	if out := string(s.Feed("nope")); !strings.Contains(out, "LOGIN SUSPENDED FOR 30 MINUTES") {
+		t.Fatalf("the sixth failure must suspend the login, got %q", out)
+	}
+	reconnect := c.newSession()
+	if out := string(reconnect.Feed("hello")); !strings.Contains(out, "LOGIN SUSPENDED FOR 30 MINUTES") {
+		t.Fatalf("a reconnect must meet the device wide suspension, got %q", out)
+	}
+	if err := clk.Advance(30 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if out := string(reconnect.Feed("hello")); out != "hello\r\nl>" {
+		t.Fatalf("after thirty minutes the reconnect must log in, got %q", out)
+	}
+}
+
 // TestSessionHelloGate: HELLO starts the main password gate and the
 // main password lifts the session to the privileged prompt.
 func TestSessionHelloGate(t *testing.T) {
