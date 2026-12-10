@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net"
 	"strconv"
 	"strings"
@@ -138,6 +139,132 @@ func TestServeAnswersInternalErrorOnHandlerFailure(t *testing.T) {
 type errBoom struct{}
 
 func (errBoom) Error() string { return "boom" }
+
+// TestServeObservedShedsPastMaxConns: the 65th concurrent connection
+// is accepted, closed at once with no bytes, and OnShed fires with
+// the connection handle.
+func TestServeObservedShedsPastMaxConns(t *testing.T) {
+	echo := func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
+		resp := env
+		return &resp, nil
+	}
+	shed := make(chan Conn, 1)
+	l, err := ServeObserved("127.0.0.1:0", echo, nil, nil, Observer{
+		OnShed: func(c Conn) { shed <- c },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	// hold MaxConns connections open, each confirmed by its echo
+	holders := make([]net.Conn, MaxConns)
+	for i := range holders {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		holders[i] = c
+	}
+	for i, c := range holders {
+		if err := WriteFrame(c, sampleEnvelope("hold"+strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range holders {
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := ReadFrame(bufio.NewReader(c)); err != nil {
+			t.Fatalf("the holding connections must be served: %v", err)
+		}
+	}
+
+	over, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer over.Close()
+	_ = over.SetReadDeadline(time.Now().Add(5 * time.Second))
+	n, rerr := over.Read(make([]byte, 64))
+	if n != 0 {
+		t.Fatalf("the shed connection must receive no bytes, got %d", n)
+	}
+	if rerr == nil {
+		t.Fatal("the shed connection must be closed at once")
+	}
+	select {
+	case c := <-shed:
+		if c == nil {
+			t.Fatal("the shed connection must carry its handle")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnShed must fire for the connection past the cap")
+	}
+	for _, c := range holders {
+		c.Close()
+	}
+}
+
+// TestServeObservedReportsFrameTooLarge: an over-length frame ends
+// the connection and OnEnd receives ErrFrameTooLarge.
+func TestServeObservedReportsFrameTooLarge(t *testing.T) {
+	echo := func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
+		resp := env
+		return &resp, nil
+	}
+	ended := make(chan error, 1)
+	l, err := ServeObserved("127.0.0.1:0", echo, nil, nil, Observer{
+		OnEnd: func(c Conn, err error) { ended <- err },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	big := []byte(`{"v":1,"type":"request.get_station","id":"x","ts":"2027-01-01T00:00:00Z","data":{"pad":"` +
+		strings.Repeat("a", 2*1024*1024) + `"}}` + "\n")
+	go func() { _, _ = c.Write(big) }()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, ErrFrameTooLarge) {
+			t.Fatalf("OnEnd must report ErrFrameTooLarge, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnEnd must fire when the over-length frame ends the connection")
+	}
+}
+
+// TestServeStillServesWithoutObserver: Serve delegates to
+// ServeObserved with a zero observer and answers as before.
+func TestServeStillServesWithoutObserver(t *testing.T) {
+	l, err := Serve("127.0.0.1:0", func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
+		resp := env
+		return &resp, nil
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := WriteFrame(c, sampleEnvelope("delegate")); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, err := ReadFrame(bufio.NewReader(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "delegate" {
+		t.Fatalf("Serve must keep answering: %+v", got)
+	}
+}
 
 func TestLoopbackEphemeralPort(t *testing.T) {
 	l, err := Serve("127.0.0.1:0", func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
