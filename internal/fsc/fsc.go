@@ -92,6 +92,13 @@ type Controller struct {
 	// until the virtual clock passes the suspension end.
 	failures    int
 	lockedUntil time.Time
+
+	// observer receives the command line's anomaly events
+	// (unknown_command, line_too_long); conns counts the served
+	// connection (zero or one: the port serves one session at a
+	// time).
+	observer func(event string)
+	conns    int
 }
 
 // New builds a controller on top of the station core and the virtual
@@ -250,7 +257,35 @@ func (c *Controller) command(s *Session, line string) []byte {
 	case up == "CONFIGURE" || strings.HasPrefix(up, "CONFIGURE "):
 		return c.configure(s, strings.TrimSpace(trimmed[len("CONFIGURE"):]))
 	}
+	c.notify("unknown_command")
 	return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
+}
+
+// SetObserver installs the anomaly observer: it receives
+// unknown_command and line_too_long. A nil observer (the default)
+// removes it.
+func (c *Controller) SetObserver(fn func(event string)) {
+	c.mu.Lock()
+	c.observer = fn
+	c.mu.Unlock()
+}
+
+// Connections is how many connections the port serves right now:
+// zero or one, the port serves one session at a time.
+func (c *Controller) Connections() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conns
+}
+
+// notify hands one anomaly event to the observer.
+func (c *Controller) notify(event string) {
+	c.mu.Lock()
+	fn := c.observer
+	c.mu.Unlock()
+	if fn != nil {
+		fn(event)
+	}
 }
 
 // Serve listens on addr and serves the command line.
@@ -280,6 +315,14 @@ func (c *Controller) ServeOn(l net.Listener) error {
 // back. The session closes the connection on BYE.
 func (c *Controller) serveConn(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
+	c.mu.Lock()
+	c.conns++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.conns--
+		c.mu.Unlock()
+	}()
 	s := c.newSession()
 	if greeting := s.greeting(); len(greeting) > 0 {
 		if _, err := conn.Write(greeting); err != nil {
@@ -292,6 +335,7 @@ func (c *Controller) serveConn(conn net.Conn) {
 		if len(line) > maxLineLength {
 			// a line past the cap drops the connection, like the
 			// gauge port drops an over-long frame
+			c.notify("line_too_long")
 			return
 		}
 		if err != nil {

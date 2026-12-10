@@ -195,6 +195,74 @@ func TestServeOnOverlongLineDropsConnection(t *testing.T) {
 }
 
 // readAtLeast reads until n bytes arrived.
+// TestObserverSeesUnknownCommandAndLineTooLong: the observer receives
+// unknown_command from the command dispatcher and line_too_long when
+// the line cap drops a connection, and Connections tracks the one
+// connection the port serves at a time.
+func TestObserverSeesUnknownCommandAndLineTooLong(t *testing.T) {
+	c, _ := newTestController(t)
+	var events []string
+	c.SetObserver(func(event string) { events = append(events, event) })
+
+	// an unknown command at the privileged prompt
+	s := c.newSession()
+	s.Feed("hello")
+	s.Feed("HELLO")
+	s.Feed("hello")
+	if out := string(s.Feed("BOGUS")); out != "BOGUS\r\nUNKNOWN COMMAND\r\nL>" {
+		t.Fatalf("an unknown command must answer UNKNOWN COMMAND, got %q", out)
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = c.ServeOn(l)
+		close(done)
+	}()
+	if got := c.Connections(); got != 0 {
+		t.Fatalf("no connection is served yet, got %d", got)
+	}
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 2048)
+	if _, err := readAtLeast(conn, buf, len("Password: ")); err != nil {
+		t.Fatalf("greeting: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for c.Connections() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection must be served")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if _, err := conn.Write([]byte(strings.Repeat("x", 1200) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := conn.Read(buf); err != nil {
+			break
+		}
+	}
+	for c.Connections() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the dropped connection must release the port")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	_ = l.Close()
+	<-done
+
+	if len(events) != 2 || events[0] != "unknown_command" || events[1] != "line_too_long" {
+		t.Fatalf("the observer must see unknown_command then line_too_long, got %v", events)
+	}
+}
+
 func readAtLeast(conn net.Conn, buf []byte, n int) (int, error) {
 	total := 0
 	for total < n {
