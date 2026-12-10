@@ -1,10 +1,14 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -477,5 +481,183 @@ func TestFscAuthoriseRoutesTheControlBody(t *testing.T) {
 	status := st.Dispenser("FP1").Status().Nozzles[0]
 	if !status.Authorised || status.UserID != "manager" {
 		t.Fatalf("the fuelling point must be authorised by the manager user: %+v", status)
+	}
+}
+
+// parseMetrics turns a Prometheus text body into a series map: the
+// key is the rendered series name with its labels.
+func parseMetrics(t *testing.T, body string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		i := strings.LastIndex(line, " ")
+		if i < 0 {
+			t.Fatalf("metrics line %q has no value", line)
+		}
+		v, err := strconv.ParseInt(line[i+1:], 10, 64)
+		if err != nil {
+			t.Fatalf("metrics line %q: %v", line, err)
+		}
+		out[line[:i]] = v
+	}
+	return out
+}
+
+// scrapeMetrics fetches /metrics over the real control listener.
+func scrapeMetrics(t *testing.T, addr string) string {
+	t.Helper()
+	resp, err := http.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET /metrics: status %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Fatalf("GET /metrics content type: %q", ct)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestMetricsEndpointSeries: the scrape over the control listener
+// exposes every planned family, and the driven traffic lands in the
+// series with the right labels and values.
+func TestMetricsEndpointSeries(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	addrs := st.Addresses()
+
+	// one controller exchange, one unknown type, one event broadcast
+	// to the subscriber
+	pos := dialSub(t, st, addrs["fcc"])
+	sendFrame(t, pos, "r1", "request.get_station", map[string]any{})
+	sendFrame(t, pos, "r2", "request.bogus", map[string]any{})
+	var auth contract.AuthoriseData
+	auth = contract.AuthoriseData{FuellingPoint: "FP1", Nozzle: "FP1.1"}
+	sendFrame(t, pos, "r3", "request.authorise", auth)
+	readFrames(t, pos, 4) // three responses plus the fp_state event
+
+	// one dispenser exchange
+	disp := dialDev(t, addrs["dispenser"])
+	sendFrame(t, disp, "d1", "request.get_status", map[string]any{"dispenser": "FP1"})
+	readFrames(t, disp, 1)
+
+	// one control request over the real HTTP listener
+	resp, err := http.Get("http://" + addrs["control"] + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	body := scrapeMetrics(t, addrs["control"])
+	for _, family := range []struct{ name, kind string }{
+		{"forecourt_sim_messages_total", "counter"},
+		{"forecourt_sim_unknown_commands_total", "counter"},
+		{"forecourt_sim_oversized_dropped_total", "counter"},
+		{"forecourt_sim_events_broadcast_total", "counter"},
+		{"forecourt_sim_connections_shed_total", "counter"},
+		{"forecourt_sim_control_requests_total", "counter"},
+		{"forecourt_sim_device_connections", "gauge"},
+		{"forecourt_sim_control_inflight", "gauge"},
+		{"forecourt_sim_fcc_mute_queue_depth", "gauge"},
+		{"forecourt_sim_fcc_muted", "gauge"},
+		{"forecourt_sim_printer_unknown_commands", "gauge"},
+	} {
+		if !strings.Contains(body, "# TYPE "+family.name+" "+family.kind) {
+			t.Fatalf("the scrape must expose %s as a %s:\n%s", family.name, family.kind, body)
+		}
+	}
+	series := parseMetrics(t, body)
+	want := map[string]int64{
+		`forecourt_sim_messages_total{dir="in",surface="fcc"}`:                               3,
+		`forecourt_sim_messages_total{dir="out",surface="fcc"}`:                              4,
+		`forecourt_sim_messages_total{dir="in",surface="dispenser"}`:                         1,
+		`forecourt_sim_messages_total{dir="out",surface="dispenser"}`:                        1,
+		`forecourt_sim_unknown_commands_total{surface="fcc"}`:                                1,
+		`forecourt_sim_events_broadcast_total{surface="fcc"}`:                                1,
+		`forecourt_sim_control_requests_total{endpoint="healthz",method="GET",status="200"}`: 1,
+		`forecourt_sim_device_connections{listener="fcc"}`:                                   1,
+		`forecourt_sim_device_connections{listener="dispenser"}`:                             1,
+		`forecourt_sim_device_connections{listener="payment"}`:                               0,
+		`forecourt_sim_device_connections{listener="printer"}`:                               0,
+		`forecourt_sim_device_connections{listener="fsc"}`:                                   0,
+		`forecourt_sim_device_connections{listener="atg"}`:                                   0,
+		"forecourt_sim_control_inflight":                                                     0,
+		"forecourt_sim_fcc_mute_queue_depth":                                                 0,
+		"forecourt_sim_fcc_muted":                                                            0,
+		"forecourt_sim_printer_unknown_commands":                                             0,
+	}
+	for key, value := range want {
+		if got, ok := series[key]; !ok || got != value {
+			t.Fatalf("series %s: want %d, got %d (present %t)", key, value, got, ok)
+		}
+	}
+	pos.Close()
+	disp.Close()
+}
+
+// dialDev dials one NDJSON device port and reads its frames.
+func dialDev(t *testing.T, addr string) net.Conn {
+	t.Helper()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// dialSub dials the controller port and waits for the subscriber to
+// register.
+func dialSub(t *testing.T, st *app.Station, addr string) net.Conn {
+	t.Helper()
+	c := dialDev(t, addr)
+	deadline := time.Now().Add(3 * time.Second)
+	for st.FCC().SubscriberCount() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the subscriber did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return c
+}
+
+// sendFrame writes one request envelope.
+func sendFrame(t *testing.T, c net.Conn, id, reqType string, data any) {
+	t.Helper()
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := contract.Envelope{V: 1, Type: reqType, ID: id, Ts: "2027-01-01T00:00:00.000Z", Data: raw}
+	b, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write(append(b, '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readFrames reads n response or event frames.
+func readFrames(t *testing.T, c net.Conn, n int) {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	r := bufio.NewReader(c)
+	for i := 0; i < n; i++ {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("frame %d of %d: %v", i+1, n, err)
+		}
+		if !json.Valid(line) {
+			t.Fatalf("frame %d of %d is not JSON: %q", i+1, n, line)
+		}
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,5 +361,99 @@ func TestProxyRecordsBothDirections(t *testing.T) {
 	}
 	if ins < 1 || outs < 1 {
 		t.Fatalf("the proxy must record both directions: %d in, %d out (%s)", ins, outs, lines)
+	}
+}
+
+// TestMetricsScrapeLeavesTranscriptByteIdentical: a /metrics scrape
+// during a recorded run writes no transcript record and consumes no
+// station sequence number: the transcript with a scrape is
+// byte-identical to the one without.
+func TestMetricsScrapeLeavesTranscriptByteIdentical(t *testing.T) {
+	run := func(scrape bool) string {
+		t.Helper()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "transcript.ndjson")
+		opts := app.Options{
+			ClockMode: "manual", Seed: 2027, Speed: 1.0, Record: path,
+			Listen: app.Listen{
+				FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+				Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+				Control: "127.0.0.1:0",
+			},
+		}
+		st, err := app.Load("", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			_, _ = st.Serve(ctx)
+			close(done)
+		}()
+		deadline := time.Now().Add(3 * time.Second)
+		for len(st.Addresses()) < 5 {
+			if time.Now().After(deadline) {
+				t.Fatal("listeners did not start")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		// one controller exchange over the wire
+		conn, err := net.Dial("tcp", st.Addresses()["fcc"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := contract.Envelope{V: 1, Type: "request.get_station", ID: "r1", Ts: "2027-01-01T00:00:01.000Z", Data: json.RawMessage(`{}`)}
+		if err := server.WriteFrame(conn, req); err != nil {
+			t.Fatal(err)
+		}
+		r := bufio.NewReader(conn)
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := server.ReadFrame(r); err != nil {
+			t.Fatal(err)
+		}
+
+		// identical control calls through the real HTTP listener; the
+		// scrape sits between them in the scraped run
+		call := func(p string) string {
+			resp, err := http.Get("http://" + st.Addresses()["control"] + p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		call("/healthz")
+		if scrape {
+			body := call("/metrics")
+			if !strings.Contains(body, "# TYPE forecourt_sim_messages_total counter") {
+				t.Fatalf("the scrape must answer the metrics text:\n%s", body)
+			}
+		}
+		call("/station")
+
+		conn.Close()
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+		<-done
+
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	without := run(false)
+	with := run(true)
+	if without != with {
+		t.Fatalf("a /metrics scrape must leave the transcript byte-identical:\nwithout:\n%s\nwith:\n%s", without, with)
+	}
+	if !strings.Contains(without, `"ctl_res"`) {
+		t.Fatalf("the transcript must carry the control calls:\n%s", without)
 	}
 }

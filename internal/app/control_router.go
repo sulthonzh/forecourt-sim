@@ -13,7 +13,11 @@ import (
 func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
 
 // ControlRouter builds the control plane HTTP router over this
-// station, recording request and response pairs when recording runs.
+// station, recording request and response pairs when recording runs
+// and counting every answered request, with the inflight gauge
+// bracketing the endpoint logic. The /metrics scrape and rate
+// limited rejections never reach the wrappers, so they write no
+// transcript record.
 func (s *Station) ControlRouter() *control.Router {
 	get := func(path string) (int, any) { return s.controlGet(path) }
 	post := func(path string, body []byte) (int, any) { return s.controlPost(path, body) }
@@ -31,7 +35,24 @@ func (s *Station) ControlRouter() *control.Router {
 			return status, out
 		}
 	}
-	return &control.Router{Get: get, Post: post}
+	getInflight := func(path string) (int, any) {
+		s.m.inflightEnter()
+		defer s.m.inflightLeave()
+		return get(path)
+	}
+	postInflight := func(path string, body []byte) (int, any) {
+		s.m.inflightEnter()
+		defer s.m.inflightLeave()
+		return post(path, body)
+	}
+	return &control.Router{
+		Get:     getInflight,
+		Post:    postInflight,
+		Metrics: s.metricsText,
+		Observe: func(endpoint, method string, status int) {
+			s.m.controlReq(endpoint, method, status)
+		},
+	}
 }
 
 func (s *Station) errBody(err error) (int, any) {

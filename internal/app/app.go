@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -272,24 +273,52 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		Echo:           true,
 		Authorise:      s.authoriseRoute(),
 	})
+	// the anomaly observers feed the metrics: unknown commands and
+	// dropped over-length frames on the two byte-faithful surfaces
+	s.fscCtrl.SetObserver(func(event string) {
+		switch event {
+		case "unknown_command":
+			s.m.unknownCmd("fsc")
+		case "line_too_long":
+			s.m.oversized("fsc")
+		}
+	})
+	s.atg.SetObserver(func(event string) {
+		switch event {
+		case "unknown_code":
+			s.m.unknownCmd("atg")
+		case "buffer_overflow":
+			s.m.oversized("atg")
+		}
+	})
+	s.registerGauges()
 	// Every controller event reaches the command line transaction
 	// buffer twice over, deduped by transaction id: the capture hook
 	// carries the control plane and engine emissions (always
 	// installed), the frame hook carries the dispatch path of the
-	// connected controller sinks.
+	// connected controller sinks. The hooks also count the wire
+	// frames and the event broadcasts for the metrics.
 	s.fccSvc.SetCapture(func(env contract.Envelope) { s.fscCtrl.Observe(env) })
 	hooks := fcc.Hooks{
+		OnIn: func(connID int64, env contract.Envelope) {
+			s.m.msgIn("fcc")
+			if s.rec != nil {
+				s.rec.frameIn("fcc_in", "fcc", connID, env)
+			}
+		},
 		OnOut: func(connID int64, env contract.Envelope) {
 			s.fscCtrl.Observe(env)
+			s.m.msgOut("fcc")
+			if strings.HasPrefix(env.Type, "event.") {
+				s.m.broadcast("fcc")
+			}
+			if respErrorCode(env) == "unknown_type" {
+				s.m.unknownCmd("fcc")
+			}
 			if s.rec != nil {
 				s.rec.frame("fcc_out", "fcc", connID, env)
 			}
 		},
-	}
-	if s.rec != nil {
-		hooks.OnIn = func(connID int64, env contract.Envelope) {
-			s.rec.frameIn("fcc_in", "fcc", connID, env)
-		}
 	}
 	s.fccSvc.SetHooks(hooks)
 	return s, nil
@@ -434,6 +463,11 @@ func (s *Station) startListeners() error {
 			OnShed: func(conn server.Conn) {
 				s.m.shedConn("fcc")
 			},
+			OnEnd: func(conn server.Conn, err error) {
+				if errors.Is(err, server.ErrFrameTooLarge) {
+					s.m.oversized("fcc")
+				}
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("fcc: %w", err)
@@ -542,6 +576,9 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 			for {
 				env, err := server.ReadFrame(r)
 				if err != nil {
+					if errors.Is(err, server.ErrFrameTooLarge) {
+						s.m.oversized(listener)
+					}
 					return
 				}
 				frame(c, env, mem)
@@ -579,25 +616,32 @@ func (d *devConn) ID() int64 { return d.id }
 
 // deviceFrame handles one dispenser-contract envelope.
 func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	s.m.msgIn("dispenser")
 	if s.rec != nil {
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
+		s.m.msgOut("dispenser")
 		return
 	}
 	if env.V != 1 {
 		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		s.m.msgOut("dispenser")
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
+	if respErrorCode(resp) == "unknown_type" {
+		s.m.unknownCmd("dispenser")
+	}
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	s.m.msgOut("dispenser")
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
 	for i := range events {
-		s.broadcastDevice(&s.dispConns, s.stamp(&events[i]))
+		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
 		if s.rec != nil {
 			s.rec.frame("disp_out", "dispenser", c.ID(), events[i])
 		}
@@ -606,25 +650,32 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 
 // paymentFrame handles one payment-contract envelope.
 func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	s.m.msgIn("payment")
 	if s.rec != nil {
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
+		s.m.msgOut("payment")
 		return
 	}
 	if env.V != 1 {
 		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		s.m.msgOut("payment")
 		return
 	}
 	resp, events := s.dispatchPayment(env)
+	if respErrorCode(resp) == "unknown_type" {
+		s.m.unknownCmd("payment")
+	}
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	s.m.msgOut("payment")
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
 	for i := range events {
-		s.broadcastDevice(&s.payConns, s.stamp(&events[i]))
+		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
 		if s.rec != nil {
 			s.rec.frame("pay_out", "payment", c.ID(), events[i])
 		}
@@ -656,8 +707,12 @@ func (s *Station) machineEvent(msgType string, data any) contract.Envelope {
 	return contract.Envelope{V: 1, Type: msgType, Ts: s.now(), Data: b}
 }
 
-func (s *Station) broadcastDevice(set *connSet, env contract.Envelope) {
+// broadcastDevice delivers one event to every connection of a
+// surface, counting one broadcast per delivery.
+func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Envelope) {
 	set.each(func(c server.Conn) {
+		s.m.broadcast(surface)
+		s.m.msgOut(surface)
 		_ = c.WriteFrame(env)
 	})
 }
@@ -1271,7 +1326,7 @@ func (s *Station) drainEngines() {
 					// per subscriber: the replay compares one copy)
 					s.rec.frame("disp_out", "dispenser", 0, out)
 				}
-				s.broadcastDevice(&s.dispConns, out)
+				s.broadcastDevice(&s.dispConns, "dispenser", out)
 			}
 		}
 	}
@@ -1286,7 +1341,7 @@ func (s *Station) drainEngines() {
 		if s.rec != nil {
 			s.rec.frame("disp_out", "dispenser", 0, out)
 		}
-		s.broadcastDevice(&s.dispConns, out)
+		s.broadcastDevice(&s.dispConns, "dispenser", out)
 	}
 	for _, ev := range s.term.TakeEvents() {
 		out := ev
@@ -1297,7 +1352,7 @@ func (s *Station) drainEngines() {
 		if s.rec != nil {
 			s.rec.frame("pay_out", "payment", 0, out)
 		}
-		s.broadcastDevice(&s.payConns, out)
+		s.broadcastDevice(&s.payConns, "payment", out)
 	}
 }
 
