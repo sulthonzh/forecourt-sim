@@ -228,6 +228,35 @@ func TestSetPassword(t *testing.T) {
 	}
 }
 
+// TestSetPasswordKeepsCase: the password values keep the case of the
+// typed line (the command word is case insensitive, the values are
+// not) and the rewritten gates compare case sensitively.
+func TestSetPasswordKeepsCase(t *testing.T) {
+	calls := &[]authoriseCall{}
+	s, c := newSetController(t, calls)
+	privSession(t, s)
+	if got := showBody(t, s, "SET PASSWORD Abc123 Xyz789"); got != "PASSWORDS CHANGED\r\n" {
+		t.Fatalf("SET PASSWORD must confirm, got %q", got)
+	}
+	if c.o.MainPassword != "Abc123" || c.o.RemotePassword != "Xyz789" {
+		t.Fatalf("the gates must keep the typed case, got %q and %q", c.o.MainPassword, c.o.RemotePassword)
+	}
+	fresh := c.newSession()
+	if out := string(fresh.Feed("xyz789")); !strings.HasSuffix(out, "Password: ") {
+		t.Fatalf("the remote gate must stay case sensitive, got %q", out)
+	}
+	if out := string(fresh.Feed("Xyz789")); !strings.HasSuffix(out, "l>") {
+		t.Fatalf("the mixed case remote password must open the gate, got %q", out)
+	}
+	fresh.Feed("HELLO")
+	if out := string(fresh.Feed("abc123")); !strings.HasSuffix(out, "Password: ") {
+		t.Fatalf("the main gate must stay case sensitive, got %q", out)
+	}
+	if out := string(fresh.Feed("Abc123")); !strings.HasSuffix(out, "L>") {
+		t.Fatalf("the mixed case main password must open the gate, got %q", out)
+	}
+}
+
 // TestConfigurePct: CONFIGURE PCT 1 POS n writes the position max
 // fuel the SET PUMP ON preset carries and SHOW PUMP reads back; the
 // position fuel type and tank stay core owned; bad values are
