@@ -12,6 +12,7 @@ package atg
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -50,30 +51,52 @@ func Checksum(msg []byte) string {
 // more opens with a security code. Malformed frames (wrong control
 // characters, a runt, an escape byte, non printable characters) are
 // refused: the console answers only well formed commands.
-func ParseRequest(b []byte) (functionCode string, data string, err error) {
+// dataCodes are the function codes whose payload after the code is
+// data rather than an optional security code. The HLD console
+// documents S50400 as carrying the old and new security codes itself.
+var dataCodes = map[string]bool{"S50400": true}
+
+// ParseSecuredRequest parses a request that may carry the optional
+// six character serial security code, returning the function code,
+// the security code found (empty when absent) and any data. A data
+// code is recognised first: its payload is data, never a security
+// prefix, so the switch-off S50400 form (whose payload is exactly
+// twelve characters) cannot collide with the security heuristic.
+func ParseSecuredRequest(b []byte) (functionCode, security, data string, err error) {
 	if len(b) < 1+lenCode+1 {
 		// shortest well formed frame: SOH, six code characters, ETX
-		return "", "", fmt.Errorf("request of %d bytes is too short", len(b))
+		return "", "", "", fmt.Errorf("request of %d bytes is too short", len(b))
 	}
 	if b[0] != SOH {
-		return "", "", fmt.Errorf("request does not open with SOH")
+		return "", "", "", fmt.Errorf("request does not open with SOH")
 	}
 	if b[len(b)-1] != ETX {
-		return "", "", fmt.Errorf("request does not close with ETX")
+		return "", "", "", fmt.Errorf("request does not close with ETX")
 	}
 	payload := b[1 : len(b)-1]
 	for _, c := range payload {
 		if c < 0x20 || c > 0x7E {
-			return "", "", fmt.Errorf("payload byte %#02x is not a printable character", c)
+			return "", "", "", fmt.Errorf("payload byte %#02x is not a printable character", c)
 		}
 	}
-	if len(payload) >= 2*lenSecurity {
-		payload = payload[lenSecurity:]
-	}
 	if len(payload) < lenCode {
-		return "", "", fmt.Errorf("payload of %d characters is shorter than a function code", len(payload))
+		return "", "", "", fmt.Errorf("payload of %d characters is shorter than a function code", len(payload))
 	}
-	return string(payload[:lenCode]), string(payload[lenCode:]), nil
+	code := string(payload[:lenCode])
+	if dataCodes[strings.ToUpper(code)] {
+		return code, "", string(payload[lenCode:]), nil
+	}
+	if len(payload) >= 2*lenSecurity {
+		return string(payload[lenSecurity : lenSecurity+lenCode]), string(payload[:lenSecurity]), string(payload[lenSecurity+lenCode:]), nil
+	}
+	return code, "", string(payload[lenCode:]), nil
+}
+
+// ParseRequest parses a frame and discards the optional serial
+// security code: the stage B gauges ignore it.
+func ParseRequest(b []byte) (functionCode string, data string, err error) {
+	code, _, data, err := ParseSecuredRequest(b)
+	return code, data, err
 }
 
 // BuildResponse builds the computer format response: SOH, the echoed

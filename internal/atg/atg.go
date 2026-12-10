@@ -20,6 +20,7 @@ const (
 	ProfileTLS2      = "tls2"
 	ProfileTLS250    = "tls-250"
 	ProfileFranklin  = "franklin"
+	ProfileTLSHLD    = "tls-hld"
 	defaultProfile   = ProfileTLS2
 	maxRequestBuffer = 1024 // the console buffer is 128 characters; stay generous
 )
@@ -40,23 +41,30 @@ type Gauge struct {
 	active     map[string]gaugeAlarm // tank id -> active alarm
 	history    []alarmRecord         // every occurrence and clear, in order
 	lowLatched map[string]bool       // tank id -> the low condition has fired
+
+	// serialSecurity is the six digit code and serialSecurityOn the
+	// switch state of the HLD console's serial security. The switch
+	// off default keeps every stage B byte identical.
+	serialSecurity   string
+	serialSecurityOn bool
 }
 
 // New builds a gauge on top of the station core and the virtual
 // clock. An unknown profile falls back to the default profile.
 func New(c *core.Station, clk *clock.Clock, profile string) *Gauge {
 	switch profile {
-	case ProfileTLS2, ProfileTLS250, ProfileFranklin:
+	case ProfileTLS2, ProfileTLS250, ProfileFranklin, ProfileTLSHLD:
 	default:
 		profile = defaultProfile
 	}
 	g := &Gauge{
-		core:         c,
-		clk:          clk,
-		profile:      profile,
-		productCodes: map[string]byte{},
-		active:       map[string]gaugeAlarm{},
-		lowLatched:   map[string]bool{},
+		core:           c,
+		clk:            clk,
+		profile:        profile,
+		productCodes:   map[string]byte{},
+		active:         map[string]gaugeAlarm{},
+		lowLatched:     map[string]bool{},
+		serialSecurity: defaultSerialSecurity,
 	}
 	for i, p := range c.Doc().Products {
 		if i < 26 {
@@ -71,6 +79,20 @@ func New(c *core.Station, clk *clock.Clock, profile string) *Gauge {
 
 // Profile is the gauge's profile name.
 func (g *Gauge) Profile() string { return g.profile }
+
+// SetSecurity arms the HLD console's serial security switch with a
+// six digit code; an empty code opens the switch again. The code
+// itself can still be changed over the wire with S50400.
+func (g *Gauge) SetSecurity(code string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if code == "" {
+		g.serialSecurityOn = false
+		return
+	}
+	g.serialSecurity = code
+	g.serialSecurityOn = true
+}
 
 // Serve listens on addr and serves the serial protocol.
 func (g *Gauge) Serve(addr string) error {
@@ -136,9 +158,12 @@ func (g *Gauge) Handle(request []byte) []byte {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.syncAlarms()
-	code, data, err := ParseRequest(request)
+	code, security, data, err := ParseSecuredRequest(request)
 	if err != nil {
 		return nil
+	}
+	if g.profile == ProfileTLSHLD {
+		return g.handleHLD(code, security, data)
 	}
 	if data != "" {
 		// The implemented inquire and control codes carry no data
