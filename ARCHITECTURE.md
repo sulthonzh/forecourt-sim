@@ -10,7 +10,7 @@ proves it.
 ## The shape
 
 ```
-cmd/forecourt-sim        the binary; subcommands: station, controller,
+cmd/forecourt-sim        the binary; subcommands: station, fcc,
                           dispenser, payment, printer, recorder, replay
 internal/cli              flags, validation, wiring
 internal/app              the station assembly: listeners, engines,
@@ -23,14 +23,20 @@ internal/atg              the tank gauge (the Veeder-Root serial
 internal/dispenser        the dispenser surface (NDJSON contract)
 internal/payment          the payment terminal surface and dialogs
 internal/printer          the ESC/POS printer subset
+internal/server           the shared NDJSON device server: framing
+                          and the per-listener connection caps
 internal/core             the station truth: stock, prices, ledger
 internal/fp               the fuelling-point state machine
-internal/control          the control plane (HTTP, separate listener)
+internal/control          the control plane (HTTP, separate
+                          listener; rate limiting and /metrics)
 internal/clock            the deterministic virtual clock
-internal/recording        the recording proxy and the replay engine
+internal/recording        the recording proxy, its circuit breaker
+                          and the replay engine
 internal/oracle           the independent stock verification
 internal/contract         the message types mirroring the schemas
 internal/jsonschema       the schema validator
+internal/metrics          the hand-rolled Prometheus-text renderer
+internal/oplog            the JSON-lines operation log
 internal/style            the guard tests: characters, imports, dials
 internal/profiles         the 51 cited vendor profiles
 contracts/v1              the wire schemas and examples
