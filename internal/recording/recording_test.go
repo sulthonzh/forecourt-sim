@@ -463,6 +463,80 @@ func TestMetricsScrapeLeavesTranscriptByteIdentical(t *testing.T) {
 	}
 }
 
+// TestRateLimitedRejectionStaysOutOfTranscript: a 429 answered
+// through the real control listener with recording on writes no
+// transcript record: the rejection returns before the recording
+// wrappers, while the admitted requests record their pairs.
+func TestRateLimitedRejectionStaysOutOfTranscript(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.ndjson")
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0, Record: path,
+		ControlRateLimit: 1,
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// hammer past the burst: the client reuses its keep-alive
+	// connection, so the per-connection bucket runs dry and the
+	// plane answers 429 with the rate_limited code
+	client := &http.Client{}
+	var rejected bool
+	for i := 0; i < 12; i++ {
+		resp, err := client.Get("http://" + st.Addresses()["control"] + "/healthz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			rejected = true
+			if !strings.Contains(string(b), "rate_limited") {
+				t.Fatalf("the 429 body must carry the rate_limited code: %s", b)
+			}
+		}
+	}
+	if !rejected {
+		t.Fatal("the hammering must meet at least one 429")
+	}
+	cancel()
+	<-done
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"ctl_req"`) {
+		t.Fatalf("the admitted requests must record their pairs:\n%s", raw)
+	}
+	if strings.Contains(string(raw), "rate_limited") || strings.Contains(string(raw), `"status":429`) {
+		t.Fatalf("the rejection must never reach the transcript:\n%s", raw)
+	}
+}
+
 // logCapture hands every operation log line to a channel.
 type logCapture struct{ ch chan string }
 

@@ -188,6 +188,13 @@ a human can read.
 - The recorder proxy's transcript records carry a hard-coded
   connection ordinal (1): the proxy records one logical connection
   ordinal, not per-client ordinals.
+- A killed station writes no end record: the cli installs no signal
+  handler, so only a cancelled context ends Serve and closes the
+  transcript.
+- Events emitted with zero subscribers are recorded only on replay,
+  not live: the live fcc surface writes one transcript record per
+  subscriber sink, so an event with no subscriber writes none, while
+  the replay engine records one fcc_out record per event regardless.
 
 ## Open-source practices
 

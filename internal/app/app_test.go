@@ -747,3 +747,27 @@ func TestControlRateLimitWiresTheLimiter(t *testing.T) {
 		t.Fatalf("Retry-After must be whole seconds, got %q", got)
 	}
 }
+
+// TestControlIndexBodyIsStable: GET / answers the endpoint index over
+// the real control listener; the exact bytes are pinned, so any
+// change to the index is deliberate.
+func TestControlIndexBodyIsStable(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	resp, err := http.Get("http://" + st.Addresses()["control"] + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET / must answer 200, got %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"endpoints":["/healthz","/station","/clock","/devices","/actions","/faults","/scenarios","/snapshots","/reset","/oracle","/recordings"]}` + "\n"
+	if string(b) != want {
+		t.Fatalf("the GET / index body must stay byte-stable:\nwant %q\ngot  %q", want, string(b))
+	}
+}
