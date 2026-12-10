@@ -218,3 +218,71 @@ func TestNewNormalizesProfile(t *testing.T) {
 		t.Fatalf("an unknown profile must fall back to tls2, got %q", got)
 	}
 }
+
+// TestObserverSeesUnknownCodeAndBufferOverflow: the observer receives
+// unknown_code for every fixed 9999 answer (the dispatch fallback, the
+// data guard, the HLD unrecognized request) and buffer_overflow when
+// the receive buffer overflows without ETX; Connections tracks the one
+// connection the console serves at a time.
+func TestObserverSeesUnknownCodeAndBufferOverflow(t *testing.T) {
+	g := newGauge(t)
+	var events []string
+	g.SetObserver(func(event string) { events = append(events, event) })
+
+	// the dispatch fallback answers the fixed error frame
+	if got := g.Handle([]byte{SOH, 'I', '9', '9', '9', '9', '9', ETX}); got == nil {
+		t.Fatal("an unknown function code must answer the fixed error frame")
+	}
+	// a frame that carries data on a non-HLD profile is not an
+	// implemented inquire
+	if got := g.Handle([]byte{SOH, 'I', '1', '0', '1', '0', '0', 'X', ETX}); got == nil {
+		t.Fatal("a data-carrying frame must answer the fixed error frame")
+	}
+	// the tls-hld profile: an unrecognized request answers the bare
+	// 9999 frame
+	st, err := core.Load(stationDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hld := New(st, clock.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2027), ProfileTLSHLD)
+	hld.SetObserver(func(event string) { events = append(events, event) })
+	if got := hld.Handle([]byte{SOH, 'I', '2', '9', '9', '0', '0', ETX}); got == nil {
+		t.Fatal("an unrecognized HLD request must answer the bare error frame")
+	}
+
+	// the receive buffer: a flood without ETX overflows and drops the
+	// connection
+	addr, stop := startGauge(t, g)
+	defer stop()
+	if got := g.Connections(); got != 0 {
+		t.Fatalf("no connection is served yet, got %d", got)
+	}
+	conn := dialGauge(t, addr)
+	deadline := time.Now().Add(3 * time.Second)
+	for g.Connections() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection must be served")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if _, err := conn.Write(bytes.Repeat([]byte{'x'}, 1100)); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	for {
+		if _, err := conn.Read(buf); err != nil {
+			break
+		}
+	}
+	for g.Connections() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the dropped connection must release the port")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	if len(events) != 4 || events[0] != "unknown_code" || events[1] != "unknown_code" ||
+		events[2] != "unknown_code" || events[3] != "buffer_overflow" {
+		t.Fatalf("the observer must see three unknown_code then buffer_overflow, got %v", events)
+	}
+}

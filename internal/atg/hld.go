@@ -35,6 +35,7 @@ func (g *Gauge) handleHLD(code, security, data string) []byte {
 			}
 		}
 	}
+	g.notify("unknown_code")
 	return BuildHLDErrorResponse()
 }
 

@@ -47,6 +47,15 @@ type Gauge struct {
 	// off default keeps every stage B byte identical.
 	serialSecurity   string
 	serialSecurityOn bool
+
+	// obsMu guards observer and conns separately from mu: Handle
+	// holds mu through dispatch and the observer fires from inside
+	// it. The observer receives unknown_code and buffer_overflow;
+	// conns counts the served connection (zero or one: the console
+	// serves one host at a time).
+	obsMu    sync.Mutex
+	observer func(event string)
+	conns    int
 }
 
 // New builds a gauge on top of the station core and the virtual
@@ -94,6 +103,33 @@ func (g *Gauge) SetSecurity(code string) {
 	g.serialSecurityOn = true
 }
 
+// SetObserver installs the anomaly observer: it receives
+// unknown_code and buffer_overflow. A nil observer (the default)
+// removes it.
+func (g *Gauge) SetObserver(fn func(event string)) {
+	g.obsMu.Lock()
+	g.observer = fn
+	g.obsMu.Unlock()
+}
+
+// Connections is how many connections the console serves right now:
+// zero or one, the real console serves one host on one port.
+func (g *Gauge) Connections() int {
+	g.obsMu.Lock()
+	defer g.obsMu.Unlock()
+	return g.conns
+}
+
+// notify hands one anomaly event to the observer.
+func (g *Gauge) notify(event string) {
+	g.obsMu.Lock()
+	fn := g.observer
+	g.obsMu.Unlock()
+	if fn != nil {
+		fn(event)
+	}
+}
+
 // Serve listens on addr and serves the serial protocol.
 func (g *Gauge) Serve(addr string) error {
 	l, err := net.Listen("tcp", addr)
@@ -122,6 +158,14 @@ func (g *Gauge) ServeOn(l net.Listener) error {
 // connection (the console's receive buffer is finite too).
 func (g *Gauge) serveConn(c net.Conn) {
 	defer func() { _ = c.Close() }()
+	g.obsMu.Lock()
+	g.conns++
+	g.obsMu.Unlock()
+	defer func() {
+		g.obsMu.Lock()
+		g.conns--
+		g.obsMu.Unlock()
+	}()
 	r := bufio.NewReader(c)
 	var buf []byte
 	for {
@@ -144,6 +188,7 @@ func (g *Gauge) serveConn(c net.Conn) {
 			continue
 		}
 		if len(buf) > maxRequestBuffer {
+			g.notify("buffer_overflow")
 			return
 		}
 	}
@@ -168,6 +213,7 @@ func (g *Gauge) Handle(request []byte) []byte {
 	if data != "" {
 		// The implemented inquire and control codes carry no data
 		// field; a frame that does is not one of them.
+		g.notify("unknown_code")
 		return BuildErrorResponse()
 	}
 	return g.dispatch(code)
@@ -182,6 +228,7 @@ func (g *Gauge) dispatch(code string) []byte {
 	if resp := g.answer(upperCode(code), computer); resp != nil {
 		return resp
 	}
+	g.notify("unknown_code")
 	return BuildErrorResponse()
 }
 
