@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "printer.json",
+  "$defs": {
+    "receipt": {
+      "type": "object", "additionalProperties": false, "required": ["receipt_id", "lines", "cuts", "bytes"],
+      "properties": {"receipt_id": {"type": "integer", "minimum": 1}, "lines": {"type": "array", "items": {"type": "string"}}, "cuts": {"type": "integer", "minimum": 0}, "bytes": {"type": "integer", "minimum": 0}}
+    },
+    "printerStatus": {
+      "type": "object", "additionalProperties": false, "required": ["state", "receipts", "lines", "cuts", "unknown_commands"],
+      "properties": {"state": {"enum": ["online", "offline"]}, "receipts": {"type": "integer", "minimum": 0}, "lines": {"type": "integer", "minimum": 0}, "cuts": {"type": "integer", "minimum": 0}, "unknown_commands": {"type": "integer", "minimum": 0}}
+    }
+  }
+}

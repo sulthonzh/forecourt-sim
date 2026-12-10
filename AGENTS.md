@@ -7,9 +7,10 @@ gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
 ## Hard rules
 - Go 1.23+, standard library only. No third-party imports, no CGO, no
   native dependencies. Adding a dependency means reverting it.
-- Builds and tests run ONLY in containers on the remote engine (docker
-  context svr1), never with a host toolchain. Pipe the tree in:
-  tar -c --exclude .git . | docker --context svr1 run -i --rm
+- Builds and tests run ONLY in containers (docker), never with a host
+  toolchain. The Makefile ENGINE variable selects the docker context;
+  the default is the local context. Pipe the tree in:
+  tar -c --exclude .git . | docker run -i --rm
   golang:1.25-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
   go test ./...'. Use git archive HEAD to verify committed state.
 - Test first: see every package's tests red before the implementation
@@ -25,4 +26,24 @@ gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
   chore:), micro commits, one verified increment each, pushed when green.
 - Vendor facts live in profiles/ as data with citations. Never copy
   vendor text into code or docs; quote nothing from a vendor document.
-- The repository stays private until the founder publishes it.
+- The repository stays private until the founder decides to publish.
+
+## Publication
+Publishing the repository is the founder's call. Merge the stage
+branch while the repository is still private, then: retire the runner
+registration and confirm the repository's runner list is empty, then
+flip visibility, then merge the runner switch. That order never leaves
+the engine reachable from a public repository and never spends hosted
+minutes on a private one.
+
+The steps in that order:
+- retire the self-hosted runner registration for this repository
+  (unregister it from the engine). With no runner listening for this
+  repository, no workflow file a fork ships can ever land on the
+  engine, whatever it declares;
+- the runner switch, merged after the visibility flip: every CI job
+  moves from the self-hosted runner list to ubuntu-latest, and
+  .github/actionlint.yaml drops the self-hosted runner label pin.
+  Public repositories ride the hosted minutes, and the engine runners
+  must never serve pull requests from a public repository, because a
+  fork carries its own workflow file.

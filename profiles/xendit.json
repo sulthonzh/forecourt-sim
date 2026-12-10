@@ -1,0 +1,34 @@
+{
+  "id": "xendit",
+  "vendor": "Xendit",
+  "device": "QR codes API",
+  "class": "payment_gateway",
+  "transport": [
+    {
+      "name": "http",
+      "kind": "tcp",
+      "parameters": {
+        "endpoint": "POST /qr_codes",
+        "required": "callback_url",
+        "types": "static and dynamic"
+      },
+      "source": {
+        "doc": "Xendit QR Codes API reference",
+        "locator": "qr codes endpoints",
+        "url": "https://archive.developers.xendit.co/api-reference/qr-codes"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "QR codes are created with POST /qr_codes with static and dynamic types and a mandatory callback_url; a simulate-payment endpoint completes payments in test mode",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Xendit QR Codes API reference",
+        "locator": "qr codes endpoints",
+        "url": "https://archive.developers.xendit.co/api-reference/qr-codes"
+      }
+    }
+  ],
+  "status": "data-only"
+}

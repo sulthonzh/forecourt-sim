@@ -1,0 +1,71 @@
+{
+  "id": "invenco-icf-p2828",
+  "vendor": "Invenco by GVR",
+  "device": "Controller for Forecourt P-2828",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "serial ports",
+      "kind": "rs232",
+      "parameters": {
+        "ports": "4 x RS-232"
+      },
+      "source": {
+        "doc": "Controller for Forecourt flyer P-2828, Gilbarco portal document 11335",
+        "locator": "interface list",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11335"
+      }
+    },
+    {
+      "name": "ethernet",
+      "kind": "tcp",
+      "parameters": {
+        "ports": "Ethernet"
+      },
+      "source": {
+        "doc": "Controller for Forecourt flyer P-2828, Gilbarco portal document 11335",
+        "locator": "interface list",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11335"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Software-only option installs on any Windows PC; the dispenser protocols listed are Gilbarco AU/US current loop, Dresser Wayne US current loop, Dresser Wayne DART, PEC and Tatsuno",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Controller for Forecourt flyer P-2828, Gilbarco portal document 11335",
+        "locator": "dispenser protocol list",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11335"
+      }
+    },
+    {
+      "claim": "The FlexPay 6 pump interface board guide adds that with the board installed the computer sees it as a COM port",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "FlexPay 6 P1-100 D-CL guide MDE-5843A, Gilbarco portal document 11738",
+        "locator": "installation notes",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11738"
+      }
+    },
+    {
+      "claim": "The FlexPay 6 printer troubleshooting guide covers the receipt printers of the G6-300 and G6-400 outdoor payment terminals with a five-state fault taxonomy: paper not feeding while the motor turns, paper feeding but not printing, paper feeding issues on the G6-300, suspected paper jam on the G6-400, and thermal head cover open on the G6-400; faults escalate to support when paper cannot be removed safely, the mechanism appears damaged or jams repeat",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A",
+        "locator": "problem sections, pp. 6-15",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=12399"
+      }
+    },
+    {
+      "claim": "The same guide names the consumable, a 57 mm wide, 110 mm diameter, 80 gsm outdoor thermal roll (part CP0002) mounted with the thermal coating in the correct orientation, and checks the G6-400 printer power at 24 V across a main and a secondary printer cable; no printer command set, error codes or host messaging is published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A",
+        "locator": "paper specification and power checks, pp. 2, 9, 11",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=12399"
+      }
+    }
+  ],
+  "status": "data-only"
+}

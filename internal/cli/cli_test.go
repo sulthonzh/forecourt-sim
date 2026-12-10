@@ -1,0 +1,285 @@
+package cli
+
+import (
+	"flag"
+	"strings"
+	"testing"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+)
+
+func stderrOf(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := stderrWriter
+	var sb strings.Builder
+	setStderr(&sb)
+	defer setStderr(orig)
+	fn()
+	return sb.String()
+}
+
+func TestRunEmptyArgsPrintsUsage(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code = Run([]string{}) })
+	if code != 2 {
+		t.Fatalf("want 2, got %d", code)
+	}
+	if !strings.Contains(out, "usage: forecourt-sim") || !strings.Contains(out, "station") {
+		t.Fatalf("want the usage text, got %q", out)
+	}
+}
+
+func TestRunUnknownSubcommand(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code = Run([]string{"bogus"}) })
+	if code != 2 {
+		t.Fatalf("want 2, got %d", code)
+	}
+	if !strings.Contains(out, `unknown subcommand "bogus"`) {
+		t.Fatalf("want the unknown subcommand message, got %q", out)
+	}
+}
+
+func TestReplayNeedsTranscript(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runReplay([]string{}) })
+	if code != 2 {
+		t.Fatalf("want 2, got %d", code)
+	}
+	if !strings.Contains(out, "-transcript") {
+		t.Fatalf("want the -transcript message, got %q", out)
+	}
+}
+
+func TestStationMissingConfigFails(t *testing.T) {
+	var code int
+	var err error
+	out := stderrOf(t, func() { code, err = runStation([]string{"-config", "/nonexistent-station.json"}) })
+	_ = out
+	if code != 1 {
+		t.Fatalf("want 1, got %d", code)
+	}
+	if err == nil || !strings.Contains(err.Error(), "/nonexistent-station.json") {
+		t.Fatalf("want the config error text, got %v", err)
+	}
+}
+
+// TestServeRejectsBadFlagValues: the clock mode, clock speed and fill
+// mode flags accept only the documented values; a bad value exits 2
+// with a message naming the flag.
+func TestServeRejectsBadFlagValues(t *testing.T) {
+	cases := []struct {
+		args []string
+		flag string
+	}{
+		{args: []string{"-clock-mode", "turbo"}, flag: "clock-mode"},
+		{args: []string{"-clock-mode", ""}, flag: "clock-mode"},
+		{args: []string{"-clock-speed", "0.05"}, flag: "clock-speed"},
+		{args: []string{"-clock-speed", "101"}, flag: "clock-speed"},
+		{args: []string{"-clock-speed", "-1"}, flag: "clock-speed"},
+		{args: []string{"-fill-mode", "warp"}, flag: "fill-mode"},
+	}
+	for _, tc := range cases {
+		var code int
+		out := stderrOf(t, func() { code, _ = runStation(tc.args) })
+		if code != 2 {
+			t.Fatalf("%v: want exit 2, got %d", tc.args, code)
+		}
+		if !strings.Contains(out, "-"+tc.flag) {
+			t.Fatalf("%v: the message must name the flag, got %q", tc.args, out)
+		}
+	}
+}
+
+// TestValidateFlagsAcceptsDocumentedValues: every documented value
+// passes and the zero struct (unset flags) passes too.
+func TestValidateFlagsAcceptsDocumentedValues(t *testing.T) {
+	good := []listenFlags{
+		{clockMode: "real", speed: 1.0, fillMode: "realtime"},
+		{clockMode: "manual", speed: 100, fillMode: "instant"},
+		{clockMode: "real", speed: 0.1, fillMode: "realtime"},
+	}
+	for _, l := range good {
+		if err := validateFlags(l); err != nil {
+			t.Fatalf("%+v: unexpected error %v", l, err)
+		}
+	}
+}
+
+func TestEveryDefaultAddressBindsLoopback(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	for _, name := range []string{"fcc-addr", "dispenser-addr", "payment-addr", "printer-addr", "control-addr"} {
+		got := fs.Lookup(name).DefValue
+		if !strings.HasPrefix(got, "127.0.0.1:") {
+			t.Fatalf("%s default %q must bind the loopback interface", name, got)
+		}
+	}
+	// every component listener: its device address and its own
+	// control-plane address default to loopback
+	for name, c := range components {
+		var cl listenFlags
+		cfs := componentFlagSet(name, &cl)
+		for _, flagName := range []string{"addr", "control-addr"} {
+			got := cfs.Lookup(flagName).DefValue
+			if !strings.HasPrefix(got, "127.0.0.1:") {
+				t.Fatalf("%s %s default %q must bind the loopback interface", name, flagName, got)
+			}
+		}
+		if got := cfs.Lookup("addr").DefValue; got != c.devAddr {
+			t.Fatalf("%s default %q must be its loopback address %s", name, got, c.devAddr)
+		}
+	}
+	// the recorder proxy listens on loopback too
+	rfs, _ := recorderFlagSet()
+	if got := rfs.Lookup("listen").DefValue; !strings.HasPrefix(got, "127.0.0.1:") {
+		t.Fatalf("recorder -listen default %q must bind the loopback interface", got)
+	}
+}
+
+func TestOptionsRoutesTheComponentAddress(t *testing.T) {
+	l := listenFlags{addr: "127.0.0.1:17999", ctlAddr: "127.0.0.1:17101"}
+	o := l.options(app.ComponentPayment)
+	if o.Listen.Payment != "127.0.0.1:17999" {
+		t.Fatalf("payment address: %q", o.Listen.Payment)
+	}
+	if o.Listen.FCC != "" {
+		t.Fatalf("the fcc listener must stay empty in payment mode: %q", o.Listen.FCC)
+	}
+	if o.Listen.Control != "127.0.0.1:17101" {
+		t.Fatalf("control address: %q", o.Listen.Control)
+	}
+}
+
+func TestRecorderNeedsTarget(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runRecorder([]string{}) })
+	if code != 2 {
+		t.Fatalf("want 2, got %d", code)
+	}
+	if !strings.Contains(out, "-target") {
+		t.Fatalf("want the -target message, got %q", out)
+	}
+}
+
+func TestCommonFlagsExist(t *testing.T) {
+	var l listenFlags
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	addCommon(fs, &l)
+	for _, name := range []string{"config", "seed", "clock-mode", "clock-speed", "fill-mode", "scenario", "record", "data"} {
+		if fs.Lookup(name) == nil {
+			t.Errorf("common flag -%s missing", name)
+		}
+	}
+}
+
+// TestStationHasAtgFlags: the gauge flags exist on the station
+// subcommand and resolve the auto address per profile.
+func TestStationHasAtgFlags(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	for _, name := range []string{"atg-addr", "atg-profile"} {
+		if fs.Lookup(name) == nil {
+			t.Fatalf("station flag -%s missing", name)
+		}
+	}
+	if got := fs.Lookup("atg-profile").DefValue; got != "tls2" {
+		t.Fatalf("the gauge profile defaults to tls2, got %q", got)
+	}
+	if got := fs.Lookup("atg-addr").DefValue; got != "auto" {
+		t.Fatalf("the gauge address defaults to auto, got %q", got)
+	}
+}
+
+func TestResolveAtgAddr(t *testing.T) {
+	cases := []struct {
+		profile, addr, want string
+	}{
+		{"tls2", "auto", "127.0.0.1:17040"},
+		{"tls-250", "auto", "127.0.0.1:17040"},
+		{"franklin", "auto", "127.0.0.1:8001"},
+		{"franklin", "127.0.0.1:9000", "127.0.0.1:9000"},
+		{"tls2", "", ""}, // empty disables the gauge
+	}
+	for _, tc := range cases {
+		if got := resolveAtgAddr(tc.profile, tc.addr); got != tc.want {
+			t.Fatalf("resolveAtgAddr(%q, %q): want %q, got %q", tc.profile, tc.addr, tc.want, got)
+		}
+	}
+}
+
+func TestStationRejectsUnknownAtgProfile(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runStation([]string{"-atg-profile", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("want exit 2, got %d", code)
+	}
+	if !strings.Contains(out, "-atg-profile") {
+		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}
+
+func TestAtgFlagsRouteToOptions(t *testing.T) {
+	l := listenFlags{atgAddr: "127.0.0.1:17040", atgProfile: "franklin", ctlAddr: "127.0.0.1:17101"}
+	o := l.options(app.ComponentAll)
+	if o.Listen.ATG != "127.0.0.1:17040" {
+		t.Fatalf("the gauge address must route to the options: %q", o.Listen.ATG)
+	}
+	if o.ATGProfile != "franklin" {
+		t.Fatalf("the gauge profile must route to the options: %q", o.ATGProfile)
+	}
+}
+
+// TestStationHasFscFlags: the fleet controller command line flags
+// exist on the station subcommand: the address defaults to empty (the
+// listener is opt-in) and the session path defaults to ethernet.
+func TestStationHasFscFlags(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	for _, name := range []string{"fsc-addr", "fsc-path"} {
+		if fs.Lookup(name) == nil {
+			t.Fatalf("station flag -%s missing", name)
+		}
+	}
+	if got := fs.Lookup("fsc-addr").DefValue; got != "" {
+		t.Fatalf("the fsc address defaults to empty (off), got %q", got)
+	}
+	if got := fs.Lookup("fsc-path").DefValue; got != "ethernet" {
+		t.Fatalf("the fsc path defaults to ethernet, got %q", got)
+	}
+}
+
+func TestResolveFscAddr(t *testing.T) {
+	cases := []struct{ addr, want string }{
+		{"auto", "127.0.0.1:17050"},
+		{"127.0.0.1:9000", "127.0.0.1:9000"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := resolveFscAddr(tc.addr); got != tc.want {
+			t.Fatalf("resolveFscAddr(%q): want %q, got %q", tc.addr, tc.want, got)
+		}
+	}
+}
+
+func TestStationRejectsUnknownFscPath(t *testing.T) {
+	var code int
+	out := stderrOf(t, func() { code, _ = runStation([]string{"-fsc-path", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("want exit 2, got %d", code)
+	}
+	if !strings.Contains(out, "-fsc-path") {
+		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}
+
+func TestFscFlagsRouteToOptions(t *testing.T) {
+	l := listenFlags{fscAddr: "127.0.0.1:17050", fscPath: "modem", ctlAddr: "127.0.0.1:17101"}
+	o := l.options(app.ComponentAll)
+	if o.Listen.FSC != "127.0.0.1:17050" {
+		t.Fatalf("the fsc address must route to the options: %q", o.Listen.FSC)
+	}
+	if o.FSCPath != "modem" {
+		t.Fatalf("the fsc path must route to the options: %q", o.FSCPath)
+	}
+}

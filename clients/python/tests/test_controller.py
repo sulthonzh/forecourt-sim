@@ -1,0 +1,171 @@
+import json
+import os
+import socket
+import threading
+import unittest
+
+from forecourt_sim import ControllerClient, Envelope, ForecourtError
+
+
+class StubServer:
+    """A threaded NDJSON server asserting the request shape and
+    replying with a fixed response, then a QRIS-style event."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.saw_request: dict = {}
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        first = json.loads(rfile.readline())
+        self.saw_request = first
+        station = {"station_id": "stn-01", "currency": "IDR",
+                   "fuelling_points": [{"id": "FP1"}]}
+        resp = {"v": 1, "type": "response", "id": first.get("id"),
+                "ts": "2027-01-01T00:00:01.000Z",
+                "data": {"ok": True, "result": station}}
+        conn.sendall((json.dumps(resp) + "\n").encode())
+        event = {"v": 1, "type": "event.qris_status", "seq": 1,
+                 "ts": "2027-01-01T00:00:02.000Z",
+                 "data": {"reference": "pay-1", "state": "settled", "amount_minor": 50000}}
+        conn.sendall((json.dumps(event) + "\n").encode())
+        # a second request answered with an error
+        second = json.loads(rfile.readline())
+        err = {"v": 1, "type": "response", "id": second.get("id"),
+               "ts": "2027-01-01T00:00:03.000Z",
+               "data": {"ok": False,
+                        "error": {"code": "unknown_type", "message": "no"}}}
+        conn.sendall((json.dumps(err) + "\n").encode())
+        rfile.close()
+        conn.close()
+        self.sock.close()
+
+
+class InterleavedServer:
+    """A threaded NDJSON server that answers with an unsolicited
+    event BEFORE the response to the pending request: the live
+    station broadcasts every event to every connection."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        for _ in range(2):
+            req = json.loads(rfile.readline())
+            event = {"v": 1, "type": "event.fp_state", "seq": 1,
+                     "ts": "2027-01-01T00:00:00.500Z",
+                     "data": {"fuelling_point": "FP1", "state": "IDLE",
+                              "authorised": False, "suspended": False,
+                              "transaction_pending": False,
+                              "delivered_ml": 0, "amount_minor": 0}}
+            conn.sendall((json.dumps(event) + "\n").encode())
+            resp = {"v": 1, "type": "response", "id": req.get("id"),
+                    "ts": "2027-01-01T00:00:01.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        rfile.close()
+        conn.close()
+        self.sock.close()
+
+
+class TestControllerClient(unittest.TestCase):
+    def test_interleaved_event_before_response(self):
+        stub = InterleavedServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            # each request gets an unrelated broadcast event first; the
+            # client must queue the event and return the matching
+            # response
+            result = client.request("authorise", {"fuelling_point": "FP1"})
+            self.assertEqual(result, {"accepted": True})
+            result = client.request("get_totals", {"nozzle": "FP1.1"})
+            self.assertEqual(result, {"accepted": True})
+            # next_event prefers the queue before blocking on the socket
+            event = client.next_event()
+            self.assertEqual(event.type, "event.fp_state")
+            # the remaining queued events are readable
+            events = client.take_events()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0].type, "event.fp_state")
+
+    def test_stub_exchange(self):
+        stub = StubServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            station = client.get_station()
+            self.assertEqual(station["station_id"], "stn-01")
+            # the request shape: version, type, id and the schema
+            # required ts on every envelope
+            self.assertEqual(stub.saw_request["v"], 1)
+            self.assertEqual(stub.saw_request["type"], "request.get_station")
+            self.assertTrue(stub.saw_request["id"])
+            self.assertTrue(stub.saw_request["ts"])
+
+            event = client.next_event()
+            self.assertIsInstance(event, Envelope)
+            self.assertEqual(event.type, "event.qris_status")
+            self.assertEqual(event.data["state"], "settled")
+
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("bogus_thing", {})
+            self.assertEqual(ctx.exception.code, "unknown_type")
+
+
+class AuthoriseStubServer:
+    """A threaded NDJSON server that records two authorise payloads
+    and answers each with a plain acceptance."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.payloads: list[dict] = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        for _ in range(2):
+            req = json.loads(rfile.readline())
+            self.payloads.append(req.get("data", {}))
+            resp = {"v": 1, "type": "response", "id": req.get("id"),
+                    "ts": "2027-01-01T00:00:01.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        rfile.close()
+        conn.close()
+        self.sock.close()
+
+
+class TestAuthoriseUserId(unittest.TestCase):
+    def test_authorise_user_id_optional(self):
+        stub = AuthoriseStubServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            client.authorise("FP1", "cashier-7")
+            # the schema allows an authorise without a user id; the
+            # client must omit the key, because an empty string would
+            # violate the id schema (minLength 1)
+            client.authorise("FP1")
+        self.assertEqual(stub.payloads[0]["user_id"], "cashier-7")
+        self.assertNotIn("user_id", stub.payloads[1])
+
+
+@unittest.skipUnless(os.environ.get("FORECOURT_SIM_STATION"), "needs a live station")
+class TestLiveStation(unittest.TestCase):
+    def test_live_exchange(self):
+        host, _, port = os.environ["FORECOURT_SIM_STATION"].partition(":")
+        with ControllerClient(host, int(port)) as client:
+            station = client.get_station()
+            self.assertEqual(station["currency"], "IDR")
+            event = client.next_event()
+            self.assertTrue(event.type.startswith("event."))

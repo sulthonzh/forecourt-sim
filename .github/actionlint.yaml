@@ -1,0 +1,3 @@
+self-hosted-runner:
+  # the CI farm runners on the engine carry this routing label
+  labels: ["svr1"]

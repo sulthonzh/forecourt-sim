@@ -1,0 +1,50 @@
+{
+  "id": "opw-integra",
+  "vendor": "OPW",
+  "device": "SiteSentinel Integra 100 and 500 tank gauges",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "pos",
+      "kind": "unspecified",
+      "parameters": {
+        "note": "industry standard third-party POS protocol, unnamed"
+      },
+      "source": {
+        "doc": "OPW product notices page",
+        "locator": "SiteSentinel Integra end of life notice",
+        "url": "https://www.doverfuelingsolutions.com/na/en/legal-pages/product-notices.html"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Integra 100 and 500 reached end of sale on 2024-04-23 and end of support on 2025-04-23; the direct replacements are the ProGauge MagLink LX consoles",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "OPW product notices page",
+        "locator": "SiteSentinel Integra end of life notice",
+        "url": "https://www.doverfuelingsolutions.com/na/en/legal-pages/product-notices.html"
+      }
+    },
+    {
+      "claim": "Within the same SiteSentinel console line, the iSite configuration manual maps console services to ports: a Petro-Net host service on the RS-485 or RS-422 serial port or on the LAN, and POS and pump interface protocols (PV4, TLS-250, TLS-350, SCP-350, Smith, plus Gilbarco block and Wayne IDPOS) on serial ports 1 to 4, internal modems, or LAN/WAN TCP listeners",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "SiteSentinel iSite Configuration Manual M1601 Rev 2",
+        "locator": "communications sections 10.3 to 10.6, pp. 58-61",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-obsolete-manuals/m1601_sitesentinel_isite_configuration_manual.pdf?Status=Master&sfvrsn=8a7b767d_8"
+      }
+    },
+    {
+      "claim": "The published SiteSentinel TCP listener ports in that manual: SCP-350 on 2377, TLS-350 on 2374, TLS-250 on 2375, PV4 on 2372, Gilbarco block on 2373 and Wayne IDPOS on 35555 for the POS mapping, with the PV4 pump interface on 2472; none of the mapped protocols publishes its message format in that manual, and the factory serial defaults are selectable but never printed",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "SiteSentinel iSite Configuration Manual M1601 Rev 2",
+        "locator": "POS and pump interface port mappings, pp. 60, 109, 113",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-obsolete-manuals/m1601_sitesentinel_isite_configuration_manual.pdf?Status=Master&sfvrsn=8a7b767d_8"
+      }
+    }
+  ],
+  "status": "data-only"
+}

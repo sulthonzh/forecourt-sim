@@ -1,0 +1,32 @@
+{
+  "id": "tominaga",
+  "vendor": "Tominaga",
+  "device": "dispenser link (Tominaga)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "protocol 141",
+      "kind": "unspecified",
+      "parameters": {
+        "rate": "not captured"
+      },
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Listed as protocol 141 in the Technotrade dispenser protocol list; the bit rate is not captured in the guide",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "status": "data-only"
+}

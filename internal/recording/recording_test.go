@@ -1,0 +1,363 @@
+package recording_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/recording"
+	"github.com/sulthonzh/forecourt-sim/internal/server"
+)
+
+// runRecorded boots a station with recording on, runs a scripted
+// session (controller request, dispenser request, payment request, a
+// printer exchange and control calls), stops it and returns the
+// transcript lines.
+func runRecorded(t *testing.T) []string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.ndjson")
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0,
+		Record: path,
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// controller exchange
+	fccAddr := st.Addresses()["fcc"]
+	conn, err := net.Dial("tcp", fccAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := contract.Envelope{V: 1, Type: "request.get_station", ID: "r1", Ts: "2027-01-01T00:00:01.000Z", Data: json.RawMessage(`{}`)}
+	if err := server.WriteFrame(conn, req); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(conn)
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := server.ReadFrame(r); err != nil {
+		t.Fatal(err)
+	}
+
+	// dispenser exchange
+	dconn, err := net.Dial("tcp", st.Addresses()["dispenser"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dreq := contract.Envelope{V: 1, Type: "request.get_status", ID: "d1", Ts: "2027-01-01T00:00:02.000Z", Data: json.RawMessage(`{"dispenser":"FP1"}`)}
+	if err := server.WriteFrame(dconn, dreq); err != nil {
+		t.Fatal(err)
+	}
+	_ = dconn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := server.ReadFrame(bufio.NewReader(dconn)); err != nil {
+		t.Fatal(err)
+	}
+
+	// payment exchange
+	pconn, err := net.Dial("tcp", st.Addresses()["payment"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	preq := contract.Envelope{V: 1, Type: "request.sale", ID: "p1", Ts: "2027-01-01T00:00:03.000Z",
+		Data: json.RawMessage(`{"reference":"pay-1","amount_minor":100000,"currency":"IDR","method":"card"}`)}
+	if err := server.WriteFrame(pconn, preq); err != nil {
+		t.Fatal(err)
+	}
+	_ = pconn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := server.ReadFrame(bufio.NewReader(pconn)); err != nil {
+		t.Fatal(err)
+	}
+
+	// printer exchange: init, one line, cut
+	pbytes := append([]byte{0x1B, 0x40}, append([]byte("FORECOURT SIM\n"), 0x1D, 0x56, 0x00)...)
+	pc, err := net.Dial("tcp", st.Addresses()["printer"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pc.Write(pbytes); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	pc.Close()
+
+	// control calls
+	router := st.ControlRouter()
+	router.Get("/healthz")
+	ms := int64(1000)
+	router.Post("/clock", mustJSON(t, contract.ClockInput{AdvanceMS: &ms}))
+
+	conn.Close()
+	dconn.Close()
+	pconn.Close()
+	time.Sleep(100 * time.Millisecond)
+
+	// stop the station: the end record is written at shutdown
+	cancel()
+	<-done
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func decodeLines(t *testing.T, lines []string) []contract.TranscriptRecord {
+	t.Helper()
+	var out []contract.TranscriptRecord
+	for _, line := range lines {
+		var rec contract.TranscriptRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("line %q: %v", line, err)
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+
+func TestTranscriptShapeAndReplay(t *testing.T) {
+	lines := runRecorded(t)
+	recs := decodeLines(t, lines)
+	if recs[0].Kind != "header" {
+		t.Fatalf("first record must be the header, got %s", recs[0].Kind)
+	}
+	if recs[0].Seed == nil || *recs[0].Seed != 2027 || recs[0].Config == nil {
+		t.Fatalf("header carries seed and config: %+v", recs[0])
+	}
+	if recs[len(recs)-1].Kind != "end" {
+		t.Fatalf("last record must be end, got %s", recs[len(recs)-1].Kind)
+	}
+	// every request has a matching response record
+	requests := map[string]bool{}
+	responses := map[string]bool{}
+	for _, rec := range recs {
+		switch rec.Kind {
+		case "fcc_in", "disp_in", "pay_in":
+			var env contract.Envelope
+			if err := json.Unmarshal(rec.Msg, &env); err != nil {
+				t.Fatal(err)
+			}
+			requests[env.ID] = true
+		case "fcc_out", "disp_out", "pay_out":
+			var env contract.Envelope
+			if err := json.Unmarshal(rec.Msg, &env); err != nil {
+				t.Fatal(err)
+			}
+			if env.Type == "response" {
+				responses[env.ID] = true
+			}
+		}
+	}
+	for id := range requests {
+		if !responses[id] {
+			t.Fatalf("request %s has no response record", id)
+		}
+	}
+	// a printer exchange is in the transcript
+	printerIn, printerOut := false, false
+	for _, rec := range recs {
+		switch rec.Kind {
+		case "printer_in":
+			raw, err := base64.StdEncoding.DecodeString(rec.Raw)
+			if err != nil || len(raw) == 0 {
+				t.Fatalf("printer_in carries base64 raw: %v", err)
+			}
+			printerIn = true
+		case "printer_out":
+			printerOut = true
+		}
+	}
+	if !printerIn || !printerOut {
+		t.Fatalf("printer exchange missing: in %t out %t", printerIn, printerOut)
+	}
+
+	// replay: 0 mismatched
+	rep, err := recording.ReplayFile(pathOf(t, lines))
+	if err != nil && rep.Outputs == 0 {
+		t.Fatal(err)
+	}
+	if rep.Mismatched != 0 {
+		t.Fatalf("replay must match: %+v", rep)
+	}
+}
+
+func pathOf(t *testing.T, lines []string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "t.ndjson")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestShuffledLinesStillReplay(t *testing.T) {
+	lines := runRecorded(t)
+	if len(lines) < 5 {
+		t.Fatalf("transcript too short: %d", len(lines))
+	}
+	// shuffle everything except the first (header) and last (end)
+	mid := lines[1 : len(lines)-1]
+	for i := len(mid) - 1; i > 0; i-- {
+		j := (i * 7) % (i + 1)
+		mid[i], mid[j] = mid[j], mid[i]
+	}
+	shuffled := append([]string{lines[0]}, append(mid, lines[len(lines)-1])...)
+	path := pathOf(t, shuffled)
+	rep, err := recording.ReplayFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Mismatched != 0 {
+		t.Fatalf("shuffled replay must still match (replay sorts by ts then seq): %+v", rep)
+	}
+}
+
+func TestFlippedByteReportsExactlyOneMismatch(t *testing.T) {
+	lines := runRecorded(t)
+	// flip one byte inside a recorded fcc_out response line
+	for i, line := range lines {
+		if strings.Contains(line, `"type":"response"`) && strings.Contains(line, `"id":"r1"`) {
+			lines[i] = strings.Replace(line, `"ok":true`, `"ok":false`, 1)
+			break
+		}
+	}
+	path := pathOf(t, lines)
+	rep, err := recording.ReplayFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Mismatched != 1 {
+		t.Fatalf("flipping one recorded output byte must report exactly 1 mismatch, got %+v", rep)
+	}
+}
+
+func TestProxyRecordsBothDirections(t *testing.T) {
+	// an echo target
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				for {
+					frame, err := server.ReadFrame(r)
+					if err != nil {
+						return
+					}
+					if err := server.WriteFrame(c, frame); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+
+	// pre-bind a port to know it, drop it, and start the proxy on it
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := l.Addr().String()
+	l.Close()
+
+	dir := t.TempDir()
+	out := filepath.Join(dir, "proxy.ndjson")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, perr := recording.Proxy(ctx, known, up.Addr().String(), out, "fcc")
+		done <- perr
+	}()
+	time.Sleep(100 * time.Millisecond)
+	c, err := net.Dial("tcp", known)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	env := contract.Envelope{V: 1, Type: "request.get_station", ID: "e1", Ts: "2027-01-01T00:00:00.000Z", Data: json.RawMessage(`{}`)}
+	if err := server.WriteFrame(c, env); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	got, err := server.ReadFrame(bufio.NewReader(c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "e1" {
+		t.Fatalf("echo: %+v", got)
+	}
+	c.Close()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-done
+
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var ins, outs int
+	for _, line := range lines {
+		var rec contract.TranscriptRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatal(err)
+		}
+		switch rec.Kind {
+		case "fcc_in":
+			ins++
+		case "fcc_out":
+			outs++
+		}
+	}
+	if ins < 1 || outs < 1 {
+		t.Fatalf("the proxy must record both directions: %d in, %d out (%s)", ins, outs, lines)
+	}
+}

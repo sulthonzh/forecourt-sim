@@ -1,0 +1,148 @@
+{
+  "id": "veeder-root-tls450plus",
+  "vendor": "Veeder-Root",
+  "device": "TLS-450PLUS tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "inventory polling",
+      "kind": "rs232",
+      "parameters": {
+        "rates": "300 to 115200 bit/s, default 9600",
+        "security": "optional six-digit security code",
+        "mode": "inquiry-only usage possible"
+      },
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "serial interface section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "name": "inventory polling over TCP",
+      "kind": "tcp",
+      "parameters": {
+        "port": 10001,
+        "note": "TLS-3XX consoles with the TCP/IP module"
+      },
+      "source": {
+        "doc": "TCP/IP Interface Module guide 577013-776 Rev F",
+        "locator": "example section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=9829"
+      }
+    },
+    {
+      "name": "sales feed EDIM",
+      "kind": "rs232",
+      "parameters": {
+        "protocols": "GilbarcoEDIM at 1200 bit/s 7 even, VRProtocolDIM at 9600 7 odd"
+      },
+      "source": {
+        "doc": "EDIM programming technical notification, Gilbarco portal document 11769",
+        "locator": "protocol choices",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11769"
+      }
+    },
+    {
+      "name": "sales feed TDIM",
+      "kind": "tcp",
+      "parameters": {
+        "listening_port": 35555
+      },
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "TDIM communications port",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "name": "IFSF node",
+      "kind": "tcp",
+      "parameters": {
+        "udp_port": 3486,
+        "tcp_port": 9000,
+        "medium": "LonWorks module or Ethernet port 1"
+      },
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "IFSF section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Inventory polling uses the Veeder-Root serial format over RS-232 or TCP port 10001; the command is a start-of-header, an optional security code, a six-character function code and data",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "inventory protocol section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "claim": "The sales feed runs EDIM with the GilbarcoEDIM or VRProtocolDIM protocol on a serial port, TDIM over Ethernet with listening port 35555, and CDIM tapping Gilbarco or Wayne current loop",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "sales feed sections",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "claim": "The IFSF service runs on UDP 3486 and TCP 9000 by default",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J",
+        "locator": "IFSF section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=7753"
+      }
+    },
+    {
+      "claim": "This repository cites no public function-code list for this console; Veeder-Root publishes the function-code list for the older TLS2 and TLS-250 consoles",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "scope note",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "claim": "The inventory-polling envelope is documented for this console generation: a start-of-header, an optional security code, a six-character function code, data and an end-of-text",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "POS Application Guide 577013-401 Rev N",
+        "locator": "inventory protocol section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "claim": "Software release 11.G for this console series adds containment monitoring to in-station diagnostics and expands ullage pressure data, reporting and display",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "release summary, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
+    },
+    {
+      "claim": "Release 11.G removes the in-station diagnostics gross and degradation pressure alarm criteria (CP-201) on the TLS-450PLUS, adds storage of 14 days of ullage pressure and volume data, and adds a monthly ullage pressure report covering the past 12 months; leak and atmospheric-efficiency calculations and assessment results are unchanged",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "in-station diagnostics changes, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
+    },
+    {
+      "claim": "Release 11.G reports ullage pressure to two decimal places in the daily details report, adds the year to report dates in both MM/DD/YY and MM/DD/YYYY forms, removes the Stage 1 fields from the GUI, web, printouts and the RS-232 command, and drops one vapor processor option from the selection list",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles",
+        "locator": "report and configuration changes, page 1",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=12390"
+      }
+    }
+  ],
+  "status": "partial"
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "station.json",
+  "$defs": {
+    "station": {
+      "type": "object", "additionalProperties": false,
+      "required": ["station_id", "name", "currency", "products", "tanks", "fuelling_points"],
+      "properties": {
+        "station_id": {"$ref": "common.json#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 64},
+        "currency": {"$ref": "common.json#/$defs/currency"},
+        "products": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/product"}},
+        "tanks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tank"}},
+        "fuelling_points": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/fuellingPoint"}}
+      }
+    },
+    "product": {
+      "type": "object", "additionalProperties": false, "required": ["id", "name", "unit_price_minor"],
+      "properties": {"id": {"$ref": "common.json#/$defs/id"}, "name": {"type": "string"}, "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "tank": {
+      "type": "object", "additionalProperties": false, "required": ["id", "product_id", "capacity_ml", "opening_stock_ml"],
+      "properties": {"id": {"$ref": "common.json#/$defs/id"}, "product_id": {"$ref": "common.json#/$defs/id"}, "capacity_ml": {"$ref": "common.json#/$defs/volumeML"}, "opening_stock_ml": {"$ref": "common.json#/$defs/volumeML"}}
+    },
+    "fuellingPoint": {
+      "type": "object", "additionalProperties": false, "required": ["id", "label", "nozzles"],
+      "properties": {"id": {"$ref": "common.json#/$defs/id"}, "label": {"type": "string", "maxLength": 8}, "nozzles": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/nozzle"}}}
+    },
+    "nozzle": {
+      "type": "object", "additionalProperties": false, "required": ["id", "product_id"],
+      "properties": {"id": {"$ref": "common.json#/$defs/id"}, "product_id": {"$ref": "common.json#/$defs/id"}}
+    }
+  }
+}

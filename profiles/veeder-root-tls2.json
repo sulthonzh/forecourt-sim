@@ -1,0 +1,70 @@
+{
+  "id": "veeder-root-tls2",
+  "vendor": "Veeder-Root",
+  "device": "TLS2 tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "serial",
+      "kind": "rs232",
+      "parameters": {
+        "envelope": "SOH, optional six-digit security code, six-character function code, data",
+        "response": "ends with &&, four hex checksum characters, ETX",
+        "escape": "escape halts a response"
+      },
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The command and response envelope is public: start-of-header, optional six-digit security code, six-character function code, data; the response closes with two ampersands, a four character hexadecimal checksum and end-of-text; escape halts a response",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    },
+    {
+      "claim": "The complete function-code list for this console generation is published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "function code list",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    },
+    {
+      "claim": "The TLS-250 serial interface manual publishes the same envelope for that console",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-250 Serial Interface Manual",
+        "locator": "command format section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=6227"
+      }
+    },
+    {
+      "claim": "The repository implements this serial format byte for byte over TCP: the envelope is start-of-header, an optional six character security code, a six character function code, data and end-of-text; computer format responses echo the function code and close with the two ampersand tag, a four hexadecimal digit checksum and end-of-text, display format responses carry formatted text without a checksum; the checksum is the 16 bit two's complement of the byte sum as four ASCII hex digits; numeric fields encode IEEE 754 float32 bit patterns as eight ASCII hex nibbles; the served function codes are the inquire codes I10100, I10300, I11100, I11200, I11300, I11400 and the ranged codes I201, I202, I204, I205, I206, I231, I406, plus the setup codes S00100 (cold start) and S00300 (alarm reset)",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
+        "locator": "command format section and function code list",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=4623"
+      }
+    },
+    {
+      "claim": "The TLS-HLD liquid distribution console documents the same envelope opening as this console family: start-of-header with an optional six-digit security code, then a command type with short numeric function codes (201, 205, 504) instead of this console's six-character function code form, closing with end-of-text and carrying no checksum",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "serial command description, p. 15",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=1000"
+      }
+    }
+  ],
+  "status": "partial"
+}

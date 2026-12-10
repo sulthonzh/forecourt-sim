@@ -2,17 +2,27 @@ forecourt-sim
 Copyright 2026 sulthonzh
 
 This product includes software developed as an open-source simulator of
-fuel-station forecourt equipment, speaking contracts of its own design.
+fuel-station forecourt equipment, speaking contracts of its own design:
+the controller contract models behaviour that the public Technotrade
+PTS-2 Forecourt Controller Technical Guide describes, on its own
+contract, with citations (profiles/technotrade-pts2.json and
+docs/contract/controller.md). The tank gauge implements the public
+Veeder-Root TLS2 serial format.
 
-Vendor names (Gilbarco, Veeder-Root, Dover Fueling Solutions, Tokheim,
-Wayne, Tatsuno, Technotrade, Franklin Electric, OPW, Orpak, Invenco,
-Petrotec, ITL, Rohe, Korea EnE, Donghwa Prime, Sanki, Censtar, Tominaga,
-Bennett, Midco, Nuovo Pignone, Midtrans, Xendit, NICEPay, Verifone,
-Ingenico, PAX, Castles, Epson, Pertamina and others) appear only to describe which
-published interface a profile documents. Nothing in this repository is
-affiliated with, endorsed by, certified by or sponsored by any of them.
-No vendor document is reproduced here; every profile carries its own
-citation to the public source it summarises.
+Vendor names (Beijing Sanki Petroleum Technology, Bennett, Wenzhou Blue
+Sky, Castles Technology, Cetil, Wenzhou Changlong, Donghwa Prime, Dover
+Fueling Solutions, Seiko Epson, Franklin Electric, Gasboy / Orpak,
+Gilbarco Veeder-Root, Hongyang, Ingenico (via NMI), Invenco by GVR,
+Innovation ITL, Korea EnE, Zhejiang LanFeng, Midco, Midtrans, NICEPay,
+Nuovo Pignone, OPW, Orpak Systems (Invenco by GVR), PAX Technology,
+Petrotec / Postec, Bank Indonesia / ASPI, Rohé Automation (Tokheim
+group), Schlumberger, STATION (stationdispenser.com), Tatsuno,
+Technotrade LLC, Tokheim, Dover Fueling Solutions (Tokheim), Tominaga,
+Veeder-Root, Verifone, Dresser Wayne, Xendit and Zcheng) appear only to
+describe which published interface a profile documents. Nothing in this
+repository is affiliated with, endorsed by, certified by or sponsored
+by any of them. No vendor document is reproduced here; every profile
+carries its own citation to the public source it summarises.
 
 The printer implements a subset of the public ESC/POS command set.
 The QRIS strings produced by the payment simulator are placeholders; the

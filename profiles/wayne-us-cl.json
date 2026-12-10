@@ -1,0 +1,42 @@
+{
+  "id": "wayne-us-cl",
+  "vendor": "Dresser Wayne",
+  "device": "US current loop dispenser link",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "current loop",
+      "kind": "current_loop",
+      "parameters": {
+        "levels": "30 mA / 1.8 mA",
+        "rate": "9600"
+      },
+      "source": {
+        "doc": "FlexPay 6 P1-100 D-CL guide MDE-5843A",
+        "locator": "board levels",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11738"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Current loop at 30 mA and 1.8 mA sensing, 9600 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "FlexPay 6 P1-100 D-CL guide MDE-5843A",
+        "locator": "board levels",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11738"
+      }
+    },
+    {
+      "claim": "The Technotrade guide lists Wayne USCL at 9600 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "status": "data-only"
+}

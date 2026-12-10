@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "controller.json",
+  "$defs": {
+    "preset": {
+      "type": "object", "additionalProperties": false, "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["none", "volume", "amount", "full_tank"]},
+        "volume_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "amount_minor": {"$ref": "common.json#/$defs/minorUnits"}
+      }
+    },
+    "authoriseData": {
+      "type": "object", "additionalProperties": false, "required": ["fuelling_point"],
+      "properties": {
+        "fuelling_point": {"$ref": "common.json#/$defs/id"},
+        "nozzle": {"$ref": "common.json#/$defs/id"},
+        "user_id": {"$ref": "common.json#/$defs/id"},
+        "preset": {"$ref": "#/$defs/preset"}
+      }
+    },
+    "fpRef": {
+      "type": "object", "additionalProperties": false, "required": ["fuelling_point"],
+      "properties": {"fuelling_point": {"$ref": "common.json#/$defs/id"}}
+    },
+    "presetData": {
+      "type": "object", "additionalProperties": false, "required": ["fuelling_point", "preset"],
+      "properties": {"fuelling_point": {"$ref": "common.json#/$defs/id"}, "preset": {"$ref": "#/$defs/preset"}}
+    },
+    "priceData": {
+      "type": "object", "additionalProperties": false, "required": ["product_id", "unit_price_minor"],
+      "properties": {"product_id": {"$ref": "common.json#/$defs/id"}, "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "totalsQuery": {
+      "type": "object", "additionalProperties": false, "required": ["nozzle"],
+      "properties": {"nozzle": {"$ref": "common.json#/$defs/id"}}
+    },
+    "acceptedResult": {
+      "type": "object", "additionalProperties": false, "required": ["accepted"],
+      "properties": {"accepted": {"type": "boolean"}, "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "fpStatus": {
+      "type": "object", "additionalProperties": false,
+      "required": ["fuelling_point", "state", "authorised", "suspended", "transaction_pending", "delivered_ml", "amount_minor"],
+      "properties": {
+        "fuelling_point": {"$ref": "common.json#/$defs/id"},
+        "state": {"enum": ["IDLE", "NOZZLE", "FILLING", "OFFLINE"]},
+        "authorised": {"type": "boolean"},
+        "suspended": {"type": "boolean"},
+        "transaction_pending": {"type": "boolean"},
+        "nozzle": {"$ref": "common.json#/$defs/id"},
+        "product_id": {"$ref": "common.json#/$defs/id"},
+        "delivered_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "amount_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "user_id": {"$ref": "common.json#/$defs/id"},
+        "transaction_id": {"type": "integer", "minimum": 1}
+      }
+    },
+    "transactionData": {
+      "type": "object", "additionalProperties": false,
+      "required": ["transaction_id", "fuelling_point", "nozzle", "user_id", "volume_ml", "amount_minor", "unit_price_minor", "volume_total_ml", "amount_total_minor", "ts", "ts_start", "tc_volume_ml", "tag_length", "tag"],
+      "properties": {
+        "transaction_id": {"type": "integer", "minimum": 1},
+        "fuelling_point": {"$ref": "common.json#/$defs/id"},
+        "nozzle": {"$ref": "common.json#/$defs/id"},
+        "user_id": {"type": "string", "maxLength": 32},
+        "volume_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "amount_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "volume_total_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "amount_total_minor": {"$ref": "common.json#/$defs/minorUnits"},
+        "ts": {"$ref": "common.json#/$defs/ts"},
+        "ts_start": {"$ref": "common.json#/$defs/ts"},
+        "tc_volume_ml": {"$ref": "common.json#/$defs/volumeML"},
+        "tag_length": {"type": "integer", "minimum": 0},
+        "tag": {"type": "string", "maxLength": 64}
+      }
+    },
+    "priceChangedData": {
+      "type": "object", "additionalProperties": false, "required": ["product_id", "unit_price_minor"],
+      "properties": {"product_id": {"$ref": "common.json#/$defs/id"}, "unit_price_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "deviceStatusData": {
+      "type": "object", "additionalProperties": false, "required": ["device", "state"],
+      "properties": {"device": {"type": "string"}, "state": {"type": "string"}, "detail": {"type": "string"}}
+    },
+    "alarmData": {
+      "type": "object", "additionalProperties": false, "required": ["code", "severity"],
+      "properties": {"code": {"type": "string"}, "device": {"type": "string"}, "severity": {"enum": ["info", "warning", "critical"]}, "detail": {"type": "string"}}
+    }
+  }
+}

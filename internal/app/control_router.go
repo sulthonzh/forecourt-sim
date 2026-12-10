@@ -1,0 +1,196 @@
+package app
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/control"
+	"github.com/sulthonzh/forecourt-sim/internal/core"
+)
+
+// msDuration converts milliseconds to a duration.
+func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
+
+// ControlRouter builds the control plane HTTP router over this
+// station, recording request and response pairs when recording runs.
+func (s *Station) ControlRouter() *control.Router {
+	get := func(path string) (int, any) { return s.controlGet(path) }
+	post := func(path string, body []byte) (int, any) { return s.controlPost(path, body) }
+	if s.rec != nil {
+		get = func(path string) (int, any) {
+			pre := s.now()
+			status, out := s.controlGet(path)
+			s.rec.controlPairAt(pre, "GET", path, nil, status, out)
+			return status, out
+		}
+		post = func(path string, body []byte) (int, any) {
+			pre := s.now()
+			status, out := s.controlPost(path, body)
+			s.rec.controlPairAt(pre, "POST", path, body, status, out)
+			return status, out
+		}
+	}
+	return &control.Router{Get: get, Post: post}
+}
+
+func (s *Station) errBody(err error) (int, any) {
+	if ce, ok := err.(*core.Error); ok {
+		code := control.StatusBadRequest
+		if ce.Code == "not_found" {
+			code = control.StatusNotFound
+		}
+		return code, control.ErrorBody(ce.Code, ce.Message)
+	}
+	return control.StatusBadRequest, control.ErrorBody("bad_request", err.Error())
+}
+
+func (s *Station) controlGet(path string) (int, any) {
+	switch path {
+	case "/healthz":
+		return control.StatusOK, map[string]any{"ok": true}
+	case "/station":
+		return control.StatusOK, s.doc
+	case "/clock":
+		return control.StatusOK, s.clockState()
+	case "/devices":
+		return control.StatusOK, s.devices()
+	case "/faults":
+		return control.StatusOK, map[string]any{"faults": s.Faults()}
+	case "/scenarios":
+		return control.StatusOK, map[string]any{"scenarios": []string{"golden"}}
+	case "/snapshots":
+		return control.StatusOK, map[string]any{"snapshots": s.Snapshots()}
+	case "/oracle":
+		return control.StatusOK, s.OracleReport()
+	case "/recordings":
+		return control.StatusOK, map[string]any{"recording": s.recPath != "", "path": s.recPath}
+	case "/":
+		return control.StatusOK, map[string]any{
+			"endpoints": []string{
+				"/healthz", "/station", "/clock", "/devices", "/actions",
+				"/faults", "/scenarios", "/snapshots", "/reset", "/oracle",
+				"/recordings",
+			},
+		}
+	default:
+		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
+	}
+}
+
+func (s *Station) controlPost(path string, body []byte) (int, any) {
+	switch path {
+	case "/clock":
+		var in contract.ClockInput
+		if err := json.Unmarshal(body, &in); err != nil {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed clock input")
+		}
+		if in.AdvanceMS != nil {
+			if err := s.clk.Advance(msDuration(*in.AdvanceMS)); err != nil {
+				return s.errBody(err)
+			}
+		}
+		if in.Speed != nil {
+			if *in.Speed < 0.1 || *in.Speed > 100 {
+				return control.StatusBadRequest, control.ErrorBody("bad_request", "speed must be 0.1 to 100")
+			}
+			s.setSpeed(*in.Speed)
+		}
+		return control.StatusOK, s.clockState()
+	case "/actions":
+		var a contract.Action
+		if err := json.Unmarshal(body, &a); err != nil {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed action")
+		}
+		if deviceMessage(a.Type) {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "device messages are not control actions")
+		}
+		if err := s.ApplyAction(a); err != nil {
+			return s.errBody(err)
+		}
+		return control.StatusOK, map[string]any{"accepted": true}
+	case "/faults":
+		var f contract.Fault
+		if err := json.Unmarshal(body, &f); err != nil {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed fault")
+		}
+		if err := s.SetFault(f.Type, f.On); err != nil {
+			return s.errBody(err)
+		}
+		return control.StatusOK, map[string]any{"faults": s.Faults()}
+	case "/scenarios":
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil || in.Name == "" {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "scenarios need a name")
+		}
+		if err := s.StartScenario(in.Name); err != nil {
+			return s.errBody(err)
+		}
+		return control.StatusOK, map[string]any{"started": in.Name}
+	case "/snapshots":
+		var in struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(body, &in)
+		snap := s.Snapshot(in.Name)
+		return control.StatusOK, snap
+	case "/reset":
+		var in contract.ResetInput
+		if err := json.Unmarshal(body, &in); err != nil {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed reset input")
+		}
+		var err error
+		if in.SnapshotID == "" {
+			err = s.ResetInitial()
+		} else {
+			err = s.Restore(in.SnapshotID)
+		}
+		if err != nil {
+			return s.errBody(err)
+		}
+		return control.StatusOK, map[string]any{"restored": true, "clock_nanos": s.clk.Nanos()}
+	default:
+		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
+	}
+}
+
+func (s *Station) clockState() contract.ClockState {
+	return contract.ClockState{
+		Now:   s.now(),
+		Nanos: s.clk.Nanos(),
+		Mode:  s.o.ClockMode,
+		Speed: s.speedValue(),
+		Seed:  s.o.Seed,
+	}
+}
+
+// devices reports the device states and the tank stock.
+func (s *Station) devices() map[string]any {
+	fps := []contract.FpStatus{}
+	for _, m := range s.fps {
+		fps = append(fps, m.Status())
+	}
+	tanks := []map[string]any{}
+	for _, t := range s.doc.Tanks {
+		tanks = append(tanks, map[string]any{
+			"id":          t.ID,
+			"product_id":  t.ProductID,
+			"stock_ml":    s.core.Stock(t.ID),
+			"capacity_ml": s.core.Capacity(t.ID),
+		})
+	}
+	out := map[string]any{
+		"fuelling_points": fps,
+		"tanks":           tanks,
+		"payment":         s.term.Export(),
+		"printer":         s.printer.Status(),
+	}
+	disp := []contract.DispenserStatus{}
+	for _, d := range s.sortedDispensers() {
+		disp = append(disp, d.GetStatus())
+	}
+	out["dispensers"] = disp
+	return out
+}

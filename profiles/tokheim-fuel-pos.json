@@ -1,0 +1,34 @@
+{
+  "id": "tokheim-fuel-pos",
+  "vendor": "Dover Fueling Solutions (Tokheim)",
+  "device": "Tokheim Fuel POS",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "transport": "not published"
+      },
+      "source": {
+        "doc": "DFS news: site automation contracts by Shell",
+        "locator": "announcement",
+        "url": "https://www.doverfuelingsolutions.com/mea/en/news-and-events/news/dfs-awarded-site-automation-contracts-by-shell-for-retailing-networks-in-the-uk-s-africa-hungary.html"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "An electronic point of sale and a forecourt controller in one system; the interfaces are not published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "DFS news: site automation contracts by Shell",
+        "locator": "announcement",
+        "url": "https://www.doverfuelingsolutions.com/mea/en/news-and-events/news/dfs-awarded-site-automation-contracts-by-shell-for-retailing-networks-in-the-uk-s-africa-hungary.html"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "no interface documentation is public",
+  "unblocked_by": "a partner or non-disclosure agreement with Dover Fueling Solutions"
+}

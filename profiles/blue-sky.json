@@ -1,0 +1,32 @@
+{
+  "id": "blue-sky",
+  "vendor": "Wenzhou Blue Sky",
+  "device": "dispenser link (Blue Sky)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs485",
+      "kind": "rs485",
+      "parameters": {
+        "rate": "4800"
+      },
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "RS-485 configuration table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-485 at 4800 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "RS-485 configuration table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "status": "data-only"
+}

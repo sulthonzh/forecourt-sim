@@ -1,0 +1,119 @@
+{
+  "id": "gilbarco-passport-dbox",
+  "vendor": "Gilbarco Veeder-Root",
+  "device": "Passport D-Box dispenser distribution",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "two-wire",
+      "kind": "current_loop",
+      "parameters": {
+        "note": "one serial channel per dispenser; Wayne D-Box loops carry 34 mA"
+      },
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621",
+        "locator": "Wayne D-Box section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    },
+    {
+      "name": "rs422",
+      "kind": "rs422",
+      "parameters": {
+        "note": "D-Box to VeriFone Commander adapter uses RS-422 inputs"
+      },
+      "source": {
+        "doc": "D-Box to VeriFone Commander adapter kit MDE-5234B, Gilbarco portal document 5446",
+        "locator": "jumper settings",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=5446"
+      }
+    },
+    {
+      "name": "pc interface",
+      "kind": "rs232",
+      "parameters": {
+        "note": "a converter joins the PC port to the distribution box"
+      },
+      "source": {
+        "doc": "CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161",
+        "locator": "installation",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=8161"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The POS owns pump control; the D-Box gives one serial channel per dispenser: a Wayne D-Box carries eight pump loops and 16 CRIND pairs with loops set to 34 mA, and a Tokheim D-Box connects to the Model 67 Box",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621",
+        "locator": "Wayne D-Box and Tokheim D-Box sections",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    },
+    {
+      "claim": "Pumps on a PC interface channel can only be addressed from 1 to 16 per channel",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161",
+        "locator": "pump program",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=8161"
+      }
+    },
+    {
+      "claim": "The Passport Conexxus mobile payment feature connects to a mobile payment host over TCP configured with a provider-supplied host address (up to 16 characters) and port number (up to 5 digits), both required with no defaults; TLS encryption is available from V11.02 Service Pack F with certificate-status checking modes none, lenient or strict and a 35-character server certificate common-name validation field; dial-up connections are excluded",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "mobile payment configuration general tab, pp. 7-8",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    },
+    {
+      "claim": "Mobile transactions fall into documented states: complete with the host, authorized but held as store-and-forward outstanding until communications resume, and unpaid where the network initiated the transaction but completion was declined; per-state reports exist for the open and the closed network day",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "mobile payment reports, pp. 14-20",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    },
+    {
+      "claim": "Inside-store payment identifies the consumer by a QR code scanned at the cashier workstation under the card tender; configured prefix values identify the mobile host, must be completed with a period when the period is embedded in the code, and reserved leading character sequences are rejected with a format prompt",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "QR code prefixes tab and cashier flow, pp. 8-9, 25",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    },
+    {
+      "claim": "The settlement message configuration carries a software version string defaulting to 00000001, an optional passcode and an optional employee number, all named as message contents without any wire syntax",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "settlement fields, p. 8",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    },
+    {
+      "claim": "Fueling rules: the consumer may enter a validation code with three attempts, mobile payment is refused after a swiped payment card or manually validated loyalty, a lifted dispenser handle blocks cancellation from the mobile application, and receipts can print at the dispenser, go electronic or neither",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "CRIND fueling sequence and restrictions, pp. 23-24",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    },
+    {
+      "claim": "With Conexxus schema 2.0, above-site discounts arrive in a price adjustment tag within the mobile authorization response and further discounts flow through loyalty award exchanges flagged with a rewards-applied value, carrying sales tags in the 900 to 904 range and a finalize tag 913; no byte-level envelope is published for any of these messages",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A",
+        "locator": "schema 2.0 discount flow, p. 23",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=10553"
+      }
+    }
+  ],
+  "status": "data-only"
+}

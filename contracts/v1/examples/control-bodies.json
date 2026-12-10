@@ -1,0 +1,9 @@
+[
+  {"now": "2027-01-01T00:00:01.500Z", "nanos": 1500000000, "mode": "real", "speed": 1.0, "seed": 2027},
+  {"advance_ms": 1000},
+  {"type": "nozzle_up", "fuelling_point": "FP1"},
+  {"type": "gauge_stale", "on": true},
+  {"id": "snap-1", "name": "before-sale", "ts": "2027-01-01T00:00:01.500Z", "clock_nanos": 1500000000},
+  {"snapshot_id": "snap-1"},
+  {"tanks": [{"tank_id": "T1", "opening_ml": 20000000, "delivered_ml": 10000000, "sold_ml": 10000, "expected_ml": 29990000, "gauge_ml": 29990000, "variance_ml": 0, "gauge_ts": "2027-01-01T00:00:20.000Z", "stale": false}]}
+]

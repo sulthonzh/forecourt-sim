@@ -1,0 +1,298 @@
+// Package cli wires the subcommands and flags of the single
+// forecourt-sim binary.
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+	"github.com/sulthonzh/forecourt-sim/internal/atg"
+	"github.com/sulthonzh/forecourt-sim/internal/recording"
+)
+
+const usage = `forecourt-sim: open-source forecourt equipment simulators
+
+usage: forecourt-sim <subcommand> [flags]
+
+subcommands:
+  station    whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane
+  fcc        controller, core and control plane only
+  dispenser  one dispenser and its control plane
+  payment    one payment terminal and its control plane
+  printer    one printer and its control plane
+  recorder   TCP recording proxy
+  replay     re-run a transcript against a fresh station and compare
+
+Every listener binds 127.0.0.1 unless its address flag says otherwise.
+The control plane has no authentication: never expose it beyond the host.`
+
+// Loopback is the default host of every listener.
+const Loopback = "127.0.0.1"
+
+// stderrWriter is where usage and errors go (tests swap it).
+var stderrWriter io.Writer = os.Stderr
+
+func setStderr(w io.Writer) { stderrWriter = w }
+
+type listenFlags struct {
+	addr, dispAddr, payAddr, printAddr, ctlAddr string
+	atgAddr, atgProfile, atgSecurity            string
+	fscAddr, fscPath                            string
+	seed                                        int64
+	clockMode                                   string
+	speed                                       float64
+	fillMode                                    string
+	scenario, record, dataDir, cfg              string
+}
+
+func addCommon(fs *flag.FlagSet, l *listenFlags) {
+	fs.StringVar(&l.cfg, "config", "", "station configuration file (empty uses the embedded default)")
+	fs.Int64Var(&l.seed, "seed", 2027, "deterministic seed")
+	fs.StringVar(&l.clockMode, "clock-mode", "real", "real or manual (manual advances only via the control plane)")
+	fs.Float64Var(&l.speed, "clock-speed", 1.0, "virtual seconds per real second in real mode")
+	fs.StringVar(&l.fillMode, "fill-mode", "realtime", "realtime or instant")
+	fs.StringVar(&l.scenario, "scenario", "", "scenario name (built-in) or path to a scenario JSON file")
+	fs.StringVar(&l.record, "record", "", "write a transcript to this path")
+	fs.StringVar(&l.dataDir, "data", "", "directory for receipts and the ledger (empty disables files)")
+}
+
+// stationFlagSet registers the station's address flags.
+func stationFlagSet(l *listenFlags) *flag.FlagSet {
+	fs := flag.NewFlagSet("station", flag.ContinueOnError)
+	addCommon(fs, l)
+	fs.StringVar(&l.addr, "fcc-addr", Loopback+":17001", "controller TCP (NDJSON) listen address")
+	fs.StringVar(&l.dispAddr, "dispenser-addr", Loopback+":17010", "dispenser TCP (NDJSON) listen address")
+	fs.StringVar(&l.payAddr, "payment-addr", Loopback+":17020", "payment terminal TCP (NDJSON) listen address")
+	fs.StringVar(&l.printAddr, "printer-addr", Loopback+":17030", "printer raw TCP (ESC/POS) listen address")
+	fs.StringVar(&l.ctlAddr, "control-addr", Loopback+":17100", "control plane HTTP listen address (separate listener, no authentication)")
+	fs.StringVar(&l.atgAddr, "atg-addr", "auto", "tank gauge listen address (auto: 17040, or 8001 with the franklin profile; empty disables the gauge)")
+	fs.StringVar(&l.atgProfile, "atg-profile", atg.ProfileTLS2, "tank gauge profile: tls2, tls-250, franklin or tls-hld")
+	fs.StringVar(&l.atgSecurity, "atg-security", "", "tank gauge serial security code (6 digits, tls-hld only; empty leaves the switch open)")
+	fs.StringVar(&l.fscAddr, "fsc-addr", "", "fleet controller command line TCP listen address (auto: 17050; empty disables the listener)")
+	fs.StringVar(&l.fscPath, "fsc-path", "ethernet", "fleet controller session path: ethernet, modem or direct")
+	return fs
+}
+
+// componentFlagSet registers a single device's address flags.
+func componentFlagSet(name string, l *listenFlags) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	addCommon(fs, l)
+	fs.StringVar(&l.addr, "addr", components[name].devAddr, "device listen address")
+	fs.StringVar(&l.ctlAddr, "control-addr", Loopback+":17100", "control plane HTTP listen address (separate listener, no authentication)")
+	return fs
+}
+
+// options builds the app options; -addr goes to the listener of the
+// selected component.
+func (l listenFlags) options(c app.Component) app.Options {
+	var listen app.Listen
+	switch c {
+	case app.ComponentFCC:
+		listen = app.Listen{FCC: l.addr, Control: l.ctlAddr}
+	case app.ComponentDispenser:
+		listen = app.Listen{Dispenser: l.addr, Control: l.ctlAddr}
+	case app.ComponentPayment:
+		listen = app.Listen{Payment: l.addr, Control: l.ctlAddr}
+	case app.ComponentPrinter:
+		listen = app.Listen{Printer: l.addr, Control: l.ctlAddr}
+	default:
+		listen = app.Listen{FCC: l.addr, Dispenser: l.dispAddr, Payment: l.payAddr,
+			Printer: l.printAddr, Control: l.ctlAddr, ATG: l.atgAddr, FSC: l.fscAddr}
+	}
+	return app.Options{
+		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
+		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
+		ATGProfile:  l.atgProfile,
+		ATGSecurity: l.atgSecurity,
+		FSCPath:     l.fscPath,
+		Listen:      listen,
+	}
+}
+
+// Run dispatches a subcommand and returns the process exit code.
+func Run(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderrWriter, usage)
+		return 2
+	}
+	var (
+		code int
+		err  error
+	)
+	switch args[0] {
+	case "station":
+		code, err = runStation(args[1:])
+	case "fcc", "dispenser", "payment", "printer":
+		code, err = runComponent(args[1:], components[args[0]])
+	case "recorder":
+		code, err = runRecorder(args[1:])
+	case "replay":
+		code, err = runReplay(args[1:])
+	default:
+		fmt.Fprintf(stderrWriter, "unknown subcommand %q\n\n%s\n", args[0], usage)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintf(stderrWriter, "%s: %v\n", args[0], err)
+	}
+	return code
+}
+
+func runStation(args []string) (int, error) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	l.atgAddr = resolveAtgAddr(l.atgProfile, l.atgAddr)
+	l.fscAddr = resolveFscAddr(l.fscAddr)
+	return serve(l, app.ComponentAll)
+}
+
+// resolveFscAddr maps the auto address to the simulator's reserved
+// fleet controller port 17050. An explicit address wins; an empty
+// address disables the opt-in listener.
+func resolveFscAddr(addr string) string {
+	if addr == "auto" {
+		return Loopback + ":17050"
+	}
+	return addr
+}
+
+// resolveAtgAddr maps the auto address to the profile's documented
+// port: 17040 is the simulator's reserved gauge port, 8001 is the
+// Franklin documented Veeder-Root compatible port. An explicit
+// address wins; an empty address disables the gauge.
+func resolveAtgAddr(profile, addr string) string {
+	if addr != "auto" {
+		return addr
+	}
+	if profile == atg.ProfileFranklin {
+		return Loopback + ":8001"
+	}
+	return Loopback + ":17040"
+}
+
+type component struct {
+	name    string
+	device  app.Component
+	devAddr string
+}
+
+var components = map[string]component{
+	"fcc":       {name: "fcc", device: app.ComponentFCC, devAddr: Loopback + ":17001"},
+	"dispenser": {name: "dispenser", device: app.ComponentDispenser, devAddr: Loopback + ":17010"},
+	"payment":   {name: "payment", device: app.ComponentPayment, devAddr: Loopback + ":17020"},
+	"printer":   {name: "printer", device: app.ComponentPrinter, devAddr: Loopback + ":17030"},
+}
+
+func runComponent(args []string, c component) (int, error) {
+	var l listenFlags
+	fs := componentFlagSet(c.name, &l)
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	return serve(l, c.device)
+}
+
+// validateFlags checks the values the common flags accept. The
+// speed range matches the control plane's own clock endpoint.
+func validateFlags(l listenFlags) error {
+	if l.clockMode != "real" && l.clockMode != "manual" {
+		return fmt.Errorf("invalid -clock-mode %q: want real or manual", l.clockMode)
+	}
+	if l.speed < 0.1 || l.speed > 100 {
+		return fmt.Errorf("invalid -clock-speed %v: want 0.1 to 100", l.speed)
+	}
+	if l.fillMode != "realtime" && l.fillMode != "instant" {
+		return fmt.Errorf("invalid -fill-mode %q: want realtime or instant", l.fillMode)
+	}
+	switch l.atgProfile {
+	case "", atg.ProfileTLS2, atg.ProfileTLS250, atg.ProfileFranklin, atg.ProfileTLSHLD:
+	default:
+		return fmt.Errorf("invalid -atg-profile %q: want tls2, tls-250, franklin or tls-hld", l.atgProfile)
+	}
+	if l.atgSecurity != "" {
+		if len(l.atgSecurity) != 6 {
+			return fmt.Errorf("invalid -atg-security %q: want 6 digits", l.atgSecurity)
+		}
+		for _, c := range l.atgSecurity {
+			if c < '0' || c > '9' {
+				return fmt.Errorf("invalid -atg-security %q: want 6 digits", l.atgSecurity)
+			}
+		}
+	}
+	switch l.fscPath {
+	case "", "ethernet", "modem", "direct":
+	default:
+		return fmt.Errorf("invalid -fsc-path %q: want ethernet, modem or direct", l.fscPath)
+	}
+	return nil
+}
+
+func serve(l listenFlags, c app.Component) (int, error) {
+	if err := validateFlags(l); err != nil {
+		fmt.Fprintln(stderrWriter, err.Error())
+		return 2, nil
+	}
+	st, err := app.Load(l.cfg, l.options(c))
+	if err != nil {
+		return 1, err
+	}
+	return st.Serve(context.Background())
+}
+
+// recorderFlags are the recorder proxy's flags.
+type recorderFlags struct {
+	listen, target, out, endpoint *string
+}
+
+// recorderFlagSet registers the recorder proxy's flags.
+func recorderFlagSet() (*flag.FlagSet, *recorderFlags) {
+	fs := flag.NewFlagSet("recorder", flag.ContinueOnError)
+	f := &recorderFlags{
+		listen:   fs.String("listen", Loopback+":17501", "proxy listen address"),
+		target:   fs.String("target", "", "target address to forward to (required)"),
+		out:      fs.String("out", "capture.ndjson", "transcript output path"),
+		endpoint: fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+	}
+	return fs, f
+}
+
+func runRecorder(args []string) (int, error) {
+	fs, f := recorderFlagSet()
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	if *f.target == "" {
+		fmt.Fprintln(stderrWriter, "recorder: -target is required")
+		return 2, nil
+	}
+	return recording.Proxy(context.Background(), *f.listen, *f.target, *f.out, *f.endpoint)
+}
+
+func runReplay(args []string) (int, error) {
+	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
+	transcript := fs.String("transcript", "", "transcript file to replay (required)")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	if *transcript == "" {
+		fmt.Fprintln(stderrWriter, "replay: -transcript is required")
+		return 2, nil
+	}
+	rep, err := recording.ReplayFile(*transcript)
+	if err != nil {
+		return 1, err
+	}
+	fmt.Printf("replay: %d inputs, %d outputs, %d matched, %d mismatched\n",
+		rep.Inputs, rep.Outputs, rep.Matched, rep.Mismatched)
+	if rep.Mismatched > 0 {
+		return 1, nil
+	}
+	return 0, nil
+}

@@ -1,0 +1,34 @@
+{
+  "id": "gilbarco-epsilon",
+  "vendor": "Gilbarco Veeder-Root",
+  "device": "Epsilon Site Controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "IFSF FDC",
+      "kind": "unspecified",
+      "parameters": {
+        "transport": "not published"
+      },
+      "source": {
+        "doc": "Epsilon Site Controller page, gilbarco.com",
+        "locator": "product page",
+        "url": "https://www.gilbarco.com/eu/our-solutions/retail-solutions/epsilon-site-controller"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Uses core commands of the standard IFSF FDC POS protocol; two message patterns: requests with responses, plus unsolicited messages such as changed pump status and completed filling transaction data",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Epsilon Site Controller page, gilbarco.com",
+        "locator": "product page",
+        "url": "https://www.gilbarco.com/eu/our-solutions/retail-solutions/epsilon-site-controller"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the IFSF FDC standard text is member-only and cannot be read or implemented from public sources",
+  "unblocked_by": "IFSF Technical Associate membership and a lawyer's view on giving member documents to agents"
+}

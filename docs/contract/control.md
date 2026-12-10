@@ -1,0 +1,51 @@
+# Control plane contract (v1)
+
+Transport: HTTP with JSON bodies, on its own listener (default
+127.0.0.1:17100). QA only. The control plane has no authentication and
+must not be exposed beyond the host; every default bind is the
+loopback interface. Device interfaces and the control plane are
+separate listeners with no route between them: a device-interface
+message sent to the control plane is rejected, and a control type sent
+to a device port answers error code unknown_type.
+
+## Endpoints
+
+| Endpoint | Method | Request body | Response |
+|---|---|---|---|
+| /healthz | GET | none | {"ok":true} |
+| /station | GET | none | the station document (station.json) |
+| /clock | GET | none | clockState |
+| /clock | POST | clockInput (advance_ms and/or speed) | clockState after the change |
+| /devices | GET | none | device states: fuelling-point statuses, dispenser status, payment references, printer counters |
+| /actions | POST | action | {"accepted":true} or an error body |
+| /faults | GET | none | the list of faults and their on/off state |
+| /faults | POST | fault | the updated fault list |
+| /scenarios | GET | none | the built-in scenario names |
+| /scenarios | POST | {"name": string} | starts a built-in scenario from now |
+| /snapshots | GET | none | the list of snapshots |
+| /snapshots | POST | {"name": string} (optional) | the created snapshot (id, ts, clock_nanos) |
+| /reset | POST | resetInput (snapshot_id optional) | {"restored":true,"clock_nanos":nanos} |
+| /oracle | GET | none | oracleReport: per tank opening, delivered, sold, expected, gauge, variance, stale |
+| /recordings | GET | none | recorder status ({"recording":bool,"path":string}) |
+
+The oracle's gauge column is a five-second sample of the station's
+internal stock: a scan refreshes it every five seconds and the
+gauge_stale fault stops the refresh, so the oracle verifies the
+ledger against the internal truth, not against an independent
+measurement. The tank gauge listener is a separate surface: it reads
+the live stock on every request and ignores the gauge_stale fault
+(see contract/atg.md).
+
+Errors are `{"error":{"code","message"}}` with status 400 (bad input)
+or 404 (unknown path or resource). All bodies are JSON. A
+device-interface message (a type starting with request. or event.) sent
+to POST /actions is rejected with 400: no device message is a control
+action.
+
+Action types: authorise, preset, stop, lock, unlock, clear, set_price,
+nozzle_up, nozzle_down, keypad_preset, tag_read, card_inserted,
+payment_outcome, qr_scan, delivery, fill_zero, set_fill_mode.
+
+Example: contracts/v1/examples/control-bodies.json. The control paths
+of this repository are its own; a pack that proposes /simulator/v1
+paths is a different proposal.

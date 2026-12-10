@@ -1,0 +1,62 @@
+# ENGINE selects the docker context the targets run the containers
+# on. The default context is the local engine; set ENGINE=<context>
+# when your docker context is not the default.
+ENGINE ?= default
+GOIMG ?= golang:1.25-bookworm
+PYIMG ?= python:3.12-bookworm
+NODEIMG ?= node:22-bookworm
+RUNGO = mkdir -p /w && tar -x -C /w && cd /w
+
+.PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
+
+test:
+	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
+	  docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go test ./...'
+
+vet:
+	git archive --format=tar HEAD | docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go vet ./...'
+
+fmt:
+	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
+	  docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && gofmt -w . && tar -c .' | tar -x -C .
+
+build:
+	@mkdir -p bin
+	git archive --format=tar HEAD | docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c \
+	  '$(RUNGO) && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/forecourt-sim ./cmd/forecourt-sim && tar -c -C /out forecourt-sim' \
+	  | tar -x -C bin
+
+matrix:
+	tar -c --exclude .git --exclude .DS_Store . | \
+	  docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go run ./tools/genmatrix -out /tmp/m.md && cat /tmp/m.md' \
+	  > docs/faithfulness-matrix.md
+
+check:
+	git archive --format=tar HEAD | docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c \
+	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... && go test -race ./... && \
+	   go run ./tools/genmatrix -out /tmp/m.md && diff /tmp/m.md docs/faithfulness-matrix.md && \
+	   CGO_ENABLED=0 go build -o /tmp/fs ./cmd/forecourt-sim && echo CHECK-OK'
+
+clients:
+	tar -c --exclude .git --exclude .DS_Store . | \
+	  docker --context $(ENGINE) run -i --rm $(PYIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/python && python -m unittest discover -s tests -t . -v'
+	tar -c --exclude .git --exclude .DS_Store . | \
+	  docker --context $(ENGINE) run -i --rm $(NODEIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/typescript && npm ci && npm run build && npm test'
+
+compose-up:
+	docker --context $(ENGINE) volume create forecourt-sim_sim-data >/dev/null 2>&1 || true
+	docker --context $(ENGINE) run --rm -v forecourt-sim_sim-data:/d busybox chown 65534:65534 /d
+	docker --context $(ENGINE) compose -p forecourt-sim up -d --build
+
+compose-down:
+	docker --context $(ENGINE) compose -p forecourt-sim down -v
+
+# The odoo integration proof runs only when asked for: it starts
+# postgres and Odoo Community 20 containers on the engine through the
+# docker socket, which the test container needs mounted. One run at a
+# time: the test sweeps leftovers labelled forecourt-sim-odoo-itest.
+odoo-integration:
+	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
+	  docker --context $(ENGINE) run -i --rm -v /var/run/docker.sock:/var/run/docker.sock \
+	  -e FORECOURT_SIM_ODOO_TEST=1 $(GOIMG) sh -c '$(RUNGO) && \
+	  go test -tags integration -run TestOdoo -count=1 -timeout 25m -v ./internal/e2e/'

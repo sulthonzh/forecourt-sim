@@ -1,0 +1,77 @@
+{
+  "id": "ingenico-axium",
+  "vendor": "Ingenico (via NMI)",
+  "device": "Axium SmartPOS connection",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "local",
+      "kind": "unspecified",
+      "parameters": {
+        "options": "Bluetooth or local IP"
+      },
+      "source": {
+        "doc": "NMI article on the Axium SmartPOS",
+        "locator": "connection section",
+        "url": "https://support.nmi.com/hc/en-gb/articles/48125979811729-Axium-SmartPos"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The partner's existing POS connects to the Axium SmartPOS device over Bluetooth or local IP",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "NMI article on the Axium SmartPOS",
+        "locator": "connection section",
+        "url": "https://support.nmi.com/hc/en-gb/articles/48125979811729-Axium-SmartPos"
+      }
+    },
+    {
+      "claim": "The Axium terminal is a two-entity device: a merchant access running a full Android system and a separate secure payment module, each with its own CPU and display, communicating through a dedicated secured Ingenico-specific interface whose protocol is not published",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Ingenico Axium developer documentation overview",
+        "locator": "general concept section",
+        "url": "https://developer.ingenico.com/docs/axium/"
+      }
+    },
+    {
+      "claim": "Application development is standard Android development (Android Studio and SDK, Java or Kotlin, XML views) plus Ingenico-specific libraries required for payment",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Ingenico Axium get started documentation",
+        "locator": "get started section",
+        "url": "https://developer.ingenico.com/docs/axium/get-started/"
+      }
+    },
+    {
+      "claim": "The public transaction SDK model: the merchant application queries the available currencies from the terminal platform (entries exposing a code and a numeric code), calls start with an input object carrying an amount, a numeric currency code and a transaction type, receives a request object with an accepted flag and status, and gets completion through a registered callback whose result status names approval; an ongoing transaction can be aborted; only the sale transaction type appears in the public sample",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Ingenico Axium Transaction API documentation",
+        "locator": "transaction sample flow",
+        "url": "https://developer.ingenico.com/docs/axium/api/transaction/"
+      }
+    },
+    {
+      "claim": "An API management component gates the other SDK APIs: a subscription call takes an API key, performs blocking network requests that must not run on the main thread, and obtains a usage token used to check authorization before the other APIs are used; failures surface as a named SDK exception",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Ingenico Axium API management documentation",
+        "locator": "subscribe flow",
+        "url": "https://developer.ingenico.com/docs/axium/api/apimanagement/"
+      }
+    },
+    {
+      "claim": "The basket and customer screen APIs: basket items carry a name, a quantity and a formatted total item price with a formatted basket price shown or hidden on demand, every basket call performing a blocking network request; the customer screen accepts a 320x240 bitmap under 64 kB drawn on the Android side, posted inside an open, optional clear, post, close session pattern where every step returns a display result",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Ingenico Axium basket and customer screen display API documentation",
+        "locator": "basket builders and image display session",
+        "url": "https://developer.ingenico.com/docs/axium/api/"
+      }
+    }
+  ],
+  "status": "data-only"
+}

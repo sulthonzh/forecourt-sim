@@ -1,0 +1,32 @@
+{
+  "id": "hongyang",
+  "vendor": "Hongyang",
+  "device": "dispenser link (Hongyang)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs232",
+      "kind": "rs232",
+      "parameters": {
+        "rate": "not published"
+      },
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "pump table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-232 link; the bit rate is not published",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "pump table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "status": "data-only"
+}

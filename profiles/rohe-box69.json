@@ -1,0 +1,53 @@
+{
+  "id": "rohe-box69",
+  "vendor": "Rohé Automation (Tokheim group)",
+  "device": "Box69 forecourt controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "IFSF",
+      "kind": "lon",
+      "parameters": {
+        "interfaces": "IFSF over LON, IFSF over TCP/IP"
+      },
+      "source": {
+        "doc": "Box69 brochure",
+        "locator": "POS interfaces",
+        "url": "https://unitronic.bg/downloadFiles/content/files/Brosh_Box69_039-4.pdf"
+      }
+    },
+    {
+      "name": "UDC",
+      "kind": "rs422",
+      "parameters": {
+        "interfaces": "RS422, RS485, RS232"
+      },
+      "source": {
+        "doc": "Box69 brochure",
+        "locator": "UDC interfaces",
+        "url": "https://unitronic.bg/downloadFiles/content/files/Brosh_Box69_039-4.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The Box69 speaks Tokheim UDC, Gilbarco Logitron or IFSF LON to the POS; dispenser protocols named are IFSF-LON pumps, Tokheim UDC, Wayne DART, Gilbarco current loop and Nuovo Pignone",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Box69 brochure",
+        "locator": "protocol list",
+        "url": "https://unitronic.bg/downloadFiles/content/files/Brosh_Box69_039-4.pdf"
+      }
+    },
+    {
+      "claim": "At most 16 pumps connected in UDC mode or 8 in IFSF-LON mode",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Box69 brochure",
+        "locator": "capacity line",
+        "url": "https://unitronic.bg/downloadFiles/content/files/Brosh_Box69_039-4.pdf"
+      }
+    }
+  ],
+  "status": "data-only"
+}

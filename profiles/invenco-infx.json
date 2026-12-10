@@ -1,0 +1,43 @@
+{
+  "id": "invenco-infx",
+  "vendor": "Invenco by GVR",
+  "device": "iNFX Universal Forecourt Controller",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "transport": "not published"
+      },
+      "source": {
+        "doc": "Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682",
+        "locator": "architecture section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11682"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "One protocol, three architectures: the software runs on a traditional control box, virtualised, or distributed onto FlexPay 6 payment terminals; microservices with hardware agnostic APIs",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682",
+        "locator": "architecture section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11682"
+      }
+    },
+    {
+      "claim": "Because the platform distributes onto FlexPay 6 payment terminals, the FlexPay 6 printer troubleshooting guide applies to its receipt printers: the G6-300 and G6-400 printer faults are documented as a five-state mechanical taxonomy (no feed with motor turning, feed without printing, feeding issues, suspected jam, thermal head cover open) with a named 57 mm by 110 mm 80 gsm thermal roll consumable; the guide publishes no printer command set, error codes or host messaging",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A",
+        "locator": "problem sections and paper specification, pp. 2, 6-15",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=12399"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the protocol itself is not published; the flyer names the architectures only",
+  "unblocked_by": "a vendor relationship with Gilbarco Veeder-Root"
+}

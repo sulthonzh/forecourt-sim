@@ -1,0 +1,43 @@
+{
+  "id": "gilbarco-two-wire",
+  "vendor": "Gilbarco Veeder-Root",
+  "device": "two-wire dispenser link",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "two-wire",
+      "kind": "current_loop",
+      "parameters": {
+        "levels": "45 mA / 1.8 mA",
+        "rate": "5787 bit/s",
+        "note": "daisy chaining of loops is not allowed on Passport D-Boxes"
+      },
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D",
+        "locator": "two-wire section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Two-wire current loop at 45 mA and 1.8 mA sensing, running 5787 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Passport Competitive Pump and CRIND guide MDE-4318D",
+        "locator": "two-wire section",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9621"
+      }
+    },
+    {
+      "claim": "The Invenco pump interface board names the same 45 mA / 1.8 mA levels; the Technotrade guide lists Gilbarco two-wire at 5787 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "8 Port CommVerter manual MDE-4820K",
+        "locator": "current loop table",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+      }
+    }
+  ],
+  "status": "data-only"
+}

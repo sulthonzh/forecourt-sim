@@ -1,0 +1,44 @@
+{
+  "id": "itl-enabler",
+  "vendor": "Innovation ITL",
+  "device": "Enabler controller pump connections",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "wayne dart",
+      "kind": "rs485",
+      "parameters": {
+        "module": "FDM082 with PDM192 RS-485"
+      },
+      "source": {
+        "doc": "ITL Connect Pumps support page",
+        "locator": "pump connection table",
+        "url": "https://integration.co.nz/support/connect-pumps/"
+      }
+    },
+    {
+      "name": "ifsf",
+      "kind": "unspecified",
+      "parameters": {
+        "module": "passive module"
+      },
+      "source": {
+        "doc": "ITL Connect Pumps support page",
+        "locator": "pump connection table",
+        "url": "https://integration.co.nz/support/connect-pumps/"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The pump connection table maps Wayne DART to module FDM082 with PDM192 RS-485, Wayne US current loop for United States models, IFSF through a passive module, and Mepsan and Nuovo Pignone units that emulate Wayne DART",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "ITL Connect Pumps support page",
+        "locator": "pump connection table",
+        "url": "https://integration.co.nz/support/connect-pumps/"
+      }
+    }
+  ],
+  "status": "data-only"
+}

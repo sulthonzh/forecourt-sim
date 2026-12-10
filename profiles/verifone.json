@@ -1,0 +1,117 @@
+{
+  "id": "verifone",
+  "vendor": "Verifone",
+  "device": "semi-integrated payment devices",
+  "class": "payment_terminal",
+  "transport": [
+    {
+      "name": "semi-integrated",
+      "kind": "unspecified",
+      "parameters": {
+        "model": "the payment device holds a complete payment application interfacing to an external ECR or POS"
+      },
+      "source": {
+        "doc": "Verifone integration paradigms documentation",
+        "locator": "semi-integrated section",
+        "url": "https://docs.verifone.com/psdk/not-sure-where-these-live/integration_types"
+      }
+    },
+    {
+      "name": "dcr communication",
+      "kind": "tcp",
+      "parameters": {
+        "addressing": "each dispenser card reader position carries its own IP address and port in its payment settings",
+        "note": "the transport mode and the protocol spoken over that socket are not published"
+      },
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt, DCR Configuration",
+        "locator": "payment settings",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt/dcr-configuration"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "In semi-integrated mode the payment device contains a complete payment application which interfaces to an external ECR or POS system",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Verifone integration paradigms documentation",
+        "locator": "semi-integrated section",
+        "url": "https://docs.verifone.com/psdk/not-sure-where-these-live/integration_types"
+      }
+    },
+    {
+      "claim": "The cloud offer names a test header x-terminal-simulator and is available in the United States, EMEA and Australia",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Verifone POS Cloud getting started",
+        "locator": "test header note",
+        "url": "https://docs.verifone.com/pos-cloud/getting-started.md"
+      }
+    },
+    {
+      "claim": "The Commander site controller's forecourt configuration covers initialization groups (fuel, fuel price, DCR, fuel driver, DCR driver initialization and fuel price display), DCR configuration, fuel configuration, car wash configuration and fuel price display configuration, with separate fuel driver and DCR driver components",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt overview",
+        "locator": "section coverage list",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt"
+      }
+    },
+    {
+      "claim": "The Commander fuel configuration model defines a price matrix of twelve entries per grade across two tiers, three service levels and two media-of-payment entries each between 0.000 and 9.999, grades numbered 1 to 20 carrying NAXML fuel grade identifiers 0 to 9999 and Conexxus payment-system product codes, one or two tanks per grade with blend percentages summing to 100, tanks carrying NAXML product identifiers, and fueling positions with up to seven hoses",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt, Fuel Configuration",
+        "locator": "fuel prices, fuel grades, tanks and fuel positions tabs",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt/fuel-configuration"
+      }
+    },
+    {
+      "claim": "Fuel configuration edits stage into a pending view that is pushed to the site while the in-effect view stays read-only; changing the price-per-unit decimal position requires a fuel initialization first, otherwise the price update is blocked with a decimal format error",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt, Fuel Configuration",
+        "locator": "in effect and pending views, PPU decimal position parameter",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt/fuel-configuration"
+      }
+    },
+    {
+      "claim": "The dispenser card reader is configured per position: payment settings carry an IP address and port for DCR communication and toggles for EMV, pay-at-pump, debit and a contactless mode of MSD, EMV or disabled; the keypad is defined as rows and columns with payment, combination, function and numeric key types; idle screens carry up to four text lines plus a promotional message; receipt header and trailer take five lines of up to 20 characters each with per-line alignment; and prompt timings are configured in seconds",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt, DCR Configuration",
+        "locator": "position settings, keys configuration, idle screen and receipt settings",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt/dcr-configuration"
+      }
+    },
+    {
+      "claim": "Beep behaviour is gated by dispenser brand: the keypress beep applies only to Wayne and Tokheim dispenser card readers, and the attention and mistake beeps apply only to Wayne, Gilbarco and Schlumberger units",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander Central User Guide, Site Configuration, Forecourt, DCR Configuration",
+        "locator": "site settings, prompt settings",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-central/commander-central-user-guide/site-configuration/forecourt/dcr-configuration"
+      }
+    },
+    {
+      "claim": "The 57.02.00 release notes publish a support matrix of five dispenser manufacturers (Bennett, Gilbarco, Invenco, Tokheim, Wayne) across sixteen processor or brand rows: Gilbarco, Tokheim and Wayne are supported in every row, Invenco is unsupported for two rows, and Bennett is unsupported for three with a debit-only restriction on one network",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander 57.02.00 Release Notes, Dispenser Manufacturers Supported by Processor/Brand",
+        "locator": "support matrix",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-highlights-user-guides-release-notes-and-certifications/commander-57.02/commander-57.02.00-release-notes/dispenser-manufacturers-supported-by-processor-brand"
+      }
+    },
+    {
+      "claim": "A 57.02.00 release fix notes that tank monitor data from Veeder-Root TLS-450 systems reads correctly for sites with ten or more tanks where a counting error in the leak data had blanked the report; no protocol or port is named for the tank monitor link",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Commander 57.02.00 Release Notes, What's New In Version 57.02.00",
+        "locator": "resolutions, dispensers (ticket 136247)",
+        "url": "https://docs.verifone.com/petroleum-docs/petro-and-c-store/commander-highlights-user-guides-release-notes-and-certifications/commander-57.02/commander-57.02.00-release-notes/whats-new-in-version-57.02.00"
+      }
+    }
+  ],
+  "status": "data-only"
+}

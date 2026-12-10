@@ -1,0 +1,33 @@
+{
+  "id": "beijing-sanki",
+  "vendor": "Beijing Sanki Petroleum Technology",
+  "device": "dispenser link (SANKI NG)",
+  "class": "dispenser",
+  "transport": [
+    {
+      "name": "rs485",
+      "kind": "rs485",
+      "parameters": {
+        "rate": "9600",
+        "protocol_name": "SANKI NG"
+      },
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "RS-485 direct connection at 9600 bit/s under the protocol name SANKI NG",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
+      }
+    }
+  ],
+  "status": "data-only"
+}

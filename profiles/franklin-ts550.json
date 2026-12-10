@@ -1,0 +1,73 @@
+{
+  "id": "franklin-ts550",
+  "vendor": "Franklin Electric",
+  "device": "TS-550 evo tank gauge",
+  "class": "tank_gauge",
+  "transport": [
+    {
+      "name": "serial",
+      "kind": "rs232",
+      "parameters": {
+        "mode": "Veeder-Root",
+        "rate": "9600 bit/s, 8 data bits, no parity"
+      },
+      "source": {
+        "doc": "Franklin Fueling System Programming Guide",
+        "locator": "serial port setup",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_ProgramGuide.pdf"
+      }
+    },
+    {
+      "name": "tcp",
+      "kind": "tcp",
+      "parameters": {
+        "port": 8001,
+        "name": "Veeder-Root Port 8001"
+      },
+      "source": {
+        "doc": "Radiant POS technical bulletin",
+        "locator": "device model note",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_RadiantPOS.pdf"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "Answers the Veeder-Root format: serial port mode Veeder-Root at 9600 8N, or TCP port 8001; a third-party POS selects Veeder Root 350 Tank Monitor as the device model",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "Radiant POS technical bulletin",
+        "locator": "device model note",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_RadiantPOS.pdf"
+      }
+    },
+    {
+      "claim": "The simulator in this repository serves the TLS-2 wire format on the documented Franklin TCP port 8001",
+      "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Radiant POS technical bulletin",
+        "locator": "device model note",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_RadiantPOS.pdf"
+      }
+    },
+    {
+      "claim": "A dispenser interface daughterboard connects Gilbarco, Wayne, Tokheim, G-Site or Bennett 515 dispensers; only one daughterboard can be used in a system; the TS-LON module is the IFSF node with certificate FFS0001",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "Franklin Fueling System Programming Guide",
+        "locator": "daughterboard section",
+        "url": "https://westechequipment.com/images/literature/Franklin_T550ED_FuelManSystem_ProgramGuide.pdf"
+      }
+    },
+    {
+      "claim": "A Modbus surface exists in the vendor literature but is unreachable: document FFS 000-0536 Rev A describes installing and setting up Modbus TCP over the Ethernet ports and Modbus RTU over comm port 1 on the evo consoles, with register sets covering tanks, sensors, relays, TPI and alarms; the vendor literature URL for that document currently resolves to the site's page-not-found response and unauthorized mirror copies are not accepted as citations here, so this surface stays blocked and unimplemented until Franklin Fueling Systems republishes the document or another live vendor URL appears",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "FFS 000-0536 Rev A, MODBUS installation and setup on the evo console (vendor literature link returns the site 404 page)",
+        "locator": "document existence and register map scope; vendor literature library entry",
+        "url": "https://franklinfueling.com/media/526178/000-0536-ra-modbus-on-evo.pdf"
+      }
+    }
+  ],
+  "status": "partial"
+}

@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: golang:1.25-bookworm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Format check
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Vet
+        run: go vet ./...
+      - name: Unit, style and end-to-end tests
+        run: go test ./... && go test -race ./...
+      - name: Build
+        run: CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/forecourt-sim ./cmd/forecourt-sim
+      - name: Faithfulness matrix is up to date
+        run: |
+          go run ./tools/genmatrix -out /tmp/matrix.md
+          diff /tmp/matrix.md docs/faithfulness-matrix.md
+
+  python-client:
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: python:3.12-bookworm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: cd clients/python && python -m unittest discover -s tests -t . -v
+      # the live exchange needs a real station: pull the Go toolchain,
+      # build the binary and talk to it over loopback
+      - name: Live exchange against a real station
+        run: |
+          curl -fsSL https://go.dev/dl/go1.25.0.linux-amd64.tar.gz -o /tmp/go.tgz
+          tar -C /usr/local -xzf /tmp/go.tgz
+          export PATH=/usr/local/go/bin:$PATH
+          go build -buildvcs=false -o /tmp/forecourt-sim ./cmd/forecourt-sim
+          /tmp/forecourt-sim station -clock-mode real -fill-mode instant > /tmp/station.log 2>&1 &
+          STATION_PID=$!
+          trap 'kill $STATION_PID 2>/dev/null' EXIT
+          python clients/python/live_exchange.py 127.0.0.1 17001
+
+  typescript-client:
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: node:22-bookworm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: cd clients/typescript && npm ci && npm run build && npm test
+
+  odoo-integration:
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, svr1]
+    container: golang:1.25-bookworm
+    timeout-minutes: 30
+    # serialise across runs: the test sweeps leftover containers and
+    # networks labelled forecourt-sim-odoo-itest on the shared daemon
+    concurrency:
+      group: odoo-itest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Odoo sale reconciliation
+        env:
+          FORECOURT_SIM_ODOO_TEST: "1"
+        run: go test -tags integration -run TestOdoo -count=1 -timeout 25m -v ./internal/e2e/

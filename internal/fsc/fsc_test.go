@@ -1,0 +1,208 @@
+package fsc
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/clock"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/core"
+)
+
+// The controller tests: the option defaults, the transaction buffer
+// fed by Observe, and the one connection at a time serving loop.
+
+// newTestController builds the fixture controller over the fixture
+// core and a manual clock; the authorise hook records its calls.
+func newTestController(t *testing.T) (*Controller, *clock.Clock) {
+	t.Helper()
+	st, err := core.Load(fscDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clock.New(testEpoch, 2027)
+	st.AttachClock(clk)
+	o := Options{
+		Echo: true,
+		Authorise: func(fp string, p contract.Preset, u string) error {
+			return nil
+		},
+	}
+	return New(st, clk, o), clk
+}
+
+// TestNewDefaults: the zero options take the documented defaults:
+// the ethernet path, the factory passwords and no echo until wired.
+func TestNewDefaults(t *testing.T) {
+	st, err := core.Load(fscDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clock.New(testEpoch, 2027)
+	st.AttachClock(clk)
+	c := New(st, clk, Options{})
+	if c.o.Path != "ethernet" {
+		t.Fatalf("the default path is ethernet, got %q", c.o.Path)
+	}
+	if c.o.RemotePassword != "hello" || c.o.MainPassword != "hello" {
+		t.Fatalf("the factory passwords default the gates, got %q and %q", c.o.RemotePassword, c.o.MainPassword)
+	}
+	c = New(st, clk, Options{Path: "MODEM"})
+	if c.o.Path != "modem" {
+		t.Fatalf("the path is case insensitive, got %q", c.o.Path)
+	}
+	c = New(st, clk, Options{Path: "bogus"})
+	if c.o.Path != "ethernet" {
+		t.Fatalf("an unknown path falls back to ethernet, got %q", c.o.Path)
+	}
+}
+
+// txnEnvelope wraps one transaction in an event envelope.
+func testTxn(id int64) contract.Transaction {
+	return contract.Transaction{TransactionID: id, FuellingPoint: "FP1", Nozzle: "FP1.1",
+		VolumeML: 10000, AmountMinor: 100000, UnitPriceMinor: 10000,
+		Ts: "2027-01-01T00:00:05.000Z"}
+}
+
+func txnEnvelope(id int64) contract.Envelope {
+	raw, err := json.Marshal(testTxn(id))
+	if err != nil {
+		panic(err)
+	}
+	return contract.Envelope{V: 1, Type: "event.transaction", Data: raw}
+}
+
+// TestObserveBuffersTransactionsOnce: the same transaction id lands
+// once in the buffer (the event can arrive from the capture hook and
+// the frame hook), other ids append in arrival order and non
+// transaction envelopes are ignored.
+func TestObserveBuffersTransactionsOnce(t *testing.T) {
+	c, _ := newTestController(t)
+	c.Observe(txnEnvelope(7))
+	c.Observe(txnEnvelope(7)) // duplicate id
+	c.Observe(txnEnvelope(9))
+	c.Observe(contract.Envelope{V: 1, Type: "event.fp_state"})
+	c.Observe(contract.Envelope{V: 1, Type: "event.transaction", Data: []byte("{broken")})
+	if len(c.order) != 2 || c.order[0] != 7 || c.order[1] != 9 {
+		t.Fatalf("the buffer must hold transactions 7 and 9 in order, got %v", c.order)
+	}
+	if t7 := c.txns[7]; t7.VolumeML != 10000 {
+		t.Fatalf("the buffered transaction must carry its payload: %+v", t7)
+	}
+}
+
+// TestServeOnOneConnectionAtATime: the second connection is served
+// only after the first closes.
+func TestServeOnOneConnectionAtATime(t *testing.T) {
+	c, _ := newTestController(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = c.ServeOn(l)
+		close(done)
+	}()
+
+	talk := func() {
+		t.Helper()
+		conn, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		buf := make([]byte, 64)
+		if _, err := readAtLeast(conn, buf, len("Password: ")); err != nil {
+			t.Fatalf("greeting: %v", err)
+		}
+		if _, err := conn.Write([]byte("hello\n")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readAtLeast(conn, buf, len("hello\r\nl>")); err != nil {
+			t.Fatalf("login answer: %v (got %q)", err, strings.TrimSpace(string(buf)))
+		}
+		_ = conn.Close()
+	}
+	talk()
+	talk() // served after the first connection closed
+
+	_ = l.Close()
+	<-done
+}
+
+// TestServeOnOverlongLineDropsConnection: a line past the length cap
+// drops the connection the way the gauge port drops an over-long
+// frame; a line inside the cap still answers.
+func TestServeOnOverlongLineDropsConnection(t *testing.T) {
+	c, _ := newTestController(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = c.ServeOn(l)
+		close(done)
+	}()
+
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 2048)
+	if _, err := readAtLeast(conn, buf, len("Password: ")); err != nil {
+		t.Fatalf("greeting: %v", err)
+	}
+
+	// a line of 1023 characters (1024 bytes with the newline) is
+	// inside the cap and re-prompts like any wrong password
+	if _, err := conn.Write([]byte(strings.Repeat("a", 1023) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readAtLeast(conn, buf, len(strings.Repeat("a", 1023))+
+		len("\r\n")+len("Password: ")); err != nil {
+		t.Fatalf("the capped but legal line must still answer: %v", err)
+	}
+
+	// the 1025 byte line is over the cap and the connection closes
+	if _, err := conn.Write([]byte(strings.Repeat("b", 1024) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		n, err := conn.Read(buf)
+		if n > 0 {
+			t.Fatalf("a dropped connection must send nothing more, got %q", buf[:n])
+		}
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			break // the server closed: the cap dropped the connection
+		}
+		t.Fatalf("the server must close an over-long line's connection, got %v", err)
+	}
+	_ = conn.Close()
+
+	_ = l.Close()
+	<-done
+}
+
+// readAtLeast reads until n bytes arrived.
+func readAtLeast(conn net.Conn, buf []byte, n int) (int, error) {
+	total := 0
+	for total < n {
+		read, err := conn.Read(buf[total:])
+		total += read
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}

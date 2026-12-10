@@ -1,0 +1,34 @@
+{
+  "id": "orpak-sitemat360",
+  "vendor": "Orpak Systems (Invenco by GVR)",
+  "device": "SiteOmat360",
+  "class": "controller",
+  "transport": [
+    {
+      "name": "proprietary",
+      "kind": "unspecified",
+      "parameters": {
+        "transport": "not published"
+      },
+      "source": {
+        "doc": "SiteOmat360 user manual, Gilbarco portal document 4085",
+        "locator": "confidentiality notice",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=4085"
+      }
+    }
+  ],
+  "claims": [
+    {
+      "claim": "The user manual is served on the public portal under a notice that the information is confidential and proprietary to Orpak Systems Ltd; nothing beyond that notice is public",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "SiteOmat360 user manual, Gilbarco portal document 4085",
+        "locator": "confidentiality notice",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=4085"
+      }
+    }
+  ],
+  "status": "blocked",
+  "blocked_reason": "the user manual is confidential and proprietary; no POS protocol is public",
+  "unblocked_by": "a vendor relationship with Orpak (now Invenco by GVR)"
+}
