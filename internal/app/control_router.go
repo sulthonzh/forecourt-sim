@@ -48,6 +48,7 @@ func (s *Station) ControlRouter() *control.Router {
 	return &control.Router{
 		Get:     getInflight,
 		Post:    postInflight,
+		Limit:   s.limiter,
 		Metrics: s.metricsText,
 		Observe: func(endpoint, method string, status int) {
 			s.m.controlReq(endpoint, method, status)

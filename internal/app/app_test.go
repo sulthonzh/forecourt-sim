@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -714,5 +715,35 @@ func TestOperationLogSeesListeningAndFault(t *testing.T) {
 	}
 	if fault["fault"] != "fcc_mute" || fault["on"] != true {
 		t.Fatalf("fault_set must carry the fault and its state: %v", fault)
+	}
+}
+
+// TestControlRateLimitWiresTheLimiter: ControlRateLimit wires the
+// token bucket into the station's router: unset leaves the plane
+// unlimited, a positive value answers 429 with a whole-second
+// Retry-After past the burst.
+func TestControlRateLimitWiresTheLimiter(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	if st.ControlRouter().Limit != nil {
+		t.Fatal("an unset ControlRateLimit must leave the control plane unlimited")
+	}
+
+	limited, stopLimited := bootManual(t, app.Options{ControlRateLimit: 1})
+	defer stopLimited()
+	r := limited.ControlRouter()
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("the first request must pass: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != 429 {
+		t.Fatalf("the second request on one connection must be limited: %d", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Fatalf("Retry-After must be whole seconds, got %q", got)
 	}
 }

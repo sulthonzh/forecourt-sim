@@ -47,6 +47,7 @@ type listenFlags struct {
 	speed                                       float64
 	fillMode                                    string
 	scenario, record, dataDir, cfg              string
+	controlRateLimit                            int
 }
 
 func addCommon(fs *flag.FlagSet, l *listenFlags) {
@@ -58,6 +59,7 @@ func addCommon(fs *flag.FlagSet, l *listenFlags) {
 	fs.StringVar(&l.scenario, "scenario", "", "scenario name (built-in) or path to a scenario JSON file")
 	fs.StringVar(&l.record, "record", "", "write a transcript to this path")
 	fs.StringVar(&l.dataDir, "data", "", "directory for receipts and the ledger (empty disables files)")
+	fs.IntVar(&l.controlRateLimit, "control-rate-limit", 100, "control plane requests per second per connection, the abuse bound of the unauthenticated plane (0 disables)")
 }
 
 // stationFlagSet registers the station's address flags.
@@ -106,10 +108,11 @@ func (l listenFlags) options(c app.Component) app.Options {
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		ATGProfile:  l.atgProfile,
-		ATGSecurity: l.atgSecurity,
-		FSCPath:     l.fscPath,
-		Listen:      listen,
+		ATGProfile:       l.atgProfile,
+		ATGSecurity:      l.atgSecurity,
+		FSCPath:          l.fscPath,
+		Listen:           listen,
+		ControlRateLimit: l.controlRateLimit,
 	}
 }
 
@@ -230,6 +233,9 @@ func validateFlags(l listenFlags) error {
 	case "", "ethernet", "modem", "direct":
 	default:
 		return fmt.Errorf("invalid -fsc-path %q: want ethernet, modem or direct", l.fscPath)
+	}
+	if l.controlRateLimit < 0 {
+		return fmt.Errorf("invalid -control-rate-limit %d: want 0 or more", l.controlRateLimit)
 	}
 	return nil
 }

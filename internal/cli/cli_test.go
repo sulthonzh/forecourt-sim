@@ -283,3 +283,34 @@ func TestFscFlagsRouteToOptions(t *testing.T) {
 		t.Fatalf("the fsc path must route to the options: %q", o.FSCPath)
 	}
 }
+
+// TestControlRateLimitFlag: the flag exists on every station and
+// component subcommand with the documented default, routes to the
+// options, and a negative value exits 2 naming the flag.
+func TestControlRateLimitFlag(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	if got := fs.Lookup("control-rate-limit").DefValue; got != "100" {
+		t.Fatalf("the default rate limit is 100, got %q", got)
+	}
+	for name := range components {
+		var cl listenFlags
+		cfs := componentFlagSet(name, &cl)
+		if cfs.Lookup("control-rate-limit") == nil {
+			t.Fatalf("the %s subcommand must carry the flag", name)
+		}
+	}
+	l2 := listenFlags{controlRateLimit: 50, ctlAddr: "127.0.0.1:17101"}
+	o := l2.options(app.ComponentAll)
+	if o.ControlRateLimit != 50 {
+		t.Fatalf("the flag must route to the options, got %d", o.ControlRateLimit)
+	}
+	var code int
+	out := stderrOf(t, func() { code, _ = runStation([]string{"-control-rate-limit", "-1"}) })
+	if code != 2 {
+		t.Fatalf("a negative rate limit must exit 2, got %d", code)
+	}
+	if !strings.Contains(out, "-control-rate-limit") {
+		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}

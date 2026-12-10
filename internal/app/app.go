@@ -22,6 +22,7 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/control"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
 	"github.com/sulthonzh/forecourt-sim/internal/dispenser"
 	"github.com/sulthonzh/forecourt-sim/internal/fcc"
@@ -82,6 +83,10 @@ type Options struct {
 	// Log is the operation log; nil (the library default) is silent
 	// and the cli wires stderr.
 	Log *oplog.Logger
+	// ControlRateLimit is the control plane's per-connection request
+	// rate, the abuse bound of the unauthenticated plane. Zero (the
+	// library default) disables it; the cli default is 100.
+	ControlRateLimit int
 }
 
 // Station is one assembled virtual station process.
@@ -139,6 +144,7 @@ type Station struct {
 	rec     *transcript
 	recPath string
 	log     *oplog.Logger
+	limiter *control.Limiter
 }
 
 // epochConstant is the fixed virtual epoch.
@@ -297,6 +303,9 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			s.m.oversized("atg")
 		}
 	})
+	if o.ControlRateLimit > 0 {
+		s.limiter = control.NewLimiter(o.ControlRateLimit, time.Now)
+	}
 	s.registerGauges()
 	// Every controller event reaches the command line transaction
 	// buffer twice over, deduped by transaction id: the capture hook
