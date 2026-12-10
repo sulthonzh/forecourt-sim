@@ -6,14 +6,20 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Router routes control requests; Get and Post return the status code
 // and the JSON body (any marshallable value, or json.RawMessage).
+// Limit, when set, bounds every path's request rate in ServeHTTP;
+// Get and Post stay unlimited for the in-process callers (the replay
+// engine re-runs recorded requests, which must never be rejected).
 type Router struct {
-	Get  func(path string) (int, any)
-	Post func(path string, body []byte) (int, any)
+	Get   func(path string) (int, any)
+	Post  func(path string, body []byte) (int, any)
+	Limit *Limiter
 }
 
 type httpError struct {
@@ -37,6 +43,15 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	path := strings.TrimSuffix(req.URL.Path, "/")
 	if path == "" {
 		path = "/"
+	}
+	if r.Limit != nil {
+		if ok, retry := r.Limit.Allow(req.RemoteAddr); !ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", strconv.FormatInt(retrySeconds(retry), 10))
+			w.WriteHeader(StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(errorBody("rate_limited", "control plane rate limit exceeded"))
+			return
+		}
 	}
 	var status int
 	var body any
@@ -67,8 +82,19 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 // StatusNotFound and StatusOK keep the app code readable.
 const (
-	StatusOK         = http.StatusOK
-	StatusBadRequest = http.StatusBadRequest
-	StatusNotFound   = http.StatusNotFound
-	StatusInternal   = http.StatusInternalServerError
+	StatusOK              = http.StatusOK
+	StatusBadRequest      = http.StatusBadRequest
+	StatusNotFound        = http.StatusNotFound
+	StatusInternal        = http.StatusInternalServerError
+	StatusTooManyRequests = http.StatusTooManyRequests
 )
+
+// retrySeconds renders the Retry-After header: whole seconds,
+// rounded up, minimum one.
+func retrySeconds(d time.Duration) int64 {
+	s := int64((d + time.Second - 1) / time.Second)
+	if s < 1 {
+		return 1
+	}
+	return s
+}
