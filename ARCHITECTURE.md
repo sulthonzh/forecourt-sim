@@ -181,9 +181,6 @@ a human can read.
 
 - The control plane has no authentication: the rate limit is an
   abuse bound, not access control. Keep it on the loopback.
-- The TypeScript control client sets no deadline on its fetch
-  calls; the Python clients and the TypeScript controller socket
-  do.
 - /metrics carries no breaker series and the proxy has no status
   listener: the operation log is the proxy's status surface,
   because the station polling the proxy would break the
@@ -192,8 +189,6 @@ a human can read.
   idle sweep; past the cap, new keys are judged by the global
   bucket only.
 - A shed device connection receives no bytes and no Retry-After.
-- The control plane sets no ReadHeaderTimeout: an idle control
-  connection holds its goroutine until it closes (loopback only).
 - The recorder proxy's transcript records carry a hard-coded
   connection ordinal (1): the proxy records one logical connection
   ordinal, not per-client ordinals.

@@ -426,6 +426,12 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 	return 0, nil
 }
 
+// controlReadHeaderTimeout bounds how long a control connection may
+// hold without completing its request headers. The rate limiter only
+// sees completed requests, so a slow-header connection sits outside
+// every bound the plane has; this deadline is what closes it.
+var controlReadHeaderTimeout = 10 * time.Second
+
 // ArmEngines starts the flow ticker and the gauge sampler without the
 // listeners (the replay engine drives a listener-free station).
 func (s *Station) ArmEngines() {
@@ -457,7 +463,11 @@ func (s *Station) startListeners() error {
 			return fmt.Errorf("control plane: %w", err)
 		}
 		s.listeners["control"] = l
-		go http.Serve(l, s.ControlRouter())
+		srv := &http.Server{
+			Handler:           s.ControlRouter(),
+			ReadHeaderTimeout: controlReadHeaderTimeout,
+		}
+		go srv.Serve(l)
 	}
 	start := func(name, addr string, fn func(net.Listener)) error {
 		if addr == "" {
