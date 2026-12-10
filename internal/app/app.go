@@ -398,6 +398,15 @@ func (s *Station) stamp(env *contract.Envelope) contract.Envelope {
 
 // Serve starts every listener and blocks until the context ends.
 func (s *Station) Serve(ctx context.Context) (int, error) {
+	if s.rec != nil {
+		// the header precedes every listener: a client that reaches a
+		// port the moment it binds must never get its frame recorded
+		// first, or the transcript opens mid-stream and replay
+		// rejects it. The header content is fixed at load, so writing
+		// it before the listeners bind changes nothing but the order.
+		s.rec.Header()
+		defer s.rec.Close()
+	}
 	if err := s.startListeners(); err != nil {
 		return 1, err
 	}
@@ -406,10 +415,6 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		if err := s.StartScenario(s.o.Scenario); err != nil {
 			return 1, err
 		}
-	}
-	if s.rec != nil {
-		s.rec.Header()
-		defer s.rec.Close()
 	}
 	s.ArmEngines()
 	if s.o.ClockMode == "real" {
