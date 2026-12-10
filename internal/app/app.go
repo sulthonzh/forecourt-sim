@@ -27,6 +27,7 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/fcc"
 	"github.com/sulthonzh/forecourt-sim/internal/fp"
 	"github.com/sulthonzh/forecourt-sim/internal/fsc"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/oracle"
 	"github.com/sulthonzh/forecourt-sim/internal/payment"
 	"github.com/sulthonzh/forecourt-sim/internal/printer"
@@ -78,6 +79,9 @@ type Options struct {
 	FSCRemotePassword string
 	FSCMainPassword   string
 	Listen            Listen
+	// Log is the operation log; nil (the library default) is silent
+	// and the cli wires stderr.
+	Log *oplog.Logger
 }
 
 // Station is one assembled virtual station process.
@@ -134,6 +138,7 @@ type Station struct {
 
 	rec     *transcript
 	recPath string
+	log     *oplog.Logger
 }
 
 // epochConstant is the fixed virtual epoch.
@@ -240,6 +245,7 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		speed:      o.Speed,
 		recPath:    o.Record,
 		m:          newStationMetrics(),
+		log:        o.Log,
 	}
 	if o.Record != "" {
 		scenario := o.Scenario
@@ -402,6 +408,7 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 	}
 	<-ctx.Done()
 	s.closeListeners()
+	s.log.Log("info", "station_stopped", nil)
 	return 0, nil
 }
 
@@ -462,6 +469,7 @@ func (s *Station) startListeners() error {
 		l, err := s.fccSvc.ServeObserved(addr, server.Observer{
 			OnShed: func(conn server.Conn) {
 				s.m.shedConn("fcc")
+				s.log.Log("warn", "connection_shed", map[string]any{"listener": "fcc"})
 			},
 			OnEnd: func(conn server.Conn, err error) {
 				if errors.Is(err, server.ErrFrameTooLarge) {
@@ -521,6 +529,12 @@ func (s *Station) startListeners() error {
 			return err
 		}
 	}
+	names := make([]string, 0, len(s.listeners))
+	for name := range s.listeners {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	s.log.Log("info", "station_listening", map[string]any{"listeners": names})
 	return nil
 }
 
@@ -548,6 +562,7 @@ func (s *Station) reopenPrinter() {
 	}
 	s.listeners["printer"] = l
 	go s.acceptPrinter(l)
+	s.log.Log("info", "printer_listener_reopened", nil)
 }
 
 // acceptDevice serves the dispenser or payment NDJSON listener with
@@ -562,6 +577,7 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 		if set.count() >= server.MaxConns {
 			conn.Close()
 			s.m.shedConn(listener)
+			s.log.Log("warn", "connection_shed", map[string]any{"listener": listener})
 			continue
 		}
 		c := newDevConn(conn)
@@ -932,6 +948,7 @@ func (s *Station) acceptPrinter(l net.Listener) {
 		if s.printConns.count() >= server.MaxConns {
 			conn.Close()
 			s.m.shedConn("printer")
+			s.log.Log("warn", "connection_shed", map[string]any{"listener": "printer"})
 			continue
 		}
 		c := newDevConn(conn)
@@ -1078,6 +1095,7 @@ func (s *Station) StartScenario(name string) error {
 	s.scenarioStart = s.clk.Nanos()
 	s.scenarioNext = 0
 	s.scenarioMu.Unlock()
+	s.log.Log("info", "scenario_started", map[string]any{"name": name})
 	s.armScenarioSteps()
 	return nil
 }
@@ -1133,6 +1151,7 @@ func (s *Station) Snapshot(name string) contract.Snapshot {
 	s.snapshots[id] = snapshotEntry{meta: meta, state: state}
 	s.snapOrder = append(s.snapOrder, id)
 	s.snapshotMu.Unlock()
+	s.log.Log("info", "snapshot_created", map[string]any{"id": id, "name": name})
 	return meta
 }
 
@@ -1224,6 +1243,7 @@ func (s *Station) Restore(id string) error {
 		return &core.Error{Code: "not_found", Message: "unknown snapshot " + id}
 	}
 	s.restoreState(entry.state)
+	s.log.Log("info", "station_restored", map[string]any{"snapshot": id})
 	return nil
 }
 
@@ -1233,6 +1253,7 @@ func (s *Station) ResetInitial() error {
 		return &core.Error{Code: "bad_request", Message: "the station has not started"}
 	}
 	s.restoreState(s.initial)
+	s.log.Log("info", "station_restored", map[string]any{"snapshot": "initial"})
 	return nil
 }
 
@@ -1477,6 +1498,7 @@ func (s *Station) SetFault(kind string, on bool) error {
 	s.faultsMu.Lock()
 	s.faults[kind] = on
 	s.faultsMu.Unlock()
+	s.log.Log("info", "fault_set", map[string]any{"fault": kind, "on": on})
 	switch kind {
 	case "fcc_mute":
 		s.fccSvc.SetMute(on)

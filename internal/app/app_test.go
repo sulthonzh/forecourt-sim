@@ -15,6 +15,7 @@ import (
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 )
 
 func bootManual(t *testing.T, opts app.Options) (*app.Station, func()) {
@@ -659,5 +660,59 @@ func readFrames(t *testing.T, c net.Conn, n int) {
 		if !json.Valid(line) {
 			t.Fatalf("frame %d of %d is not JSON: %q", i+1, n, line)
 		}
+	}
+}
+
+// eventCapture is an io.Writer that decodes each oplog line and hands
+// it to a channel (race-free capture for tests).
+type eventCapture struct {
+	ch chan map[string]any
+}
+
+func (e *eventCapture) Write(b []byte) (int, error) {
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err == nil {
+		select {
+		case e.ch <- m:
+		default:
+		}
+	}
+	return len(b), nil
+}
+
+// TestOperationLogSeesListeningAndFault: the wired logger receives
+// station_listening when the listeners start and fault_set when a
+// fault changes, as JSON lines with level and fields.
+func TestOperationLogSeesListeningAndFault(t *testing.T) {
+	capture := &eventCapture{ch: make(chan map[string]any, 32)}
+	logger := oplog.New(capture)
+	st, stop := bootManual(t, app.Options{Log: logger})
+	defer stop()
+
+	controlCall(t, st, "POST", "/faults", contract.Fault{Type: "fcc_mute", On: true})
+
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case m := <-capture.ch:
+			return m
+		case <-time.After(3 * time.Second):
+			t.Fatal("the operation log stayed silent")
+			return nil
+		}
+	}
+	listening := next()
+	if listening["msg"] != "station_listening" || listening["level"] != "info" {
+		t.Fatalf("the first event must be station_listening: %v", listening)
+	}
+	if _, ok := listening["listeners"]; !ok {
+		t.Fatalf("station_listening must carry the listeners: %v", listening)
+	}
+	fault := next()
+	if fault["msg"] != "fault_set" || fault["level"] != "info" {
+		t.Fatalf("the second event must be fault_set: %v", fault)
+	}
+	if fault["fault"] != "fcc_mute" || fault["on"] != true {
+		t.Fatalf("fault_set must carry the fault and its state: %v", fault)
 	}
 }
