@@ -692,6 +692,88 @@ func TestProxyIdleTimeoutEndsSilentUpstream(t *testing.T) {
 	<-done
 }
 
+// TestProxySequentialIdleTimeoutsOpenBreaker: five sequential
+// silent-upstream connections open the breaker. Each one dials
+// fine, so a dial must not end the failure run (otherwise the count
+// alternates 1-0-1-0 and only concurrent silences ever open it);
+// the run ends on a connection's first received upstream frame,
+// the fifth sequential timeout opens, and the sixth connection is
+// shed at once.
+func TestProxySequentialIdleTimeoutsOpenBreaker(t *testing.T) {
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				buf := make([]byte, 1024)
+				for {
+					if _, err := c.Read(buf); err != nil {
+						c.Close()
+						return
+					}
+				}
+			}()
+		}
+	}()
+	proxy := reservePort(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "proxy.ndjson")
+	capture := &logCapture{ch: make(chan string, 64)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, perr := recording.Proxy(ctx, recording.ProxyConfig{
+			Listen: proxy, Target: up.Addr().String(), Out: out, Endpoint: "fcc",
+			IdleTimeout: 150 * time.Millisecond, BreakerThreshold: 5,
+			BreakerCooldown: 30 * time.Second, Log: oplog.New(capture),
+		})
+		done <- perr
+	}()
+	waitProxy(t, proxy)
+
+	for i := 0; i < 5; i++ {
+		c, err := net.Dial("tcp", proxy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := contract.Envelope{V: 1, Type: "request.get_station", ID: "e1", Ts: "2027-01-01T00:00:00.000Z", Data: json.RawMessage(`{}`)}
+		if err := server.WriteFrame(c, env); err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, rerr := c.Read(make([]byte, 64)); rerr == nil {
+			t.Fatalf("connection %d: the silent upstream must end the exchange", i+1)
+		}
+		c.Close()
+	}
+	waitLog(t, capture, `"to":"open"`)
+	dialShed(t, proxy)
+	cancel()
+	<-done
+}
+
+// waitLog polls the captured operation log lines until want appears.
+func waitLog(t *testing.T, c *logCapture, want string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if strings.Contains(c.drain(), want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the operation log must carry %s:\n%s", want, c.drain())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestProxyDialDeadlineFiresAgainstBlackhole: a target whose
 // handshake never completes (a socket with a backlog of one and one
 // parked connection) ends the dial at its deadline; the client

@@ -12,9 +12,12 @@ import (
 
 // breaker is a closed/open/half_open circuit breaker with a lazy
 // single probe. A failure is a dial error or an upstream idle
-// timeout; a success is an established dial. While open, the proxy
-// closes accepted client connections at once instead of dialing.
-// A threshold of zero disables it.
+// timeout; the failure run ends on a connection's first received
+// upstream frame, so a dial alone ends nothing: a silent upstream
+// times out even after its dial succeeded, and sequential silent
+// exchanges count the same as concurrent ones. While open, the
+// proxy closes accepted client connections at once instead of
+// dialing. A threshold of zero disables it.
 type breaker struct {
 	threshold int
 	cooldown  time.Duration
@@ -64,18 +67,33 @@ func (b *breaker) allow() bool {
 	}
 }
 
-// dialOK records an established dial: a successful probe recovers.
+// dialOK records an established dial: a successful probe recovers,
+// closing the breaker with a fresh failure run. A dial in the
+// closed state does not touch the counter: the dial says nothing
+// about the upstream's health, so the next silent exchange still
+// counts against the same run.
 func (b *breaker) dialOK() {
 	if b == nil || b.threshold <= 0 {
 		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.failures = 0
 	if b.st == "half_open" {
 		b.probe = false
+		b.failures = 0
 		b.transition("closed")
 	}
+}
+
+// upstreamFrame records a received upstream frame: the first one on
+// a connection ends the failure run.
+func (b *breaker) upstreamFrame() {
+	if b == nil || b.threshold <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.failures = 0
 }
 
 // dialFail records a dial error; upstreamTimeout records an upstream

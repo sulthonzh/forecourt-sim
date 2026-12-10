@@ -134,8 +134,10 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 		// pump copies one direction, recording every frame. Reads
 		// from the upstream carry the rolling idle deadline; writes
 		// to the upstream carry the dial deadline. A read that ends
-		// at the idle deadline counts as a breaker failure.
+		// at the idle deadline counts as a breaker failure; the
+		// first received upstream frame ends the failure run.
 		pump := func(src, dst net.Conn, kind string, fromUpstream bool) {
+			firstFrame := true
 			r := bufio.NewReader(src)
 			if cfg.Endpoint == "printer" {
 				buf := make([]byte, 4096)
@@ -145,6 +147,10 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 					}
 					n, err := src.Read(buf)
 					if n > 0 {
+						if fromUpstream && firstFrame {
+							firstFrame = false
+							brk.upstreamFrame()
+						}
 						chunk := make([]byte, n)
 						copy(chunk, buf[:n])
 						record(kind, chunk)
@@ -175,6 +181,10 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 						log.Log("warn", "proxy_upstream_timeout", nil)
 					}
 					return
+				}
+				if fromUpstream && firstFrame {
+					firstFrame = false
+					brk.upstreamFrame()
 				}
 				b, _ := json.Marshal(frame)
 				record(kind, b)
