@@ -119,9 +119,9 @@ func (s *Session) Feed(line string) []byte {
 func (s *Session) dispatch(line string) []byte {
 	switch s.state {
 	case statePassword:
-		return s.feedPassword(line, s.ctrl.o.RemotePassword, false)
+		return s.feedPassword(line, s.ctrl.remotePassword(), false)
 	case stateMain:
-		return s.feedPassword(line, s.ctrl.o.MainPassword, true)
+		return s.feedPassword(line, s.ctrl.mainPassword(), true)
 	case stateCF:
 		return s.feedCF(line)
 	}

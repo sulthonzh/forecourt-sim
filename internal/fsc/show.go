@@ -125,7 +125,7 @@ func (c *Controller) showPump(s *Session, n int) []byte {
 		fmt.Sprintf("FUEL TYPE CODE %d: %s", fuel, c.productName(nozzle.ProductID)),
 		fmt.Sprintf("TANK#: %d", c.tankNumberOf(c.core.TankOf(nozzle.ID))),
 		"PULSES PER LITRE: 100",
-		fmt.Sprintf("ABSOLUTE MAX QUANTITY: %d LITRE", defaultMaxFuelL),
+		fmt.Sprintf("ABSOLUTE MAX QUANTITY: %d LITRE", c.maxFuelL(n)),
 		"PUMP INACTIVE",
 		"TOTALS: " + litres1(int64(totals.VolumeTotalML)),
 		"TOTALIZER: " + litres1(int64(totals.VolumeTotalML)) + " LITRE",

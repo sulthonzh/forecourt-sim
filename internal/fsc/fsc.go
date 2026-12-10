@@ -70,7 +70,9 @@ type Controller struct {
 
 	// The FSC owned configuration, in memory per boot only: the
 	// tank table and the network values the SET commands write and
-	// the SHOW commands read back.
+	// the SHOW commands read back, plus the per position max fuel
+	// the CONFIGURE command writes and the SET PUMP ON preset
+	// carries.
 	tanks       map[int]tankRow
 	hostIP      string
 	hostPort    int
@@ -79,6 +81,7 @@ type Controller struct {
 	dhcp        bool
 	ipAddr      string
 	ipPort      int
+	posMaxFuel  map[int]int
 }
 
 // New builds a controller on top of the station core and the virtual
@@ -102,6 +105,7 @@ func New(c *core.Station, clk *clock.Clock, o Options) *Controller {
 	}
 	doc := c.Doc()
 	tanks := map[int]tankRow{}
+	posMaxFuel := map[int]int{}
 	pos := map[string]int{}
 	for i, p := range doc.Products {
 		pos[p.ID] = i + 1
@@ -111,6 +115,9 @@ func New(c *core.Station, clk *clock.Clock, o Options) *Controller {
 			fuelType: pos[t.ProductID],
 			quantity: c.Stock(t.ID),
 		}
+	}
+	for i := range doc.FuellingPoints {
+		posMaxFuel[i+1] = defaultMaxFuelL
 	}
 	return &Controller{
 		core:        c,
@@ -124,7 +131,23 @@ func New(c *core.Station, clk *clock.Clock, o Options) *Controller {
 		hostMQF:     500,
 		dhcp:        true,
 		ipPort:      10001,
+		posMaxFuel:  posMaxFuel,
 	}
+}
+
+// mainPassword and remotePassword read the current gate passwords:
+// the SET PASSWORD command rewrites them under the controller lock,
+// so the gates read them through the lock too.
+func (c *Controller) mainPassword() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.o.MainPassword
+}
+
+func (c *Controller) remotePassword() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.o.RemotePassword
 }
 
 // Observe receives one controller envelope: the event.transaction
@@ -152,8 +175,8 @@ func (c *Controller) Observe(env contract.Envelope) {
 }
 
 // command dispatches one command line at a logged in prompt. SHOW
-// routes to the readouts; the SET and CONFIGURE families grow with
-// the later files and until then every other command is unknown.
+// routes to the readouts, SET and CONFIGURE to the FSC owned
+// configuration writes; every other command is unknown.
 func (c *Controller) command(s *Session, line string) []byte {
 	trimmed := strings.TrimSpace(line)
 	up := strings.ToUpper(trimmed)
@@ -162,6 +185,10 @@ func (c *Controller) command(s *Session, line string) []byte {
 		return c.show(s, trimmed[4:])
 	case up == "SH" || strings.HasPrefix(up, "SH "):
 		return c.show(s, trimmed[2:])
+	case up == "SET" || strings.HasPrefix(up, "SET "):
+		return c.set(s, strings.TrimSpace(trimmed[3:]))
+	case up == "CONFIGURE" || strings.HasPrefix(up, "CONFIGURE "):
+		return c.configure(s, strings.TrimSpace(trimmed[len("CONFIGURE"):]))
 	}
 	return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
 }
