@@ -95,8 +95,17 @@
       }
     },
     {
-      "claim": "Computer format (CF) transaction retrieval appends a show prefix and a CF suffix to transaction queries and supports date, time, card, vehicle and account filters combined with AND; the answer is a header carrying a four-digit transaction count, a nine-digit quantity sum, zero to fifteen field code characters and a two-digit checksum, followed by one record per line with slash-separated fields, each record closed by carriage return and line feed; the external computer paces every next record with a bare carriage return and line feed, end of data is marked by a double slash, and an abort from the computer is answered with a backslash terminator",
+      "claim": "Computer format (CF) transaction retrieval appends a show prefix and a CF suffix to transaction queries and supports date, time, card, vehicle and account filters combined with AND; each answer record is one line of slash-separated fields closed by a two-digit checksum and carriage return and line feed, the external computer paces every next record with a bare carriage return and line feed, end of data is marked by a double slash, and an abort from the computer is answered with a backslash terminator",
       "faithfulness": "byte-faithful",
+      "source": {
+        "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
+        "locator": "computer format protocol, appendix A, pp. 162-165",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-manuals/m00-051_00_fsc3000_configuration_guide.pdf?sfvrsn=a172428d_47"
+      }
+    },
+    {
+      "claim": "The published computer format answer opens with a header carrying a four-digit transaction count, a nine-digit quantity sum, zero to fifteen field code characters and a two-digit checksum; the simulator transmits only the field code characters and the checksum and omits the transaction count and the quantity sum prefix",
+      "faithfulness": "behaviour-model",
       "source": {
         "doc": "Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17",
         "locator": "computer format protocol, appendix A, pp. 162-165",

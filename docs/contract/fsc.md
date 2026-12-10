@@ -11,8 +11,10 @@ and the virtual clock and never routes to the HTTP control plane;
 device-port words never move the station state.
 
 The profile is `profiles/opw-petrovend-fsc3000.json` with status
-`partial`: the CF checksum and pacing follow the documented bytes, the
-rest of the surface is a behaviour model. Vendor facts live in the
+`partial`: the CF record framing, pacing and checksum follow the
+documented bytes; the header is a behaviour model that omits the
+published transaction count and quantity sum prefix, and the rest of
+the surface is a behaviour model too. Vendor facts live in the
 profile and the generated faithfulness matrix; no vendor text is
 reproduced here.
 
