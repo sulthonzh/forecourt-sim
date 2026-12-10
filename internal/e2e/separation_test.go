@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -95,4 +96,118 @@ func TestControlListenerAnswersRealHTTP(t *testing.T) {
 	if after := clockState(); after.Nanos != cs.Nanos+int64(1000*time.Millisecond) {
 		t.Fatalf("the real listener must advance the clock: before %d, after %d", cs.Nanos, after.Nanos)
 	}
+}
+
+// bootAll boots a manual station with every listener on an ephemeral
+// port, the opt-in gauge and fleet controller included.
+func bootAll(t *testing.T) (*app.Station, func()) {
+	t.Helper()
+	dir := t.TempDir()
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0, DataDir: dir,
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0", ATG: "127.0.0.1:0", FSC: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 7 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return st, func() {
+		cancel()
+		<-done
+	}
+}
+
+// TestPlaneOnlyTypesRejectedOnDeviceSockets: the metrics and rate
+// limit concerns live only on the control plane: their request types
+// answer unknown_type on the fcc, dispenser and payment sockets and
+// leave the station fingerprint unchanged.
+func TestPlaneOnlyTypesRejectedOnDeviceSockets(t *testing.T) {
+	st, stop := boot(t)
+	defer stop()
+	addrs := st.Addresses()
+
+	before := deviceFingerprint(t, st)
+	for _, port := range []string{"fcc", "dispenser", "payment"} {
+		c := dial(t, addrs[port])
+		for i, planeType := range []string{"get_metrics", "metrics", "rate_limit"} {
+			resp := c.request(fmt.Sprintf("sep3-%s-%d", port, i), "request."+planeType, map[string]any{})
+			var rd contract.ResponseData
+			decodeData(t, resp, &rd)
+			if rd.OK || rd.Error == nil || rd.Error.Code != "unknown_type" {
+				t.Fatalf("request.%s on %s: %+v", planeType, port, rd)
+			}
+		}
+		c.conn.Close()
+	}
+	if after := deviceFingerprint(t, st); after != before {
+		t.Fatal("plane-only types on device sockets must not move the station state")
+	}
+}
+
+// TestRawMetricsRequestOnEveryDevicePort: a raw HTTP GET /metrics on
+// every device port never answers forecourt_sim_ metric bytes: the
+// device ports speak their own wire formats and no control plane.
+func TestRawMetricsRequestOnEveryDevicePort(t *testing.T) {
+	st, stop := bootAll(t)
+	defer stop()
+	addrs := st.Addresses()
+	for _, port := range []string{"fcc", "dispenser", "payment", "printer", "atg", "fsc"} {
+		c := dial(t, addrs[port])
+		if _, err := c.conn.Write([]byte("GET /metrics HTTP/1.0\r\n\r\n")); err != nil {
+			t.Fatalf("%s: write: %v", port, err)
+		}
+		_ = c.conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		var got []byte
+		buf := make([]byte, 512)
+		for {
+			n, err := c.conn.Read(buf)
+			got = append(got, buf[:n]...)
+			if err != nil {
+				break
+			}
+		}
+		if strings.Contains(string(got), "forecourt_sim_") {
+			t.Fatalf("%s answered metric bytes: %q", port, got)
+		}
+		c.conn.Close()
+	}
+}
+
+// TestThreeHundredFccMessagesAllAnswered: the device listeners carry
+// no request rate limit: three hundred controller requests in one
+// second all answer.
+func TestThreeHundredFccMessagesAllAnswered(t *testing.T) {
+	st, stop := boot(t)
+	defer stop()
+	c := dialSub(t, st, st.Addresses()["fcc"])
+	start := time.Now()
+	for i := 0; i < 300; i++ {
+		resp := c.request(fmt.Sprintf("burst-%d", i), "request.get_station", map[string]any{})
+		var rd contract.ResponseData
+		decodeData(t, resp, &rd)
+		if !rd.OK {
+			t.Fatalf("request %d must answer: %+v", i, rd.Error)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("300 loopback requests took %v; the burst is not a one second burst", elapsed)
+	}
+	c.conn.Close()
 }
