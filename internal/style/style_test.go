@@ -214,20 +214,21 @@ func TestForbiddenRunes(t *testing.T) {
 	}
 }
 
-// scanDeviceImports walks the device and codec packages' non-test
-// files and returns their internal imports outside the allowlist,
-// each as "pkg/file.go: import". The device surfaces may depend only
-// on the message contract, the clock, the core, the fuelling-point
-// machines and the shared NDJSON server: nothing reaches the control
-// plane, the app, the metrics or the oplog, so no device surface can
-// grow a control-plane route.
+// scanDeviceImports walks the device, codec and machine packages'
+// non-test files (server, fcc, fsc, atg, dispenser, payment,
+// printer, fp) and returns their internal imports outside the
+// allowlist, each as "pkg/file.go: import". The device surfaces may
+// depend only on the message contract, the clock, the core, the
+// fuelling-point machines and the shared NDJSON server: nothing
+// reaches the control plane, the app, the metrics or the oplog, so
+// no device surface can grow a control-plane route.
 func scanDeviceImports(root string) ([]string, error) {
 	allowed := map[string]bool{
 		"contract": true, "clock": true, "core": true, "fp": true, "server": true,
 	}
 	const mod = "github.com/sulthonzh/forecourt-sim/internal/"
 	var hits []string
-	for _, pkg := range []string{"server", "fcc", "atg", "dispenser", "payment", "printer"} {
+	for _, pkg := range []string{"server", "fcc", "fsc", "fp", "atg", "dispenser", "payment", "printer"} {
 		dir := filepath.Join(root, "internal", pkg)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -261,9 +262,9 @@ func scanDeviceImports(root string) ([]string, error) {
 	return hits, nil
 }
 
-// TestDevicePackageImports: the server, fcc, atg, dispenser, payment
-// and printer packages import only std and internal/{contract, clock,
-// core, fp, server}.
+// TestDevicePackageImports: the server, fcc, fsc, atg, dispenser,
+// payment, printer and fp packages import only std and
+// internal/{contract, clock, core, fp, server}.
 func TestDevicePackageImports(t *testing.T) {
 	hits, err := scanDeviceImports(repoRoot(t))
 	if err != nil {
@@ -275,11 +276,11 @@ func TestDevicePackageImports(t *testing.T) {
 }
 
 // TestDeviceImportGuardTrips pins the guard on a scratch tree: a
-// planted import of the app or the control plane trips it, an allowed
-// import does not.
+// planted import of the app or the control plane trips it in fcc,
+// fsc and fp, an allowed import does not.
 func TestDeviceImportGuardTrips(t *testing.T) {
 	root := t.TempDir()
-	for _, pkg := range []string{"server", "fcc", "atg", "dispenser", "payment", "printer"} {
+	for _, pkg := range []string{"server", "fcc", "fsc", "fp", "atg", "dispenser", "payment", "printer"} {
 		if err := os.MkdirAll(filepath.Join(root, "internal", pkg), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -293,12 +294,14 @@ func TestDeviceImportGuardTrips(t *testing.T) {
 	write("fcc", "bad.go", "github.com/sulthonzh/forecourt-sim/internal/app")
 	write("fcc", "good.go", "github.com/sulthonzh/forecourt-sim/internal/server")
 	write("payment", "bad2.go", "github.com/sulthonzh/forecourt-sim/internal/control")
+	write("fsc", "bad3.go", "github.com/sulthonzh/forecourt-sim/internal/app")
+	write("fp", "bad4.go", "github.com/sulthonzh/forecourt-sim/internal/control")
 	hits, err := scanDeviceImports(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hits) != 2 {
-		t.Fatalf("the guard must trip on both violating imports, got %v", hits)
+	if len(hits) != 4 {
+		t.Fatalf("the guard must trip on all four violating imports, got %v", hits)
 	}
 	for _, h := range hits {
 		if !strings.Contains(h, "bad") {
