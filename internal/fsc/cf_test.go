@@ -176,7 +176,9 @@ func TestParseCFQuery(t *testing.T) {
 }
 
 // TestParseTimeValueTwelveOclock: twelve o'clock must land on the
-// right side of the meridiem: 12 AM is midnight, 12 PM is noon.
+// right side of the meridiem: 12 AM is midnight, 12 PM is noon. The
+// bare 24 hour forms never fold: 12:30 is noon, 00:05 is just after
+// midnight.
 func TestParseTimeValueTwelveOclock(t *testing.T) {
 	midnight, err := parseTimeValue("12:00 AM")
 	if err != nil || midnight != 0 {
@@ -191,6 +193,12 @@ func TestParseTimeValueTwelveOclock(t *testing.T) {
 	}
 	if m, _ := parseTimeValue("12:07 PM"); m != 12*60+7 {
 		t.Fatalf("12:07 PM must parse to minute 727, got %d", m)
+	}
+	if m, _ := parseTimeValue("12:30"); m != 750 {
+		t.Fatalf("the bare 24 hour 12:30 must parse to minute 750, got %d", m)
+	}
+	if m, _ := parseTimeValue("00:05"); m != 5 {
+		t.Fatalf("the bare 24 hour 00:05 must parse to minute 5, got %d", m)
 	}
 }
 
