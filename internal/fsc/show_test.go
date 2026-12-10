@@ -167,6 +167,26 @@ func TestShowTransactionsCF(t *testing.T) {
 	}
 }
 
+// TestShowTransactionSingleCF: the single transaction form with the
+// CF suffix streams only the named transaction's record, even with
+// other transactions in the buffer.
+func TestShowTransactionSingleCF(t *testing.T) {
+	s, c, _ := newTestSession(t)
+	s.Feed("hello")
+	c.Observe(txnEnvelope(7))
+	c.Observe(txnEnvelope(9))
+	s.Feed("HELLO")
+	s.Feed("hello")
+	out := string(s.Feed("SHOW TRANS 9 CF"))
+	want := "SHOW TRANS 9 CF\r\n" + cfHeader() + cfRecord(1, termOf(testTxn(9)), testTxn(9), 1, 1)
+	if out != want {
+		t.Fatalf("the single CF stream must carry transaction 9 only:\n got %q\nwant %q", out, want)
+	}
+	if out := string(s.Feed("")); out != "//\r\n" {
+		t.Fatalf("the single record stream must close with //, got %q", out)
+	}
+}
+
 // TestShowNetwork: the network readout answers the FSC owned host
 // configuration with its defaults: nothing configured, 15 s timeout,
 // 500 max quantity.
