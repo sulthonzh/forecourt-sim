@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -343,6 +344,58 @@ func TestMuteQueuesAndFlushes(t *testing.T) {
 }
 
 func volumePtr(v contract.VolumeML) *contract.VolumeML { return &v }
+
+// TestMuteQueueDepthFollowsMuteAndFlush: while muted the responses
+// queue, the depth tracks the deepest subscriber queue, and the
+// flush on unmute empties it.
+func TestMuteQueueDepthFollowsMuteAndFlush(t *testing.T) {
+	svc := newService(t)
+	l, err := svc.ServeObserved("127.0.0.1:0", server.Observer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for svc.SubscriberCount() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the subscriber did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if got := svc.MuteQueueDepth(); got != 0 {
+		t.Fatalf("the queue must start empty, got %d", got)
+	}
+	svc.SetMute(true)
+	for i := 0; i < 3; i++ {
+		_ = server.WriteFrame(conn, reqEnv("q"+strconv.Itoa(i), "request.get_station", nil))
+	}
+	for svc.MuteQueueDepth() < 3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the queued responses must reach the depth, got %d", svc.MuteQueueDepth())
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	svc.SetMute(false)
+	if got := svc.MuteQueueDepth(); got != 0 {
+		t.Fatalf("the flush must empty the queue, got %d", got)
+	}
+	_ = conn.SetReadDeadline(deadline)
+	r := bufio.NewReader(conn)
+	for i := 0; i < 3; i++ {
+		env, err := server.ReadFrame(r)
+		if err != nil {
+			t.Fatalf("flushed frame %d: %v", i, err)
+		}
+		if env.Type != "response" {
+			t.Fatalf("flushed frame %d must be the queued response, got %s", i, env.Type)
+		}
+	}
+}
 
 func amountPtr(a contract.MinorUnits) *contract.MinorUnits { return &a }
 
