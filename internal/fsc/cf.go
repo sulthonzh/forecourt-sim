@@ -276,6 +276,8 @@ func parseTimeValue(v string) (int, error) {
 		if h != 12 {
 			h += 12
 		}
+	} else if h == 12 {
+		h = 0 // 12:xx AM is midnight, not noon
 	}
 	if h > 23 || m > 59 {
 		return 0, fmt.Errorf("time value %q is out of range", v)

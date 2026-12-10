@@ -44,6 +44,15 @@ type Options struct {
 	Authorise func(fuellingPoint string, preset contract.Preset, userID string) error
 }
 
+// tankRow is one row of the controller tank table: the FSC owned
+// tank view the SET TANK command writes and SHOW TANK reads back.
+// It starts from the core stock and stays in memory per boot.
+type tankRow struct {
+	fuelType int               // the fuel type code, the product position
+	quantity contract.VolumeML // the tank level the controller sees
+	low      contract.VolumeML // the low level alarm point
+}
+
 // Controller is the FSC3000 command line simulator. It reads the
 // station core and the virtual clock, buffers the transactions it
 // observes on the controller service and serves the command line one
@@ -58,6 +67,18 @@ type Controller struct {
 
 	txns  map[int64]contract.Transaction
 	order []int64
+
+	// The FSC owned configuration, in memory per boot only: the
+	// tank table and the network values the SET commands write and
+	// the SHOW commands read back.
+	tanks       map[int]tankRow
+	hostIP      string
+	hostPort    int
+	hostTimeout int
+	hostMQF     int
+	dhcp        bool
+	ipAddr      string
+	ipPort      int
 }
 
 // New builds a controller on top of the station core and the virtual
@@ -79,13 +100,30 @@ func New(c *core.Station, clk *clock.Clock, o Options) *Controller {
 	if o.MainPassword == "" {
 		o.MainPassword = defaultPassword
 	}
+	doc := c.Doc()
+	tanks := map[int]tankRow{}
+	pos := map[string]int{}
+	for i, p := range doc.Products {
+		pos[p.ID] = i + 1
+	}
+	for i, t := range doc.Tanks {
+		tanks[i+1] = tankRow{
+			fuelType: pos[t.ProductID],
+			quantity: c.Stock(t.ID),
+		}
+	}
 	return &Controller{
-		core:  c,
-		clk:   clk,
-		o:     o,
-		doc:   c.Doc(),
-		txns:  map[int64]contract.Transaction{},
-		order: []int64{},
+		core:        c,
+		clk:         clk,
+		o:           o,
+		doc:         doc,
+		txns:        map[int64]contract.Transaction{},
+		order:       []int64{},
+		tanks:       tanks,
+		hostTimeout: 15,
+		hostMQF:     500,
+		dhcp:        true,
+		ipPort:      10001,
 	}
 }
 
@@ -113,10 +151,18 @@ func (c *Controller) Observe(env contract.Envelope) {
 	c.order = append(c.order, txn.TransactionID)
 }
 
-// command dispatches one command line at a logged in prompt. The
-// command table grows with the SHOW and SET handlers of the later
-// files; until then every command is unknown.
+// command dispatches one command line at a logged in prompt. SHOW
+// routes to the readouts; the SET and CONFIGURE families grow with
+// the later files and until then every other command is unknown.
 func (c *Controller) command(s *Session, line string) []byte {
+	trimmed := strings.TrimSpace(line)
+	up := strings.ToUpper(trimmed)
+	switch {
+	case up == "SHOW" || strings.HasPrefix(up, "SHOW "):
+		return c.show(s, trimmed[4:])
+	case up == "SH" || strings.HasPrefix(up, "SH "):
+		return c.show(s, trimmed[2:])
+	}
 	return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
 }
 

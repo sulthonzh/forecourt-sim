@@ -197,9 +197,15 @@ func (s *Session) feedCF(line string) []byte {
 // startCF hands the session a paced stream: the command answer carries
 // the header and the first record, the pacing continues on the
 // computer's CRLF lines until // closes the stream or X aborts it.
+// A stream with no records closes inside this call and the session
+// never leaves its prompt state.
 func (s *Session) startCF(stream *cfStream) []byte {
 	s.stream = stream
 	s.cfBack = s.state
 	s.state = stateCF
-	return []byte(stream.step(""))
+	out := []byte(stream.step(""))
+	if stream.done {
+		s.state = s.cfBack
+	}
+	return out
 }
