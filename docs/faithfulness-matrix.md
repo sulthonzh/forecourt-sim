@@ -50,7 +50,7 @@ implemented, blocked.
 | tokheim-dispenser | Tokheim | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
 | tokheim-fuel-pos | Dover Fueling Solutions (Tokheim) | controller | blocked | behaviour-model | DFS news: site automation contracts by Shell |
 | tominaga | Tominaga | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| veeder-root-tls-hld | Veeder-Root | tank_gauge | data-only | behaviour-model, transport-parameters | TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
+| veeder-root-tls-hld | Veeder-Root | tank_gauge | partial | behaviour-model, transport-parameters | TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
 | veeder-root-tls2 | Veeder-Root | tank_gauge | partial | transport-parameters, behaviour-model, byte-faithful | Serial Interface Manual for TLS2, 577013-767 Rev H; TLS-250 Serial Interface Manual; TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
 | veeder-root-tls3xx | Veeder-Root | tank_gauge | data-only | behaviour-model, transport-parameters | TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC; TLS-300 Additional Port Addendum, 577013-491 Rev A |
 | veeder-root-tls450plus | Veeder-Root | tank_gauge | partial | transport-parameters, behaviour-model | POS Application Guide 577013-401 Rev N; TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J; Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles |

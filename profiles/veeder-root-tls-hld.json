@@ -21,6 +21,15 @@
   ],
   "claims": [
     {
+      "claim": "This repository implements the TLS-HLD command subset on the tls-hld gauge profile: the in-tank inventory report (I201TT), the in-tank status report (I205TT) and the serial security code change (S50400) answer in the HLD text layout with no checksum, case insensitive with an upper case echo",
+      "faithfulness": "behaviour-model",
+      "source": {
+        "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
+        "locator": "Function codes 201, 205 and 504, printed pages 12 to 14",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=1000"
+      }
+    },
+    {
       "claim": "The TLS-HLD console monitors up to six in-tank probes measuring product height, product temperature and water height across a variety of fluids, with status on the front panel display and remotely through an RS-232 serial interface port",
       "faithfulness": "behaviour-model",
       "source": {
@@ -93,5 +102,5 @@
       }
     }
   ],
-  "status": "data-only"
+  "status": "partial"
 }
