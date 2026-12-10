@@ -20,6 +20,10 @@ const (
 	lockoutFailures = 6
 	lockoutDuration = 30 * time.Minute
 	idleDropAfter   = 10 * time.Minute
+	// maxLineLength caps one received line including its newline: a
+	// longer line drops the connection, the same guard the gauge
+	// port applies to its request buffer.
+	maxLineLength = 1024
 	// defaultPassword is the factory default of both password gates,
 	// kept overridable in Options and documented as fidelity rather
 	// than a security boundary.
@@ -282,9 +286,14 @@ func (c *Controller) serveConn(conn net.Conn) {
 			return
 		}
 	}
-	r := bufio.NewReader(conn)
+	r := bufio.NewReaderSize(conn, maxLineLength+1)
 	for {
 		line, err := r.ReadString('\n')
+		if len(line) > maxLineLength {
+			// a line past the cap drops the connection, like the
+			// gauge port drops an over-long frame
+			return
+		}
 		if err != nil {
 			return
 		}
