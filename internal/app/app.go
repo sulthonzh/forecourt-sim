@@ -115,8 +115,11 @@ type Station struct {
 	speedMu sync.Mutex
 	speed   float64
 
-	dispConns connSet
-	payConns  connSet
+	dispConns  connSet
+	payConns   connSet
+	printConns connSet
+
+	m *stationMetrics
 
 	listenersMu sync.Mutex
 	listeners   map[string]net.Listener
@@ -169,6 +172,13 @@ func (cs *connSet) each(fn func(server.Conn)) {
 	}
 }
 
+// count is the number of live connections in the set.
+func (cs *connSet) count() int {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return len(cs.m)
+}
+
 // Load assembles a station from a configuration file (empty uses the
 // embedded default).
 func Load(cfgPath string, o Options) (*Station, error) {
@@ -211,22 +221,24 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	st.AttachClock(clk)
 	s := &Station{
-		o:         o,
-		doc:       doc,
-		clk:       clk,
-		core:      st,
-		byFp:      map[string]*fp.Machine{},
-		dispenser: map[string]*dispenser.Dispenser{},
-		term:      payment.New(clk),
-		printer:   printer.New(o.DataDir),
-		gauge:     map[string]oracle.Reading{},
-		faults:    map[string]bool{},
-		dispConns: connSet{m: map[int64]server.Conn{}},
-		payConns:  connSet{m: map[int64]server.Conn{}},
-		listeners: map[string]net.Listener{},
-		snapshots: map[string]snapshotEntry{},
-		speed:     o.Speed,
-		recPath:   o.Record,
+		o:          o,
+		doc:        doc,
+		clk:        clk,
+		core:       st,
+		byFp:       map[string]*fp.Machine{},
+		dispenser:  map[string]*dispenser.Dispenser{},
+		term:       payment.New(clk),
+		printer:    printer.New(o.DataDir),
+		gauge:      map[string]oracle.Reading{},
+		faults:     map[string]bool{},
+		dispConns:  connSet{m: map[int64]server.Conn{}},
+		payConns:   connSet{m: map[int64]server.Conn{}},
+		printConns: connSet{m: map[int64]server.Conn{}},
+		listeners:  map[string]net.Listener{},
+		snapshots:  map[string]snapshotEntry{},
+		speed:      o.Speed,
+		recPath:    o.Record,
+		m:          newStationMetrics(),
 	}
 	if o.Record != "" {
 		scenario := o.Scenario
@@ -418,7 +430,11 @@ func (s *Station) startListeners() error {
 		if addr == "" {
 			addr = "127.0.0.1:17001"
 		}
-		l, err := s.fccSvc.Serve(addr)
+		l, err := s.fccSvc.ServeObserved(addr, server.Observer{
+			OnShed: func(conn server.Conn) {
+				s.m.shedConn("fcc")
+			},
+		})
 		if err != nil {
 			return fmt.Errorf("fcc: %w", err)
 		}
@@ -430,7 +446,7 @@ func (s *Station) startListeners() error {
 			addr = "127.0.0.1:17010"
 		}
 		if err := start("dispenser", addr, func(l net.Listener) {
-			go s.acceptDevice(l, &s.dispConns, s.deviceFrame)
+			go s.acceptDevice(l, "dispenser", &s.dispConns, s.deviceFrame)
 		}); err != nil {
 			return err
 		}
@@ -441,7 +457,7 @@ func (s *Station) startListeners() error {
 			addr = "127.0.0.1:17020"
 		}
 		if err := start("payment", addr, func(l net.Listener) {
-			go s.acceptDevice(l, &s.payConns, s.paymentFrame)
+			go s.acceptDevice(l, "payment", &s.payConns, s.paymentFrame)
 		}); err != nil {
 			return err
 		}
@@ -500,12 +516,19 @@ func (s *Station) reopenPrinter() {
 	go s.acceptPrinter(l)
 }
 
-// acceptDevice serves the dispenser or payment NDJSON listener.
-func (s *Station) acceptDevice(l net.Listener, set *connSet, frame func(server.Conn, contract.Envelope, *server.ConnMemory)) {
+// acceptDevice serves the dispenser or payment NDJSON listener with
+// the per-listener connection cap: a connection past the cap is
+// accepted, closed at once, sent no bytes and counted.
+func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, frame func(server.Conn, contract.Envelope, *server.ConnMemory)) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
+		}
+		if set.count() >= server.MaxConns {
+			conn.Close()
+			s.m.shedConn(listener)
+			continue
 		}
 		c := newDevConn(conn)
 		set.add(c)
@@ -842,16 +865,27 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	}
 }
 
-// acceptPrinter serves the raw ESC/POS listener.
+// acceptPrinter serves the raw ESC/POS listener with the
+// per-listener connection cap: a connection past the cap is
+// accepted, closed at once, sent no bytes and counted.
 func (s *Station) acceptPrinter(l net.Listener) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
+		if s.printConns.count() >= server.MaxConns {
+			conn.Close()
+			s.m.shedConn("printer")
+			continue
+		}
 		c := newDevConn(conn)
+		s.printConns.add(c)
 		go func() {
-			defer conn.Close()
+			defer func() {
+				conn.Close()
+				s.printConns.remove(c)
+			}()
 			buf := make([]byte, 4096)
 			for {
 				n, err := conn.Read(buf)
