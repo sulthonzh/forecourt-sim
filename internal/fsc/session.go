@@ -19,17 +19,16 @@ const (
 	stateCF                           // a computer format stream is in progress
 )
 
-// Session is one command line session.
+// Session is one command line session. The login lockout it answers
+// for lives on the controller: the suspension is device wide.
 type Session struct {
-	ctrl     *Controller
-	path     string
-	state    sessionState
-	failures int
-	locked   time.Time // the suspension ends at this virtual time
-	last     time.Time // the last typed line, virtual time
-	stream   *cfStream
-	cfBack   sessionState // the state the stream returns to
-	closed   bool
+	ctrl   *Controller
+	path   string
+	state  sessionState
+	last   time.Time // the last typed line, virtual time
+	stream *cfStream
+	cfBack sessionState // the state the stream returns to
+	closed bool
 }
 
 // newSession opens a session on the controller: the ethernet and
@@ -90,16 +89,14 @@ func privPrompt(path string) string {
 // with. The echo precedes every answer when enabled, except inside a
 // computer format stream: that exchange is machine paced, the stream
 // steps carry the record bytes alone. The lockout and the idle
-// privilege drop are measured on the virtual clock.
+// privilege drop are measured on the virtual clock; the lockout is
+// controller state, so every connection on the port meets it.
 func (s *Session) Feed(line string) []byte {
 	if s.closed {
 		return nil
 	}
 	now := s.ctrl.clk.Now()
-	if !s.locked.IsZero() && !now.Before(s.locked) {
-		s.locked = time.Time{}
-		s.failures = 0
-	}
+	s.ctrl.expireLockout(now)
 	if s.state == statePriv && now.Sub(s.last) >= idleDropAfter {
 		s.state = stateNormal
 	}
@@ -129,13 +126,14 @@ func (s *Session) dispatch(line string) []byte {
 }
 
 // feedPassword checks one password entry. The comparison is case
-// sensitive; the sixth consecutive failure suspends the login.
+// sensitive; the sixth consecutive failure suspends logins on the
+// port until the virtual clock passes the suspension end.
 func (s *Session) feedPassword(line, password string, privileged bool) []byte {
-	if !s.locked.IsZero() {
+	if s.ctrl.lockedOut() {
 		return []byte("LOGIN SUSPENDED FOR 30 MINUTES\r\n")
 	}
 	if line == password {
-		s.failures = 0
+		s.ctrl.clearFailures()
 		if privileged {
 			s.state = statePriv
 		} else {
@@ -143,9 +141,7 @@ func (s *Session) feedPassword(line, password string, privileged bool) []byte {
 		}
 		return []byte(s.prompt())
 	}
-	s.failures++
-	if s.failures >= lockoutFailures {
-		s.locked = s.ctrl.clk.Now().Add(lockoutDuration)
+	if s.ctrl.countFailure() >= lockoutFailures {
 		return []byte("LOGIN SUSPENDED FOR 30 MINUTES\r\n")
 	}
 	return []byte("Password: ")

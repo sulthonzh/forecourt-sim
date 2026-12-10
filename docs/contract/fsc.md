@@ -34,7 +34,8 @@ HELLO asks for the main password and lifts the session to the
 privileged prompt. BYE logs out and closes the connection. The sixth
 consecutive bad password entry answers `LOGIN SUSPENDED FOR 30
 MINUTES` and refuses even the correct word until the suspension ends;
-ten minutes of keyboard inactivity drop a privileged session back to
+the suspension is device wide, so a fresh connection meets it too.
+Ten minutes of keyboard inactivity drop a privileged session back to
 the normal prompt. Both timers run on the virtual clock. Echo is on:
 every typed line comes back before the answer.
 

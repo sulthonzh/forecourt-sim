@@ -82,6 +82,12 @@ type Controller struct {
 	ipAddr      string
 	ipPort      int
 	posMaxFuel  map[int]int
+
+	// The device wide login lockout: six consecutive bad password
+	// entries suspend every login on the port, a reconnect included,
+	// until the virtual clock passes the suspension end.
+	failures    int
+	lockedUntil time.Time
 }
 
 // New builds a controller on top of the station core and the virtual
@@ -148,6 +154,45 @@ func (c *Controller) remotePassword() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.o.RemotePassword
+}
+
+// expireLockout clears the login suspension once the virtual clock
+// has passed its end; the failure count starts over afterwards.
+func (c *Controller) expireLockout(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.lockedUntil.IsZero() && !now.Before(c.lockedUntil) {
+		c.lockedUntil = time.Time{}
+		c.failures = 0
+	}
+}
+
+// lockedOut reports whether logins on the port are suspended.
+func (c *Controller) lockedOut() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.lockedUntil.IsZero()
+}
+
+// clearFailures resets the consecutive failure count after a correct
+// password entry.
+func (c *Controller) clearFailures() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failures = 0
+}
+
+// countFailure records one bad password entry and, at the sixth
+// consecutive one, suspends logins on the port for the lockout
+// duration.
+func (c *Controller) countFailure() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failures++
+	if c.failures >= lockoutFailures {
+		c.lockedUntil = c.clk.Now().Add(lockoutDuration)
+	}
+	return c.failures
 }
 
 // Observe receives one controller envelope: the event.transaction
