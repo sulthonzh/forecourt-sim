@@ -6,6 +6,13 @@
 // the docker engine when FORECOURT_SIM_ODOO_URL is not given. Only the
 // Go standard library talks to Odoo: net/http and encoding/xml carry
 // the XML-RPC calls (version, authenticate, execute_kw).
+//
+// Scope: the sale is booked through the order model (sale.order plus
+// its line, payment and receipt attachment). The point_of_sale screens
+// are not driven; a POS session, the touchscreen order flow and the
+// on-screen payment are unproven. Unblocking them needs a browser
+// driver container plus a stdlib WebDriver client, or a Playwright MCP
+// evidence run, budgeted as its own work item.
 package e2e_test
 
 import (

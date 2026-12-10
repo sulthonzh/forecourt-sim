@@ -53,6 +53,14 @@ public Veeder-Root serial format (docs/contract/atg.md).
 
 ## Odoo integration proof
 
+Scope: the proof books the sale through Odoo's order model (sale.order
+plus its line, payment and receipt attachment) over XML-RPC. The
+point_of_sale screens are not driven: a POS session, the touchscreen
+order flow and the on-screen payment are unproven. Unblocking them
+needs a browser driver container plus a stdlib WebDriver client (or a
+Playwright MCP evidence run), budgeted as its own work item; the
+order-model path already reconciles the data a POS session would sync.
+
 `internal/e2e/odoo_test.go` proves one simulated fuel sale against a
 real Odoo Community server. The station boots in process, the test
 starts postgres 16 and Odoo Community 20 containers on the same docker
