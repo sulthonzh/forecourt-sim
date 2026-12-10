@@ -32,8 +32,11 @@ types are separate from control-plane endpoints).
 
 The control plane rate limits: past the per-connection burst of 100
 requests per second the answer is 429 with a Retry-After
-(`-control-rate-limit`, 0 disables). Every device listener caps its
-live connections at 64 and sheds the rest. GET /metrics exposes the
+(`-control-rate-limit`, 0 disables). The fcc, dispenser, payment
+and printer listeners cap their live connections at 64 and shed the
+rest; the tank gauge and fleet controller ports serve one session
+at a time, so a second client waits in the listen backlog. GET
+/metrics exposes the
 operation counters in Prometheus text format, the station lifecycle
 events land as JSON lines on stderr, and the recorder proxy bounds
 its dial and idle time and breaks its circuit against a dead target

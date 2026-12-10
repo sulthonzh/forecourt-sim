@@ -140,10 +140,13 @@ per second per TCP connection with a burst of the same, a global
 bucket of ten times the rate, 429 with a whole-second Retry-After
 past it; `-control-rate-limit`, 0 disables) - the abuse bound of an
 unauthenticated plane, not access control
-(`internal/control/limiter.go`); every device listener caps its
-live connections at 64
-and sheds the rest closed-at-once, no bytes sent
-(`internal/server`); the muted subscriber queue is bounded at 4096
+(`internal/control/limiter.go`); the fcc, dispenser, payment and
+printer listeners cap their live connections at 64 and shed the
+rest closed-at-once, no bytes sent (`internal/server`), while the
+tank gauge and fleet controller ports serve one connection at a
+time and leave the rest queued in the listen backlog, with no close
+and no count (`internal/atg/atg.go`, `internal/fsc/fsc.go`); the
+muted subscriber queue is bounded at 4096
 events and drops the oldest (`internal/fcc/fcc.go`).
 
 Redundancy: the snapshot and restore path recovers the whole station
