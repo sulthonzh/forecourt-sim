@@ -16,10 +16,16 @@ import (
 // Limit, when set, bounds every path's request rate in ServeHTTP;
 // Get and Post stay unlimited for the in-process callers (the replay
 // engine re-runs recorded requests, which must never be rejected).
+// Metrics, when set, answers GET /metrics in ServeHTTP before the
+// dispatch, so the scrape consumes no station sequence number and no
+// transcript record. Observe, when set, receives every answered
+// request's route label, method and status.
 type Router struct {
-	Get   func(path string) (int, any)
-	Post  func(path string, body []byte) (int, any)
-	Limit *Limiter
+	Get     func(path string) (int, any)
+	Post    func(path string, body []byte) (int, any)
+	Limit   *Limiter
+	Metrics func() []byte
+	Observe func(endpoint, method string, status int)
 }
 
 type httpError struct {
@@ -50,8 +56,17 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Retry-After", strconv.FormatInt(retrySeconds(retry), 10))
 			w.WriteHeader(StatusTooManyRequests)
 			_ = json.NewEncoder(w).Encode(errorBody("rate_limited", "control plane rate limit exceeded"))
+			r.observe(path, req.Method, StatusTooManyRequests)
 			return
 		}
+	}
+	if r.Metrics != nil && req.Method == http.MethodGet && path == "/metrics" {
+		body := r.Metrics()
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		w.WriteHeader(StatusOK)
+		_, _ = w.Write(body)
+		r.observe(path, req.Method, StatusOK)
+		return
 	}
 	var status int
 	var body any
@@ -74,10 +89,33 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+	r.observe(path, req.Method, status)
 	enc := json.NewEncoder(w)
 	if err := enc.Encode(body); err != nil {
 		return
 	}
+}
+
+// observe reports one answered request when an observer is wired.
+func (r *Router) observe(path, method string, status int) {
+	if r.Observe != nil {
+		r.Observe(routeLabel(path), method, status)
+	}
+}
+
+// routeLabel maps a request path to its metrics label: the route
+// name, "root" for the index, "other" for everything the route
+// table does not know.
+func routeLabel(path string) string {
+	switch path {
+	case "/":
+		return "root"
+	case "/healthz", "/station", "/clock", "/devices", "/actions",
+		"/faults", "/scenarios", "/snapshots", "/reset", "/oracle",
+		"/recordings", "/metrics":
+		return strings.TrimPrefix(path, "/")
+	}
+	return "other"
 }
 
 // StatusNotFound and StatusOK keep the app code readable.
