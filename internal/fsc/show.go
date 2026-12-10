@@ -45,7 +45,7 @@ func (c *Controller) show(s *Session, rest string) []byte {
 		if !s.atPriv() {
 			return []byte("PRIVILEGED ACCESS REQUIRED\r\n" + s.prompt())
 		}
-		return s.startCF(newCFStream(cfHeader(), c.cfRecords(q.conds)))
+		return s.startCF(newCFStream(cfHeader(), c.cfRecords(q)))
 	}
 	if q.single {
 		return c.showTransaction(s, q.transID)
@@ -240,11 +240,23 @@ func (c *Controller) matched(conds []cfCond) []contract.Transaction {
 	return out
 }
 
-// cfRecords renders every buffered transaction that matches the query
-// conditions as a paced record, in buffer order.
-func (c *Controller) cfRecords(conds []cfCond) []string {
+// cfRecords renders every buffered transaction the query names as a
+// paced record, in buffer order: the WHERE conditions filter, and a
+// numeric transaction number narrows the stream to that record. The
+// transmission sequence numbers run over the rendered records.
+func (c *Controller) cfRecords(q *cfQuery) []string {
+	filtered := []contract.Transaction{}
+	for _, t := range c.buffered() {
+		if q.single && t.TransactionID != q.transID {
+			continue
+		}
+		if !matchTxn(t, q.conds) {
+			continue
+		}
+		filtered = append(filtered, t)
+	}
 	out := []string{}
-	for seq, t := range c.matched(conds) {
+	for seq, t := range filtered {
 		out = append(out, cfRecord(int64(seq+1), termOf(t), t, c.fuelTypeOf(t.FuellingPoint), c.pumpNumber(t.FuellingPoint)))
 	}
 	return out
