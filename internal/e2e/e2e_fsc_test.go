@@ -282,3 +282,69 @@ func TestFscControlWordsChangeNothing(t *testing.T) {
 		t.Fatal("the command line words and every SET must not move the station state")
 	}
 }
+
+// TestFscTransactionBufferRespectsRestore: a station restore rewinds
+// the core's transaction sequence, so the FSC buffer must not keep
+// the transactions of the abandoned timeline: their reused numbers
+// would be swallowed by the dedupe and SHOW TRANSACTIONS would answer
+// with the pre-restore records.
+func TestFscTransactionBufferRespectsRestore(t *testing.T) {
+	st, stop := bootFSC(t)
+	defer stop()
+	pos := dialSub(t, st, st.Addresses()["fcc"])
+
+	conn := fscLogin(t, st)
+
+	// sale drives one complete manager sale: the pump on, the nozzle
+	// lift, the clock advance, the transaction event read back (which
+	// also synchronises the asynchronous delivery), then the clear
+	// that returns the fuelling point to idle for the next sale.
+	sale := func() {
+		t.Helper()
+		if out := fscSend(t, conn, "SET PUMP ON 1", "PUMP 1 ON"); !strings.Contains(out, "PUMP 1 ON") {
+			t.Fatalf("SET PUMP ON must confirm, got %q", out)
+		}
+		control(t, st, "POST", "/actions", contract.Action{Type: "nozzle_up", FuellingPoint: "FP1"})
+		advance := int64(20000)
+		control(t, st, "POST", "/clock", contract.ClockInput{AdvanceMS: &advance})
+		env := pos.readEvent("event.transaction")
+		var txn contract.Transaction
+		decodeData(t, env, &txn)
+		control(t, st, "POST", "/actions", contract.Action{Type: "clear", FuellingPoint: "FP1"})
+	}
+
+	// transaction 1 at the default ten litre preset, then the snapshot
+	sale()
+	snap := control(t, st, "POST", "/snapshots", map[string]any{"name": "fscbuf"})
+	id := snap["id"].(string)
+
+	// the abandoned timeline: a second transaction at a five litre
+	// preset the CONFIGURE command wrote
+	if out := fscSend(t, conn, "CONFIGURE PCT 1 POS 1 5", "CONFIGURED"); !strings.Contains(out, "CONFIGURED") {
+		t.Fatalf("CONFIGURE must confirm, got %q", out)
+	}
+	sale()
+
+	// the restore rewinds the core; the new timeline reuses
+	// transaction number 2 at the same five litre preset
+	control(t, st, "POST", "/reset", map[string]any{"snapshot_id": id})
+	sale()
+
+	// the buffer must hold only the new timeline's transaction: one
+	// record, five litres, termination Z
+	out := fscSend(t, conn, "SHOW TRANSACTIONS CF", "\r\n")
+	body := strings.TrimSuffix(strings.TrimPrefix(out, "SHOW TRANSACTIONS CF\r\n"), "\r\n")
+	lines := strings.Split(body, "\r\n")
+	if len(lines) != 2 {
+		t.Fatalf("the restored timeline must answer exactly one record, got %q", out)
+	}
+	fields := strings.Split(lines[1], "/")
+	if len(fields) != 11 || fields[1] != "Z" {
+		t.Fatalf("the record must be a manager sale, got %q", lines[1])
+	}
+	if fields[6] != "0005000" {
+		t.Fatalf("the record must carry the new five litre sale, got %q", lines[1])
+	}
+	_ = fscCRLF(t, conn)
+	pos.conn.Close()
+}

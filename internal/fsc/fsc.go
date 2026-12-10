@@ -174,6 +174,17 @@ func (c *Controller) Observe(env contract.Envelope) {
 	c.order = append(c.order, txn.TransactionID)
 }
 
+// Reset clears the transaction buffer. A station restore rewinds
+// the core's transaction sequence, so the buffer must not keep the
+// transactions of the abandoned timeline: their numbers are reused
+// on the new timeline and the dedupe would swallow them.
+func (c *Controller) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.txns = map[int64]contract.Transaction{}
+	c.order = c.order[:0]
+}
+
 // command dispatches one command line at a logged in prompt. SHOW
 // routes to the readouts, SET and CONFIGURE to the FSC owned
 // configuration writes; every other command is unknown.

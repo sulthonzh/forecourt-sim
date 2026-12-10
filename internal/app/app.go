@@ -1155,6 +1155,10 @@ func (s *Station) restoreState(raw []byte) {
 	s.cancelScenario()
 	s.clk.Restore(state.ClockNanos, state.RngState)
 	s.core.SetState(state.Core)
+	// the rewound timeline reuses transaction numbers, so the fleet
+	// controller's buffer must not keep the abandoned timeline's
+	// transactions: the dedupe would swallow the reused numbers
+	s.fscCtrl.Reset()
 	for _, m := range s.fps {
 		for _, e := range state.FPs {
 			if e.ID == m.ID() {
