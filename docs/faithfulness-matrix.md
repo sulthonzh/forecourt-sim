@@ -35,7 +35,7 @@ implemented, blocked.
 | nicepay | NICEPay | payment_terminal | data-only | transport-parameters | NICEPay EDC guidance |
 | nuovo-pignone | Nuovo Pignone | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
 | opw-integra | OPW | tank_gauge | data-only | behaviour-model, transport-parameters | OPW product notices page; SiteSentinel iSite Configuration Manual M1601 Rev 2 |
-| opw-petrovend-fsc3000 | OPW | controller | data-only | behaviour-model, transport-parameters | Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17 |
+| opw-petrovend-fsc3000 | OPW | controller | partial | behaviour-model, byte-faithful, transport-parameters | Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17; PetroVend FSC3000 (Suncor) Installation, Operation and Maintenance M1700-SUN Rev 1.1 |
 | opw-sitesentinel-nano | OPW | tank_gauge | data-only | transport-parameters, behaviour-model | SiteSentinel Nano configuration guide; SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3 |
 | orpak-sitemat360 | Orpak Systems (Invenco by GVR) | controller | blocked | behaviour-model | SiteOmat360 user manual, Gilbarco portal document 4085 |
 | pax | PAX Technology | payment_terminal | data-only | transport-parameters, behaviour-model | PAXSTORE Developer Guide; PAX press release on Bank Mandiri; PAXSTORE Developer Guide V2.10 |

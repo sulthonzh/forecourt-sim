@@ -18,6 +18,7 @@ contract.
 |---|---|
 | Receipt printer | ESC/POS subset, byte level (public command set) |
 | Tank gauge | Veeder-Root serial format for legacy consoles (TLS2 manual): envelope, checksum, float format and 15 function codes, byte level; TCP on port 17040, Franklin profile on 8001 |
+| Fleet controller command line (opt-in listener, port 17050) | the FSC3000 terminal session and command set as a behaviour model; the CF transaction retrieval (header, records, per CRLF pacing, two digit checksum) follows the published appendix A bytes |
 | Controller, dispensers, payment terminal | behaviour model on the open contract in contracts/v1; nothing is copied verbatim: public behaviour is modelled on this repository's own contracts with citations (the controller state table and transaction columns follow the public Technotrade PTS-2 guide), and the two implemented wire formats, the ESC/POS subset and the Veeder-Root serial gauge format, are public |
 | Vendor facts (ports, serial parameters, device inventories) | carried as data with citations in profiles/ and the generated faithfulness matrix |
 

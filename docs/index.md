@@ -22,6 +22,8 @@ One page per schema in contracts/v1, plus the tank gauge wire:
 - recorder.md: transcript record kinds and the replay report
 - atg.md: the tank gauge serial wire (the public Veeder-Root format,
   not a contracts/v1 schema)
+- fsc.md: the FSC3000 command line and computer format retrieval (the
+  public guide surface, not a contracts/v1 schema)
 
 ## Profiles and faithfulness
 
