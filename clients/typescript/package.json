@@ -7,5 +7,5 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": { "build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/controller.test.mjs" },
-  "devDependencies": { "typescript": "^5.7.2", "@types/node": "^22.10.2" }
+  "devDependencies": { "typescript": "^5.7.2", "@types/node": "^26.0.0" }
 }
