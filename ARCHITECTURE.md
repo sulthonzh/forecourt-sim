@@ -1,0 +1,157 @@
+# Architecture
+
+One Go binary simulates a fuel-station forecourt so integration
+software can be developed without hardware. This document explains
+the shape of the system, the invariants that hold it together, the
+resilience patterns it implements, and the practices an open-source
+contributor needs to work in it. Every claim names the file that
+proves it.
+
+## The shape
+
+```
+cmd/forecourt-sim        the binary; subcommands: station, controller,
+                          dispenser, payment, printer, recorder, replay
+internal/cli              flags, validation, wiring
+internal/app              the station assembly: listeners, engines,
+                          snapshot/restore, the control router
+internal/fcc              the controller surface (NDJSON contract)
+internal/fsc              the fleet controller command line (the OPW
+                          Petro Vend FSC3000 CLI and CF format)
+internal/atg              the tank gauge (the Veeder-Root serial
+                          format; the TLS-HLD profile)
+internal/dispenser        the dispenser surface (NDJSON contract)
+internal/payment          the payment terminal surface and dialogs
+internal/printer          the ESC/POS printer subset
+internal/core             the station truth: stock, prices, ledger
+internal/fp               the fuelling-point state machine
+internal/control          the control plane (HTTP, separate listener)
+internal/clock            the deterministic virtual clock
+internal/recording        the recording proxy and the replay engine
+internal/oracle           the independent stock verification
+internal/contract         the message types mirroring the schemas
+internal/jsonschema       the schema validator
+internal/style            the guard tests: characters, imports, dials
+internal/profiles         the 51 cited vendor profiles
+contracts/v1              the wire schemas and examples
+```
+
+The layering rule: `contract` defines the messages, `core` owns the
+truth, each device package turns core state into its wire format on
+its own listener, `app` assembles them, `cli` runs them. The device
+packages never import each other; the import guards in
+`internal/style/style_test.go` fail the build if they try.
+
+## The invariants
+
+These are encoded as tests, not documents:
+
+- **Separation of planes.** The device interfaces and the control
+  plane are separate listeners with no route between them. Sending
+  every control-only action type to every device socket answers
+  `unknown_type` with the station fingerprint unchanged
+  (`internal/e2e/separation_test.go`).
+- **The core is never on a POS-facing wire.** What a point of sale
+  sees is the device contracts; the station truth stays behind them
+  (`internal/app/app.go` wires the devices over the core).
+- **No outbound connections.** The only dial in non-test code is the
+  recorder proxy, which is operator-driven; the guard matches every
+  dial pattern including the http client shortcuts
+  (`internal/style/style_test.go`).
+- **Loopback by default.** Every listener binds 127.0.0.1 unless the
+  operator overrides; a table-driven test pins every flag default
+  (`internal/cli/cli_test.go`).
+- **Determinism.** The same seed produces byte-identical transcripts;
+  a different seed diverges (`internal/e2e/determinism_test.go`).
+- **Race freedom.** The suite runs under `-race` in CI and in
+  `make check` (`.github/workflows/ci.yml`).
+
+## The resilience patterns
+
+Input validation: every envelope passes the schema subset validator
+(`internal/jsonschema`); unknown message types answer `unknown_type`;
+money and volumes are integer minor units and milli-litres with the
+core rejecting negative prices and non-positive deliveries
+(`internal/core/core.go`); the FSC bounds every numeric argument
+(`internal/fsc/set.go` `atoiIn`); the gauge rejects frames that do
+not open with SOH and close with ETX (`internal/atg/protocol.go`).
+
+Defensive programming: the printer buffers commands split across
+writes and counts unknown commands instead of executing them
+(`internal/printer/printer.go`); the gauge answers the fixed 9999
+frame for unknown codes; the FSC refuses what it does not
+understand with one simulator-worded line; every line reader caps
+the line at 1024 bytes and drops the connection past it
+(`internal/fsc/fsc.go`, `internal/atg/atg.go`).
+
+Graceful degradation: the fault plane (`POST /faults`) degrades each
+device on demand - the printer goes offline while receipts still
+generate, the gauge reading goes stale while the live listener keeps
+answering, the payment dialog can time out to `timeout_unknown` and
+be reversed; the mute mode queues events per subscriber instead of
+dropping the session (`internal/fcc/fcc.go`).
+
+Fault isolation: each device is its own listener on its own port -
+a client that misbehaves against the printer cannot touch the
+controller or the control plane; the device listeners serve one
+connection at a time, so one wedged client cannot starve another
+(`internal/fsc/fsc.go`, `internal/atg/atg.go`).
+
+Timeouts and retries: the virtual clock carries every timer - the
+pump sentry windows, the payment dialog limits, the QRIS expiry, the
+FSC lockout expiry and idle drop; the shipped clients set five
+second deadlines on every exchange (`clients/python`, `clients/
+typescript`); the replay engine reproduces timer order exactly.
+
+Circuit breakers: the FSC login suspends for thirty virtual minutes
+after six failures, and the suspension lives on the controller so a
+reconnect meets it (`internal/fsc/fsc.go`); the payment terminal
+refuses a new sale while a dialog is open, which is the per-resource
+breaker for that device.
+
+Idempotency: every request envelope carries an id; the response with
+the matching id is the answer and re-sends get the stored response,
+not a second effect (`internal/fcc`, pinned by the negative suite's
+duplicate test); the FSC transaction buffer dedupes by transaction
+id and is cleared on restore so reused numbers are never swallowed
+(`internal/fsc/fsc.go`, `internal/e2e/e2e_fsc_test.go`).
+
+Rate limiting and load shedding: the muted subscriber queue is
+bounded at 4096 events and drops the oldest (`internal/fcc/fcc.go`);
+the one-connection-per-device model is itself a connection limit.
+
+Redundancy: the snapshot and restore path recovers the whole station
+state; the recording proxy captures every wire exchange and the
+replay engine reproduces it; the oracle verifies the ledger against
+an independently sampled gauge reading (`internal/oracle`).
+
+Observability: every state change is broadcast as a sequenced,
+timestamped event; the control plane exposes `/devices`,
+`/clock`, `/faults`, `/oracle` and `/recordings`; the recorder
+writes a transcript; receipts are files; the e2e prints
+reconciliation lines a human can read.
+
+## Open-source practices
+
+Apache-2.0 with the trademark clause; `NOTICE` carries the
+non-affiliation, no-endorsement, no-certification and
+no-regulated-measurement disclaimers and the vendor catalogue
+derived from the profiles. Every vendor fact in `profiles/` is a
+paraphrase with a citation to a public source; the faithfulness
+matrix in `docs/faithfulness-matrix.md` states what is implemented,
+what is cited data and what is blocked. Conventional commits with
+bodies that state the reason. Test-first: every fix in the history
+has its red test. CI runs the suite, the race detector, both
+clients and the Odoo integration proof on every push; actions are
+pinned to full-length SHAs; fork pull requests skip the self-hosted
+runners. The publication procedure (runner retirement before the
+visibility flip) is in `AGENTS.md`.
+
+## Working in the repository
+
+Build and test in containers: `make check` (gofmt, vet, the suite,
+the race suite, the matrix diff, the build). Write the failing test
+first. One commit per fix, pushed green. Read `AGENTS.md` for the
+hard rules: no third-party dependencies, no vendor text, no em dash,
+en dash or section sign anywhere, money in integer minor units,
+volumes in integer milli-litres.
