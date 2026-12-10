@@ -40,7 +40,7 @@ func setStderr(w io.Writer) { stderrWriter = w }
 
 type listenFlags struct {
 	addr, dispAddr, payAddr, printAddr, ctlAddr string
-	atgAddr, atgProfile                         string
+	atgAddr, atgProfile, atgSecurity            string
 	fscAddr, fscPath                            string
 	seed                                        int64
 	clockMode                                   string
@@ -70,7 +70,8 @@ func stationFlagSet(l *listenFlags) *flag.FlagSet {
 	fs.StringVar(&l.printAddr, "printer-addr", Loopback+":17030", "printer raw TCP (ESC/POS) listen address")
 	fs.StringVar(&l.ctlAddr, "control-addr", Loopback+":17100", "control plane HTTP listen address (separate listener, no authentication)")
 	fs.StringVar(&l.atgAddr, "atg-addr", "auto", "tank gauge listen address (auto: 17040, or 8001 with the franklin profile; empty disables the gauge)")
-	fs.StringVar(&l.atgProfile, "atg-profile", atg.ProfileTLS2, "tank gauge profile: tls2, tls-250 or franklin")
+	fs.StringVar(&l.atgProfile, "atg-profile", atg.ProfileTLS2, "tank gauge profile: tls2, tls-250, franklin or tls-hld")
+	fs.StringVar(&l.atgSecurity, "atg-security", "", "tank gauge serial security code (6 digits, tls-hld only; empty leaves the switch open)")
 	fs.StringVar(&l.fscAddr, "fsc-addr", "", "fleet controller command line TCP listen address (auto: 17050; empty disables the listener)")
 	fs.StringVar(&l.fscPath, "fsc-path", "ethernet", "fleet controller session path: ethernet, modem or direct")
 	return fs
@@ -105,9 +106,10 @@ func (l listenFlags) options(c app.Component) app.Options {
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		ATGProfile: l.atgProfile,
-		FSCPath:    l.fscPath,
-		Listen:     listen,
+		ATGProfile:  l.atgProfile,
+		ATGSecurity: l.atgSecurity,
+		FSCPath:     l.fscPath,
+		Listen:      listen,
 	}
 }
 
@@ -210,9 +212,19 @@ func validateFlags(l listenFlags) error {
 		return fmt.Errorf("invalid -fill-mode %q: want realtime or instant", l.fillMode)
 	}
 	switch l.atgProfile {
-	case "", atg.ProfileTLS2, atg.ProfileTLS250, atg.ProfileFranklin:
+	case "", atg.ProfileTLS2, atg.ProfileTLS250, atg.ProfileFranklin, atg.ProfileTLSHLD:
 	default:
-		return fmt.Errorf("invalid -atg-profile %q: want tls2, tls-250 or franklin", l.atgProfile)
+		return fmt.Errorf("invalid -atg-profile %q: want tls2, tls-250, franklin or tls-hld", l.atgProfile)
+	}
+	if l.atgSecurity != "" {
+		if len(l.atgSecurity) != 6 {
+			return fmt.Errorf("invalid -atg-security %q: want 6 digits", l.atgSecurity)
+		}
+		for _, c := range l.atgSecurity {
+			if c < '0' || c > '9' {
+				return fmt.Errorf("invalid -atg-security %q: want 6 digits", l.atgSecurity)
+			}
+		}
 	}
 	switch l.fscPath {
 	case "", "ethernet", "modem", "direct":

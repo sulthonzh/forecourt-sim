@@ -7,12 +7,14 @@ defaults to 8001, the Veeder-Root compatible port documented for that
 device. The listener serves one connection at a time, like the one
 serial host a real console serves.
 
-Profiles: `-atg-profile tls2` (default), `tls-250` and `franklin`.
-The three share the implemented surface in stage B; they differ in
-the diagnostic code ranges (not implemented) and in the Franklin
-default port. The console models this generation answer on RS-232;
-the simulators expose the same byte format over TCP, which is the
-shape the consoles with a TCP module use.
+Profiles: `-atg-profile tls2` (default), `tls-250`, `franklin` and
+`tls-hld`. The first three share the implemented surface in stage B;
+they differ in the diagnostic code ranges (not implemented) and in
+the Franklin default port. The console models this generation answer
+on RS-232; the simulators expose the same byte format over TCP, which
+is the shape the consoles with a TCP module use. The `tls-hld`
+profile speaks the TLS-HLD liquid distribution system's documented
+command subset in its own text layout (below).
 
 ## Envelope
 
@@ -20,10 +22,11 @@ Request: SOH (0x01), an optional six character security code, a six
 character function code, optional data, ETX (0x03). Requests carry no
 checksum. A payload of twelve or more characters is read as security
 code plus command (the implemented codes are at most eight
-characters). A frame the parser cannot read is answered with
-silence. The escape character (0x1B) discards whatever came before
-it. There is no security code configured in the simulator, so no
-request is refused for a missing one.
+characters), with the one documented exception: S50400 carries its
+own data, never a security prefix. A frame the parser cannot read is
+answered with silence. The escape character (0x1B) discards whatever
+came before it. The tls2, tls-250 and franklin profiles ignore the
+security code; the tls-hld profile enforces it when armed.
 
 Response, computer format (the request's function letter lower case):
 SOH, the echoed function code, packed data, the "&&" tag, a four
@@ -129,3 +132,37 @@ Snapshot restore carries the gauge's alarm state: the active alarms,
 the full history and the low latches ride the snapshot, so a restore
 answers the alarm history reports with the original records instead
 of re-deriving the alarm state from the tank stock.
+
+## The tls-hld profile (stage C)
+
+The `tls-hld` profile answers three documented commands of the
+TLS-HLD console in its text layout: I201TT (the in-tank inventory
+report), I205TT (the in-tank status report) and S50400 (the serial
+security code change). Every other code answers the bare 9999 error
+frame, SOH 9999 ETX, with no checksum.
+
+Layout: SOH, CRLF, the echoed function code in upper case, CRLF, one
+line per report row (a column header line first), a final CRLF, ETX.
+There is no checksum anywhere in the HLD layout. The commands are
+case insensitive and the echo is always upper case.
+
+Conventions the manual leaves open, fixed here and pinned by tests:
+the line terminator is CRLF (the manual prints the layout as a
+proportional-font figure with no explicit control characters), the
+column spacing follows the extraction, TEMP prints two decimals and
+HEIGHT and WATER one, an unknown tank selector answers the 9999
+frame, and a station without tanks answers I205 with the documented
+NO TANKS CONFIGURED line.
+
+Serial security: `-atg-security <6 digits>` arms the switch with an
+initial code (the documented default is 000000); an empty flag
+leaves the switch open. With the switch armed, every request must
+carry the correct six digit code and a wrong or missing code is
+answered with silence. S50400 carries the old and new codes as its
+data: with the switch armed the old code must match (or the console
+stays silent); with the switch open the request carries the new code
+alone. The answer echoes the Inquire-style code I50400 and the new
+code, and the new code takes effect immediately on the wire.
+
+The switch-off default keeps every stage B byte identical: the tls2,
+tls-250 and franklin profiles parse and answer exactly as before.

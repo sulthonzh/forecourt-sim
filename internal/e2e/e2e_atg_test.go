@@ -292,3 +292,132 @@ func TestAtgListenerIgnoresGaugeStale(t *testing.T) {
 		t.Fatalf("the gauge listener must read live stock (19985000 mL), got %v", got)
 	}
 }
+
+// bootHLD boots a station with the tank gauge on the tls-hld profile
+// and an armed serial security code, on ephemeral loopback ports.
+func bootHLD(t *testing.T, security string) (*app.Station, func()) {
+	t.Helper()
+	dir := t.TempDir()
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0, DataDir: dir,
+		ATGProfile: "tls-hld", ATGSecurity: security,
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0", ATG: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if a := st.Addresses()["atg"]; a != "" {
+			return st, func() { cancel(); <-done }
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the atg listener never came up")
+	return nil, nil
+}
+
+// TestAtgHLDEndToEnd: the tls-hld profile answers the inventory and
+// status reports over TCP in the HLD text layout, and the armed
+// serial security switch gates the wire: a request without the code
+// is silent, the code change answers I50400 and re-keys the wire.
+func TestAtgHLDEndToEnd(t *testing.T) {
+	st, stop := bootHLD(t, "134428")
+	defer stop()
+
+	gauge := dial(t, st.Addresses()["atg"]).conn
+	defer func() { _ = gauge.Close() }()
+
+	// silence: the switch is armed and the request carries no code
+	if resp := hldExchangeSilent(t, gauge, "\x01I20100\x03"); resp != nil {
+		t.Fatalf("an unarmed request must be silent, got %q", resp)
+	}
+
+	// the inventory with the correct code
+	resp := atgExchange(t, gauge, "\x01134428I20100\x03")
+	want := []byte("\x01\r\nI20100\r\nTANK    HEIGHT    WATER    TEMP\r\n" +
+		"  1      200.0      0.0     25.00\r\n" +
+		"  2      180.0      0.0     25.00\r\n" +
+		"  3      150.0      0.0     25.00\r\n\x03")
+	if !bytes.Equal(resp, want) {
+		t.Fatalf("HLD inventory:\n got %q\nwant %q", resp, want)
+	}
+
+	// the status report
+	resp = atgExchange(t, gauge, "\x01134428I20500\x03")
+	want = []byte("\x01\r\nI20500\r\nTANK    STATUS\r\n" +
+		"  1     ALL FUNCTIONS NORMAL\r\n" +
+		"  2     ALL FUNCTIONS NORMAL\r\n" +
+		"  3     ALL FUNCTIONS NORMAL\r\n\x03")
+	if !bytes.Equal(resp, want) {
+		t.Fatalf("HLD status:\n got %q\nwant %q", resp, want)
+	}
+
+	// an unknown code answers the bare 9999 frame
+	resp = atgExchange(t, gauge, "\x01134428I10100\x03")
+	if !bytes.Equal(resp, []byte("\x019999\x03")) {
+		t.Fatalf("unknown code:\n got %q\nwant the 9999 frame", resp)
+	}
+
+	// the security code change re-keys the wire
+	resp = atgExchange(t, gauge, "\x01S50400134428168828\x03")
+	want = []byte("\x01\r\nI50400\r\n168828\r\n\x03")
+	if !bytes.Equal(resp, want) {
+		t.Fatalf("S50400:\n got %q\nwant %q", resp, want)
+	}
+	if resp := hldExchangeSilent(t, gauge, "\x01134428I20100\x03"); resp != nil {
+		t.Fatalf("the old code must fall silent after the change, got %q", resp)
+	}
+	if resp := atgExchange(t, gauge, "\x01168828I20100\x03"); len(resp) == 0 {
+		t.Fatal("the new code must answer after the change")
+	}
+}
+
+// hldExchangeSilent writes a request and reads with a short deadline:
+// a silent gauge (the armed security switch refusing a wrong code)
+// returns nil rather than blocking until the test timeout.
+func hldExchangeSilent(t *testing.T, c net.Conn, request string) []byte {
+	t.Helper()
+	if _, err := c.Write([]byte(request)); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	buf := make([]byte, 512)
+	n, err := c.Read(buf)
+	_ = c.SetReadDeadline(time.Time{})
+	if err != nil {
+		return nil
+	}
+	return buf[:n]
+}
+
+// TestAtgHLDSwitchOpen: with the switch open the gauge answers every
+// request without a code, exactly as the HLD console does.
+func TestAtgHLDSwitchOpen(t *testing.T) {
+	st, stop := bootHLD(t, "")
+	defer stop()
+
+	gauge := dial(t, st.Addresses()["atg"]).conn
+	defer func() { _ = gauge.Close() }()
+
+	resp := atgExchange(t, gauge, "\x01I20503\x03")
+	want := []byte("\x01\r\nI20503\r\nTANK    STATUS\r\n  3     ALL FUNCTIONS NORMAL\r\n\x03")
+	if !bytes.Equal(resp, want) {
+		t.Fatalf("switch open status:\n got %q\nwant %q", resp, want)
+	}
+}

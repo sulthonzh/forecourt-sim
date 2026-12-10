@@ -58,15 +58,16 @@ type Listen struct {
 
 // Options configures one station process.
 type Options struct {
-	Seed       int64
-	ClockMode  string // real or manual
-	Speed      float64
-	FillMode   string // realtime or instant
-	Component  Component
-	Scenario   string
-	Record     string
-	DataDir    string
-	ATGProfile string // tls2, tls-250 or franklin
+	Seed        int64
+	ClockMode   string // real or manual
+	Speed       float64
+	FillMode    string // realtime or instant
+	Component   Component
+	Scenario    string
+	Record      string
+	DataDir     string
+	ATGProfile  string // tls2, tls-250, franklin or tls-hld
+	ATGSecurity string // 6 digits; empty leaves the HLD switch open
 	// FSCPath is the fleet controller session path: ethernet, modem
 	// or direct (default ethernet).
 	FSCPath string
@@ -249,6 +250,9 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	s.fccSvc = fcc.NewService(st, clk, s.fps)
 	s.atg = atg.New(st, clk, o.ATGProfile)
+	if o.ATGSecurity != "" {
+		s.atg.SetSecurity(o.ATGSecurity)
+	}
 	s.fscCtrl = fsc.New(st, clk, fsc.Options{
 		Path:           o.FSCPath,
 		RemotePassword: o.FSCRemotePassword,
