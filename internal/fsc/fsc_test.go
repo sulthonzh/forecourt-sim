@@ -2,6 +2,8 @@ package fsc
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -129,6 +131,64 @@ func TestServeOnOneConnectionAtATime(t *testing.T) {
 	}
 	talk()
 	talk() // served after the first connection closed
+
+	_ = l.Close()
+	<-done
+}
+
+// TestServeOnOverlongLineDropsConnection: a line past the length cap
+// drops the connection the way the gauge port drops an over-long
+// frame; a line inside the cap still answers.
+func TestServeOnOverlongLineDropsConnection(t *testing.T) {
+	c, _ := newTestController(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = c.ServeOn(l)
+		close(done)
+	}()
+
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 2048)
+	if _, err := readAtLeast(conn, buf, len("Password: ")); err != nil {
+		t.Fatalf("greeting: %v", err)
+	}
+
+	// a line of 1023 characters (1024 bytes with the newline) is
+	// inside the cap and re-prompts like any wrong password
+	if _, err := conn.Write([]byte(strings.Repeat("a", 1023) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readAtLeast(conn, buf, len(strings.Repeat("a", 1023))+
+		len("\r\n")+len("Password: ")); err != nil {
+		t.Fatalf("the capped but legal line must still answer: %v", err)
+	}
+
+	// the 1025 byte line is over the cap and the connection closes
+	if _, err := conn.Write([]byte(strings.Repeat("b", 1024) + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		n, err := conn.Read(buf)
+		if n > 0 {
+			t.Fatalf("a dropped connection must send nothing more, got %q", buf[:n])
+		}
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			break // the server closed: the cap dropped the connection
+		}
+		t.Fatalf("the server must close an over-long line's connection, got %v", err)
+	}
+	_ = conn.Close()
 
 	_ = l.Close()
 	<-done
