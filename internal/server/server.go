@@ -148,12 +148,34 @@ func (m *ConnMemory) Lookup(id string) (contract.Envelope, bool) {
 // subscriber); onDrop fires when it closes. The caller stops the
 // listener by closing it.
 func Serve(addr string, handler Handler, onConn func(Conn), onDrop func(Conn)) (net.Listener, error) {
+	return ServeObserved(addr, handler, onConn, onDrop, Observer{})
+}
+
+// MaxConns is the per-listener cap on concurrent connections: past
+// it the listener accepts, closes at once, sends no bytes and
+// reports the shed.
+const MaxConns = 64
+
+// Observer reports the connection lifecycle: OnEnd fires with the
+// error that ended the read loop (io.EOF on a client close,
+// ErrFrameTooLarge on an over-length frame), OnShed when a
+// connection is dropped at the cap. Both may be nil.
+type Observer struct {
+	OnEnd  func(c Conn, err error)
+	OnShed func(c Conn)
+}
+
+// ServeObserved is Serve with the connection cap and an observer; a
+// zero observer keeps Serve's behaviour.
+func ServeObserved(addr string, handler Handler, onConn func(Conn), onDrop func(Conn), o Observer) (net.Listener, error) {
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	var nextID int64
 	var idMu sync.Mutex
+	var activeMu sync.Mutex
+	active := 0
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -165,6 +187,17 @@ func Serve(addr string, handler Handler, onConn func(Conn), onDrop func(Conn)) (
 			id := nextID
 			idMu.Unlock()
 			c := &tcpConn{c: conn, id: id}
+			activeMu.Lock()
+			if active >= MaxConns {
+				activeMu.Unlock()
+				conn.Close()
+				if o.OnShed != nil {
+					o.OnShed(c)
+				}
+				continue
+			}
+			active++
+			activeMu.Unlock()
 			if onConn != nil {
 				onConn(c)
 			}
@@ -174,21 +207,29 @@ func Serve(addr string, handler Handler, onConn func(Conn), onDrop func(Conn)) (
 					if onDrop != nil {
 						onDrop(cc)
 					}
+					activeMu.Lock()
+					active--
+					activeMu.Unlock()
 				}()
-				serveConn(cc, handler)
+				err := serveConn(cc, handler)
+				if o.OnEnd != nil {
+					o.OnEnd(cc, err)
+				}
 			}(c)
 		}
 	}()
 	return l, nil
 }
 
-func serveConn(c *tcpConn, handler Handler) {
+// serveConn reads frames and answers them until the read loop ends;
+// it returns the error that ended it.
+func serveConn(c *tcpConn, handler Handler) error {
 	mem := NewConnMemory()
 	r := bufio.NewReader(c.c)
 	for {
 		env, err := ReadFrame(r)
 		if err != nil {
-			return
+			return err
 		}
 		resp, herr := handler(c, env, mem)
 		if herr != nil {
@@ -208,7 +249,7 @@ func serveConn(c *tcpConn, handler Handler) {
 			continue
 		}
 		if err := c.WriteFrame(*resp); err != nil {
-			return
+			return err
 		}
 	}
 }

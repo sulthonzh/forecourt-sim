@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/recording"
 )
 
@@ -47,6 +49,7 @@ type listenFlags struct {
 	speed                                       float64
 	fillMode                                    string
 	scenario, record, dataDir, cfg              string
+	controlRateLimit                            int
 }
 
 func addCommon(fs *flag.FlagSet, l *listenFlags) {
@@ -58,6 +61,7 @@ func addCommon(fs *flag.FlagSet, l *listenFlags) {
 	fs.StringVar(&l.scenario, "scenario", "", "scenario name (built-in) or path to a scenario JSON file")
 	fs.StringVar(&l.record, "record", "", "write a transcript to this path")
 	fs.StringVar(&l.dataDir, "data", "", "directory for receipts and the ledger (empty disables files)")
+	fs.IntVar(&l.controlRateLimit, "control-rate-limit", 100, "control plane requests per second per connection, the abuse bound of the unauthenticated plane (0 disables)")
 }
 
 // stationFlagSet registers the station's address flags.
@@ -106,10 +110,14 @@ func (l listenFlags) options(c app.Component) app.Options {
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		ATGProfile:  l.atgProfile,
-		ATGSecurity: l.atgSecurity,
-		FSCPath:     l.fscPath,
-		Listen:      listen,
+		ATGProfile:       l.atgProfile,
+		ATGSecurity:      l.atgSecurity,
+		FSCPath:          l.fscPath,
+		Listen:           listen,
+		ControlRateLimit: l.controlRateLimit,
+		// the operation log lands on the process stderr (stderrWriter
+		// is os.Stderr in the binary and the seam the tests swap)
+		Log: oplog.New(stderrWriter),
 	}
 }
 
@@ -231,6 +239,9 @@ func validateFlags(l listenFlags) error {
 	default:
 		return fmt.Errorf("invalid -fsc-path %q: want ethernet, modem or direct", l.fscPath)
 	}
+	if l.controlRateLimit < 0 {
+		return fmt.Errorf("invalid -control-rate-limit %d: want 0 or more", l.controlRateLimit)
+	}
 	return nil
 }
 
@@ -248,19 +259,56 @@ func serve(l listenFlags, c app.Component) (int, error) {
 
 // recorderFlags are the recorder proxy's flags.
 type recorderFlags struct {
-	listen, target, out, endpoint *string
+	listen, target, out, endpoint    *string
+	targetTimeout, targetIdleTimeout *time.Duration
+	breakerThreshold                 *int
+	breakerCooldown                  *time.Duration
 }
 
 // recorderFlagSet registers the recorder proxy's flags.
 func recorderFlagSet() (*flag.FlagSet, *recorderFlags) {
 	fs := flag.NewFlagSet("recorder", flag.ContinueOnError)
 	f := &recorderFlags{
-		listen:   fs.String("listen", Loopback+":17501", "proxy listen address"),
-		target:   fs.String("target", "", "target address to forward to (required)"),
-		out:      fs.String("out", "capture.ndjson", "transcript output path"),
-		endpoint: fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+		listen:            fs.String("listen", Loopback+":17501", "proxy listen address"),
+		target:            fs.String("target", "", "target address to forward to (required)"),
+		out:               fs.String("out", "capture.ndjson", "transcript output path"),
+		endpoint:          fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+		targetTimeout:     fs.Duration("target-timeout", 5*time.Second, "dial and upstream write deadline (0 disables)"),
+		targetIdleTimeout: fs.Duration("target-idle-timeout", 5*time.Minute, "close a silent upstream after this idle time (0 disables)"),
+		breakerThreshold:  fs.Int("breaker-threshold", 5, "consecutive dial or idle failures before the breaker opens (0 disables)"),
+		breakerCooldown:   fs.Duration("breaker-cooldown", 30*time.Second, "how long the open breaker sheds before its single half-open probe"),
 	}
 	return fs, f
+}
+
+// config builds the proxy configuration from the parsed flags. The
+// operation log lands on the process stderr (stderrWriter is
+// os.Stderr in the binary and the seam the tests swap).
+func (f *recorderFlags) config() recording.ProxyConfig {
+	return recording.ProxyConfig{
+		Listen: *f.listen, Target: *f.target, Out: *f.out, Endpoint: *f.endpoint,
+		DialTimeout: *f.targetTimeout, IdleTimeout: *f.targetIdleTimeout,
+		BreakerThreshold: *f.breakerThreshold, BreakerCooldown: *f.breakerCooldown,
+		Log: oplog.New(stderrWriter),
+	}
+}
+
+// validate checks the recorder flags; a negative value is invalid
+// everywhere (zero disables, the flag help says so).
+func (f *recorderFlags) validate() error {
+	if *f.targetTimeout < 0 {
+		return fmt.Errorf("invalid -target-timeout %s: want 0 or more", *f.targetTimeout)
+	}
+	if *f.targetIdleTimeout < 0 {
+		return fmt.Errorf("invalid -target-idle-timeout %s: want 0 or more", *f.targetIdleTimeout)
+	}
+	if *f.breakerThreshold < 0 {
+		return fmt.Errorf("invalid -breaker-threshold %d: want 0 or more", *f.breakerThreshold)
+	}
+	if *f.breakerCooldown < 0 {
+		return fmt.Errorf("invalid -breaker-cooldown %s: want 0 or more", *f.breakerCooldown)
+	}
+	return nil
 }
 
 func runRecorder(args []string) (int, error) {
@@ -272,7 +320,11 @@ func runRecorder(args []string) (int, error) {
 		fmt.Fprintln(stderrWriter, "recorder: -target is required")
 		return 2, nil
 	}
-	return recording.Proxy(context.Background(), *f.listen, *f.target, *f.out, *f.endpoint)
+	if err := f.validate(); err != nil {
+		fmt.Fprintln(stderrWriter, "recorder: "+err.Error())
+		return 2, nil
+	}
+	return recording.Proxy(context.Background(), f.config())
 }
 
 func runReplay(args []string) (int, error) {

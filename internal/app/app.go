@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,11 +22,13 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/control"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
 	"github.com/sulthonzh/forecourt-sim/internal/dispenser"
 	"github.com/sulthonzh/forecourt-sim/internal/fcc"
 	"github.com/sulthonzh/forecourt-sim/internal/fp"
 	"github.com/sulthonzh/forecourt-sim/internal/fsc"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/oracle"
 	"github.com/sulthonzh/forecourt-sim/internal/payment"
 	"github.com/sulthonzh/forecourt-sim/internal/printer"
@@ -77,6 +80,13 @@ type Options struct {
 	FSCRemotePassword string
 	FSCMainPassword   string
 	Listen            Listen
+	// Log is the operation log; nil (the library default) is silent
+	// and the cli wires stderr.
+	Log *oplog.Logger
+	// ControlRateLimit is the control plane's per-connection request
+	// rate, the abuse bound of the unauthenticated plane. Zero (the
+	// library default) disables it; the cli default is 100.
+	ControlRateLimit int
 }
 
 // Station is one assembled virtual station process.
@@ -115,8 +125,11 @@ type Station struct {
 	speedMu sync.Mutex
 	speed   float64
 
-	dispConns connSet
-	payConns  connSet
+	dispConns  connSet
+	payConns   connSet
+	printConns connSet
+
+	m *stationMetrics
 
 	listenersMu sync.Mutex
 	listeners   map[string]net.Listener
@@ -130,6 +143,8 @@ type Station struct {
 
 	rec     *transcript
 	recPath string
+	log     *oplog.Logger
+	limiter *control.Limiter
 }
 
 // epochConstant is the fixed virtual epoch.
@@ -167,6 +182,13 @@ func (cs *connSet) each(fn func(server.Conn)) {
 	for _, c := range all {
 		fn(c)
 	}
+}
+
+// count is the number of live connections in the set.
+func (cs *connSet) count() int {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return len(cs.m)
 }
 
 // Load assembles a station from a configuration file (empty uses the
@@ -211,22 +233,25 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	st.AttachClock(clk)
 	s := &Station{
-		o:         o,
-		doc:       doc,
-		clk:       clk,
-		core:      st,
-		byFp:      map[string]*fp.Machine{},
-		dispenser: map[string]*dispenser.Dispenser{},
-		term:      payment.New(clk),
-		printer:   printer.New(o.DataDir),
-		gauge:     map[string]oracle.Reading{},
-		faults:    map[string]bool{},
-		dispConns: connSet{m: map[int64]server.Conn{}},
-		payConns:  connSet{m: map[int64]server.Conn{}},
-		listeners: map[string]net.Listener{},
-		snapshots: map[string]snapshotEntry{},
-		speed:     o.Speed,
-		recPath:   o.Record,
+		o:          o,
+		doc:        doc,
+		clk:        clk,
+		core:       st,
+		byFp:       map[string]*fp.Machine{},
+		dispenser:  map[string]*dispenser.Dispenser{},
+		term:       payment.New(clk),
+		printer:    printer.New(o.DataDir),
+		gauge:      map[string]oracle.Reading{},
+		faults:     map[string]bool{},
+		dispConns:  connSet{m: map[int64]server.Conn{}},
+		payConns:   connSet{m: map[int64]server.Conn{}},
+		printConns: connSet{m: map[int64]server.Conn{}},
+		listeners:  map[string]net.Listener{},
+		snapshots:  map[string]snapshotEntry{},
+		speed:      o.Speed,
+		recPath:    o.Record,
+		m:          newStationMetrics(),
+		log:        o.Log,
 	}
 	if o.Record != "" {
 		scenario := o.Scenario
@@ -260,24 +285,55 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		Echo:           true,
 		Authorise:      s.authoriseRoute(),
 	})
+	// the anomaly observers feed the metrics: unknown commands and
+	// dropped over-length frames on the two byte-faithful surfaces
+	s.fscCtrl.SetObserver(func(event string) {
+		switch event {
+		case "unknown_command":
+			s.m.unknownCmd("fsc")
+		case "line_too_long":
+			s.m.oversized("fsc")
+		}
+	})
+	s.atg.SetObserver(func(event string) {
+		switch event {
+		case "unknown_code":
+			s.m.unknownCmd("atg")
+		case "buffer_overflow":
+			s.m.oversized("atg")
+		}
+	})
+	if o.ControlRateLimit > 0 {
+		s.limiter = control.NewLimiter(o.ControlRateLimit, time.Now)
+	}
+	s.registerGauges()
 	// Every controller event reaches the command line transaction
 	// buffer twice over, deduped by transaction id: the capture hook
 	// carries the control plane and engine emissions (always
 	// installed), the frame hook carries the dispatch path of the
-	// connected controller sinks.
+	// connected controller sinks. The hooks also count the wire
+	// frames and the event broadcasts for the metrics.
 	s.fccSvc.SetCapture(func(env contract.Envelope) { s.fscCtrl.Observe(env) })
 	hooks := fcc.Hooks{
+		OnIn: func(connID int64, env contract.Envelope) {
+			s.m.msgIn("fcc")
+			if s.rec != nil {
+				s.rec.frameIn("fcc_in", "fcc", connID, env)
+			}
+		},
 		OnOut: func(connID int64, env contract.Envelope) {
 			s.fscCtrl.Observe(env)
+			s.m.msgOut("fcc")
+			if strings.HasPrefix(env.Type, "event.") {
+				s.m.broadcast("fcc")
+			}
+			if respErrorCode(env) == "unknown_type" {
+				s.m.unknownCmd("fcc")
+			}
 			if s.rec != nil {
 				s.rec.frame("fcc_out", "fcc", connID, env)
 			}
 		},
-	}
-	if s.rec != nil {
-		hooks.OnIn = func(connID int64, env contract.Envelope) {
-			s.rec.frameIn("fcc_in", "fcc", connID, env)
-		}
 	}
 	s.fccSvc.SetHooks(hooks)
 	return s, nil
@@ -342,6 +398,15 @@ func (s *Station) stamp(env *contract.Envelope) contract.Envelope {
 
 // Serve starts every listener and blocks until the context ends.
 func (s *Station) Serve(ctx context.Context) (int, error) {
+	if s.rec != nil {
+		// the header precedes every listener: a client that reaches a
+		// port the moment it binds must never get its frame recorded
+		// first, or the transcript opens mid-stream and replay
+		// rejects it. The header content is fixed at load, so writing
+		// it before the listeners bind changes nothing but the order.
+		s.rec.Header()
+		defer s.rec.Close()
+	}
 	if err := s.startListeners(); err != nil {
 		return 1, err
 	}
@@ -351,16 +416,13 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 			return 1, err
 		}
 	}
-	if s.rec != nil {
-		s.rec.Header()
-		defer s.rec.Close()
-	}
 	s.ArmEngines()
 	if s.o.ClockMode == "real" {
 		go s.wallDriver(ctx)
 	}
 	<-ctx.Done()
 	s.closeListeners()
+	s.log.Log("info", "station_stopped", nil)
 	return 0, nil
 }
 
@@ -418,7 +480,17 @@ func (s *Station) startListeners() error {
 		if addr == "" {
 			addr = "127.0.0.1:17001"
 		}
-		l, err := s.fccSvc.Serve(addr)
+		l, err := s.fccSvc.ServeObserved(addr, server.Observer{
+			OnShed: func(conn server.Conn) {
+				s.m.shedConn("fcc")
+				s.log.Log("warn", "connection_shed", map[string]any{"listener": "fcc"})
+			},
+			OnEnd: func(conn server.Conn, err error) {
+				if errors.Is(err, server.ErrFrameTooLarge) {
+					s.m.oversized("fcc")
+				}
+			},
+		})
 		if err != nil {
 			return fmt.Errorf("fcc: %w", err)
 		}
@@ -430,7 +502,7 @@ func (s *Station) startListeners() error {
 			addr = "127.0.0.1:17010"
 		}
 		if err := start("dispenser", addr, func(l net.Listener) {
-			go s.acceptDevice(l, &s.dispConns, s.deviceFrame)
+			go s.acceptDevice(l, "dispenser", &s.dispConns, s.deviceFrame)
 		}); err != nil {
 			return err
 		}
@@ -441,7 +513,7 @@ func (s *Station) startListeners() error {
 			addr = "127.0.0.1:17020"
 		}
 		if err := start("payment", addr, func(l net.Listener) {
-			go s.acceptDevice(l, &s.payConns, s.paymentFrame)
+			go s.acceptDevice(l, "payment", &s.payConns, s.paymentFrame)
 		}); err != nil {
 			return err
 		}
@@ -471,6 +543,12 @@ func (s *Station) startListeners() error {
 			return err
 		}
 	}
+	names := make([]string, 0, len(s.listeners))
+	for name := range s.listeners {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	s.log.Log("info", "station_listening", map[string]any{"listeners": names})
 	return nil
 }
 
@@ -498,14 +576,23 @@ func (s *Station) reopenPrinter() {
 	}
 	s.listeners["printer"] = l
 	go s.acceptPrinter(l)
+	s.log.Log("info", "printer_listener_reopened", nil)
 }
 
-// acceptDevice serves the dispenser or payment NDJSON listener.
-func (s *Station) acceptDevice(l net.Listener, set *connSet, frame func(server.Conn, contract.Envelope, *server.ConnMemory)) {
+// acceptDevice serves the dispenser or payment NDJSON listener with
+// the per-listener connection cap: a connection past the cap is
+// accepted, closed at once, sent no bytes and counted.
+func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, frame func(server.Conn, contract.Envelope, *server.ConnMemory)) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
+		}
+		if set.count() >= server.MaxConns {
+			conn.Close()
+			s.m.shedConn(listener)
+			s.log.Log("warn", "connection_shed", map[string]any{"listener": listener})
+			continue
 		}
 		c := newDevConn(conn)
 		set.add(c)
@@ -519,6 +606,9 @@ func (s *Station) acceptDevice(l net.Listener, set *connSet, frame func(server.C
 			for {
 				env, err := server.ReadFrame(r)
 				if err != nil {
+					if errors.Is(err, server.ErrFrameTooLarge) {
+						s.m.oversized(listener)
+					}
 					return
 				}
 				frame(c, env, mem)
@@ -556,25 +646,32 @@ func (d *devConn) ID() int64 { return d.id }
 
 // deviceFrame handles one dispenser-contract envelope.
 func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	s.m.msgIn("dispenser")
 	if s.rec != nil {
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
+		s.m.msgOut("dispenser")
 		return
 	}
 	if env.V != 1 {
 		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		s.m.msgOut("dispenser")
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
+	if respErrorCode(resp) == "unknown_type" {
+		s.m.unknownCmd("dispenser")
+	}
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	s.m.msgOut("dispenser")
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
 	for i := range events {
-		s.broadcastDevice(&s.dispConns, s.stamp(&events[i]))
+		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
 		if s.rec != nil {
 			s.rec.frame("disp_out", "dispenser", c.ID(), events[i])
 		}
@@ -583,25 +680,32 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 
 // paymentFrame handles one payment-contract envelope.
 func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server.ConnMemory) {
+	s.m.msgIn("payment")
 	if s.rec != nil {
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		_ = c.WriteFrame(s.stamp(&stored))
+		s.m.msgOut("payment")
 		return
 	}
 	if env.V != 1 {
 		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		s.m.msgOut("payment")
 		return
 	}
 	resp, events := s.dispatchPayment(env)
+	if respErrorCode(resp) == "unknown_type" {
+		s.m.unknownCmd("payment")
+	}
 	mem.Store(env.ID, resp)
 	_ = c.WriteFrame(s.stamp(&resp))
+	s.m.msgOut("payment")
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
 	for i := range events {
-		s.broadcastDevice(&s.payConns, s.stamp(&events[i]))
+		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
 		if s.rec != nil {
 			s.rec.frame("pay_out", "payment", c.ID(), events[i])
 		}
@@ -633,8 +737,12 @@ func (s *Station) machineEvent(msgType string, data any) contract.Envelope {
 	return contract.Envelope{V: 1, Type: msgType, Ts: s.now(), Data: b}
 }
 
-func (s *Station) broadcastDevice(set *connSet, env contract.Envelope) {
+// broadcastDevice delivers one event to every connection of a
+// surface, counting one broadcast per delivery.
+func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Envelope) {
 	set.each(func(c server.Conn) {
+		s.m.broadcast(surface)
+		s.m.msgOut(surface)
 		_ = c.WriteFrame(env)
 	})
 }
@@ -842,16 +950,28 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	}
 }
 
-// acceptPrinter serves the raw ESC/POS listener.
+// acceptPrinter serves the raw ESC/POS listener with the
+// per-listener connection cap: a connection past the cap is
+// accepted, closed at once, sent no bytes and counted.
 func (s *Station) acceptPrinter(l net.Listener) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
+		if s.printConns.count() >= server.MaxConns {
+			conn.Close()
+			s.m.shedConn("printer")
+			s.log.Log("warn", "connection_shed", map[string]any{"listener": "printer"})
+			continue
+		}
 		c := newDevConn(conn)
+		s.printConns.add(c)
 		go func() {
-			defer conn.Close()
+			defer func() {
+				conn.Close()
+				s.printConns.remove(c)
+			}()
 			buf := make([]byte, 4096)
 			for {
 				n, err := conn.Read(buf)
@@ -989,6 +1109,7 @@ func (s *Station) StartScenario(name string) error {
 	s.scenarioStart = s.clk.Nanos()
 	s.scenarioNext = 0
 	s.scenarioMu.Unlock()
+	s.log.Log("info", "scenario_started", map[string]any{"name": name})
 	s.armScenarioSteps()
 	return nil
 }
@@ -1044,6 +1165,7 @@ func (s *Station) Snapshot(name string) contract.Snapshot {
 	s.snapshots[id] = snapshotEntry{meta: meta, state: state}
 	s.snapOrder = append(s.snapOrder, id)
 	s.snapshotMu.Unlock()
+	s.log.Log("info", "snapshot_created", map[string]any{"id": id, "name": name})
 	return meta
 }
 
@@ -1135,6 +1257,7 @@ func (s *Station) Restore(id string) error {
 		return &core.Error{Code: "not_found", Message: "unknown snapshot " + id}
 	}
 	s.restoreState(entry.state)
+	s.log.Log("info", "station_restored", map[string]any{"snapshot": id})
 	return nil
 }
 
@@ -1144,6 +1267,7 @@ func (s *Station) ResetInitial() error {
 		return &core.Error{Code: "bad_request", Message: "the station has not started"}
 	}
 	s.restoreState(s.initial)
+	s.log.Log("info", "station_restored", map[string]any{"snapshot": "initial"})
 	return nil
 }
 
@@ -1237,7 +1361,7 @@ func (s *Station) drainEngines() {
 					// per subscriber: the replay compares one copy)
 					s.rec.frame("disp_out", "dispenser", 0, out)
 				}
-				s.broadcastDevice(&s.dispConns, out)
+				s.broadcastDevice(&s.dispConns, "dispenser", out)
 			}
 		}
 	}
@@ -1252,7 +1376,7 @@ func (s *Station) drainEngines() {
 		if s.rec != nil {
 			s.rec.frame("disp_out", "dispenser", 0, out)
 		}
-		s.broadcastDevice(&s.dispConns, out)
+		s.broadcastDevice(&s.dispConns, "dispenser", out)
 	}
 	for _, ev := range s.term.TakeEvents() {
 		out := ev
@@ -1263,7 +1387,7 @@ func (s *Station) drainEngines() {
 		if s.rec != nil {
 			s.rec.frame("pay_out", "payment", 0, out)
 		}
-		s.broadcastDevice(&s.payConns, out)
+		s.broadcastDevice(&s.payConns, "payment", out)
 	}
 }
 
@@ -1388,6 +1512,7 @@ func (s *Station) SetFault(kind string, on bool) error {
 	s.faultsMu.Lock()
 	s.faults[kind] = on
 	s.faultsMu.Unlock()
+	s.log.Log("info", "fault_set", map[string]any{"fault": kind, "on": on})
 	switch kind {
 	case "fcc_mute":
 		s.fccSvc.SetMute(on)

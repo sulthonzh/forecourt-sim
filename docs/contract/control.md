@@ -27,6 +27,7 @@ to a device port answers error code unknown_type.
 | /reset | POST | resetInput (snapshot_id optional) | {"restored":true,"clock_nanos":nanos} |
 | /oracle | GET | none | oracleReport: per tank opening, delivered, sold, expected, gauge, variance, stale |
 | /recordings | GET | none | recorder status ({"recording":bool,"path":string}) |
+| /metrics | GET | none | Prometheus text format: the forecourt_sim_* metric families |
 
 The oracle's gauge column is a five-second sample of the station's
 internal stock: a scan refreshes it every five seconds and the
@@ -49,3 +50,35 @@ payment_outcome, qr_scan, delivery, fill_zero, set_fill_mode.
 Example: contracts/v1/examples/control-bodies.json. The control paths
 of this repository are its own; a pack that proposes /simulator/v1
 paths is a different proposal.
+
+## Rate limiting
+
+Every request is answered through a per-connection token bucket:
+`-control-rate-limit N` (default 100, 0 disables) allows N requests
+per second per TCP connection with a burst of N, and a global
+bucket of 10N refilling 10N per second guards the whole plane. The
+per-connection table holds 4096 keys and sweeps idle keys after 60
+seconds; past the cap a new key is judged by the global bucket
+only. Past the limit the answer is 429 with a Retry-After header of
+whole seconds and the error body code `rate_limited`. This is the
+abuse bound of an unauthenticated plane, not access control: keep
+the listener on the loopback. The buckets run on the wall clock
+(the virtual clock stands still in manual mode). Direct in-process
+Get and Post calls are not limited, and a rejection is never
+written to a transcript.
+
+## Metrics
+
+GET /metrics answers the Prometheus text format (Content-Type
+text/plain) with the `forecourt_sim_*` families: messages_total
+(surface, dir), unknown_commands_total (surface),
+oversized_dropped_total (surface), events_broadcast_total
+(surface), connections_shed_total (listener), control_requests_total
+(endpoint, method, status), device_connections (listener),
+control_inflight, fcc_mute_queue_depth, fcc_muted and
+printer_unknown_commands. The scrape is answered before the router's
+dispatch: it writes no transcript record, consumes no station
+sequence number, and a scrape during a recorded run leaves the
+transcript byte-identical to a run without one. POST /metrics
+answers 404. The scrape itself passes through the rate limit like
+any other request.

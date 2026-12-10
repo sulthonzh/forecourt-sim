@@ -3,11 +3,15 @@ package control_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/control"
 )
 
 func newTestStation(t *testing.T) (*app.Station, *httptest.Server) {
@@ -185,3 +189,104 @@ func nanos(t *testing.T, v any) int64 {
 }
 
 func bytesReader(b []byte) *bytes.Reader { return bytes.NewReader(b) }
+
+// TestRouterMetricsRoute: GET /metrics answers the Metrics callback's
+// bytes as Prometheus text; the route is answered in ServeHTTP before
+// Get, so Get("/metrics") stays 404 and POST /metrics is 404 too.
+func TestRouterMetricsRoute(t *testing.T) {
+	notFound := func(path string) (int, any) {
+		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
+	}
+	r := &control.Router{
+		Get:     notFound,
+		Post:    func(path string, body []byte) (int, any) { return notFound(path) },
+		Metrics: func() []byte { return []byte("# HELP x h\n# TYPE x counter\nx 1\n") },
+	}
+	if status, _ := r.Get("/metrics"); status != 404 {
+		t.Fatalf("Get(\"/metrics\") must stay 404, got %d", status)
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if rec.Code != 200 {
+		t.Fatalf("GET /metrics: status %d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "text/plain") || !strings.Contains(got, "0.0.4") {
+		t.Fatalf("GET /metrics content type must be Prometheus text: %q", got)
+	}
+	if got := rec.Body.String(); got != "# HELP x h\n# TYPE x counter\nx 1\n" {
+		t.Fatalf("GET /metrics body: %q", got)
+	}
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("POST", "/metrics", nil))
+	if rec.Code != 404 {
+		t.Fatalf("POST /metrics must be 404, got %d", rec.Code)
+	}
+}
+
+// TestRouterObserveLabels: every answered request reports its route
+// label, method and status: named routes, root for the index, other
+// for unknown paths, metrics for the scrape, 429 for a rejected
+// request, and any method but GET and POST folds to other for the
+// method label.
+func TestRouterObserveLabels(t *testing.T) {
+	var seen []string
+	r := &control.Router{
+		Get: func(path string) (int, any) {
+			switch path {
+			case "/healthz", "/":
+				return control.StatusOK, map[string]any{"ok": true}
+			}
+			return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint")
+		},
+		Post: func(path string, body []byte) (int, any) {
+			switch path {
+			case "/actions":
+				return control.StatusBadRequest, control.ErrorBody("bad_request", "x")
+			}
+			return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint")
+		},
+		Metrics: func() []byte { return []byte("") },
+		Observe: func(endpoint, method string, status int) {
+			seen = append(seen, fmt.Sprintf("%s %s %d", endpoint, method, status))
+		},
+	}
+	_, tick := newFakeClock()
+	r.Limit = control.NewLimiter(2, tick)
+	// one request per fresh address (its own connection bucket);
+	// the one repeated address spends its burst and meets 429
+	port := 1000
+	req := func(method, path string) *http.Request {
+		rq := httptest.NewRequest(method, path, nil)
+		port++
+		rq.RemoteAddr = fmt.Sprintf("192.0.2.1:%d", port)
+		return rq
+	}
+	over := httptest.NewRequest("GET", "/healthz", nil)
+	r.ServeHTTP(httptest.NewRecorder(), over)
+	r.ServeHTTP(httptest.NewRecorder(), over)
+	r.ServeHTTP(httptest.NewRecorder(), over)
+	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/healthz"))
+	r.ServeHTTP(httptest.NewRecorder(), req("POST", "/actions"))
+	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/nope"))
+	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/"))
+	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/metrics"))
+	r.ServeHTTP(httptest.NewRecorder(), req("POST", "/metrics"))
+	// net/http accepts any token as a method: a junk method folds to
+	// other instead of growing the method label series
+	r.ServeHTTP(httptest.NewRecorder(), req("JUNK", "/healthz"))
+	want := []string{
+		"healthz GET 200",
+		"healthz GET 200",
+		"healthz GET 429",
+		"healthz GET 200",
+		"actions POST 400",
+		"other GET 404",
+		"root GET 200",
+		"metrics GET 200",
+		"metrics POST 404",
+		"healthz other 404",
+	}
+	if strings.Join(seen, ";") != strings.Join(want, ";") {
+		t.Fatalf("observed requests:\nwant %v\ngot  %v", want, seen)
+	}
+}

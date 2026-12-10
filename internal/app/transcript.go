@@ -69,23 +69,12 @@ func (t *transcript) ordinal(listener string, connID int64) int64 {
 	return o
 }
 
-// header writes the first line: seed, epoch, scenario, fill mode and
-// the station configuration.
-func (t *transcript) header(seed int64, scenario, fillMode string, config contract.StationDocument) {
-	seedCopy := seed
-	t.write(contract.TranscriptRecord{
-		Kind: "header", Ts: t.stamp(), Seq: t.seq(),
-		Seed: &seedCopy, Epoch: epochConstant, Scenario: scenario, FillMode: fillMode,
-		Config: &config,
-	})
-}
-
 // end writes the last line: the final virtual time.
 func (t *transcript) end() {
 	t.write(contract.TranscriptRecord{Kind: "end", Ts: t.stamp(), Seq: t.seq()})
 }
 
-// Header writes the first line (Serve calls it once listeners are up).
+// Header writes the first line (Serve calls it before the listeners).
 // Its seq is nominal (1) and consumes no station sequence: the replay
 // never processes the header.
 func (t *transcript) Header() {

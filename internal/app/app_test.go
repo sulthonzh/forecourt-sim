@@ -1,16 +1,22 @@
 package app_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 )
 
 func bootManual(t *testing.T, opts app.Options) (*app.Station, func()) {
@@ -477,5 +483,291 @@ func TestFscAuthoriseRoutesTheControlBody(t *testing.T) {
 	status := st.Dispenser("FP1").Status().Nozzles[0]
 	if !status.Authorised || status.UserID != "manager" {
 		t.Fatalf("the fuelling point must be authorised by the manager user: %+v", status)
+	}
+}
+
+// parseMetrics turns a Prometheus text body into a series map: the
+// key is the rendered series name with its labels.
+func parseMetrics(t *testing.T, body string) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, line := range strings.Split(body, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		i := strings.LastIndex(line, " ")
+		if i < 0 {
+			t.Fatalf("metrics line %q has no value", line)
+		}
+		v, err := strconv.ParseInt(line[i+1:], 10, 64)
+		if err != nil {
+			t.Fatalf("metrics line %q: %v", line, err)
+		}
+		out[line[:i]] = v
+	}
+	return out
+}
+
+// scrapeMetrics fetches /metrics over the real control listener.
+func scrapeMetrics(t *testing.T, addr string) string {
+	t.Helper()
+	resp, err := http.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET /metrics: status %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Fatalf("GET /metrics content type: %q", ct)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestMetricsEndpointSeries: the scrape over the control listener
+// exposes every planned family, and the driven traffic lands in the
+// series with the right labels and values.
+func TestMetricsEndpointSeries(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	addrs := st.Addresses()
+
+	// one controller exchange, one unknown type, one event broadcast
+	// to the subscriber
+	pos := dialSub(t, st, addrs["fcc"])
+	sendFrame(t, pos, "r1", "request.get_station", map[string]any{})
+	sendFrame(t, pos, "r2", "request.bogus", map[string]any{})
+	var auth contract.AuthoriseData
+	auth = contract.AuthoriseData{FuellingPoint: "FP1", Nozzle: "FP1.1"}
+	sendFrame(t, pos, "r3", "request.authorise", auth)
+	readFrames(t, pos, 4) // three responses plus the fp_state event
+
+	// one dispenser exchange
+	disp := dialDev(t, addrs["dispenser"])
+	sendFrame(t, disp, "d1", "request.get_status", map[string]any{"dispenser": "FP1"})
+	readFrames(t, disp, 1)
+
+	// one control request over the real HTTP listener
+	resp, err := http.Get("http://" + addrs["control"] + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	body := scrapeMetrics(t, addrs["control"])
+	for _, family := range []struct{ name, kind string }{
+		{"forecourt_sim_messages_total", "counter"},
+		{"forecourt_sim_unknown_commands_total", "counter"},
+		{"forecourt_sim_oversized_dropped_total", "counter"},
+		{"forecourt_sim_events_broadcast_total", "counter"},
+		{"forecourt_sim_connections_shed_total", "counter"},
+		{"forecourt_sim_control_requests_total", "counter"},
+		{"forecourt_sim_device_connections", "gauge"},
+		{"forecourt_sim_control_inflight", "gauge"},
+		{"forecourt_sim_fcc_mute_queue_depth", "gauge"},
+		{"forecourt_sim_fcc_muted", "gauge"},
+		{"forecourt_sim_printer_unknown_commands", "gauge"},
+	} {
+		if !strings.Contains(body, "# TYPE "+family.name+" "+family.kind) {
+			t.Fatalf("the scrape must expose %s as a %s:\n%s", family.name, family.kind, body)
+		}
+	}
+	series := parseMetrics(t, body)
+	want := map[string]int64{
+		`forecourt_sim_messages_total{dir="in",surface="fcc"}`:                               3,
+		`forecourt_sim_messages_total{dir="out",surface="fcc"}`:                              4,
+		`forecourt_sim_messages_total{dir="in",surface="dispenser"}`:                         1,
+		`forecourt_sim_messages_total{dir="out",surface="dispenser"}`:                        1,
+		`forecourt_sim_unknown_commands_total{surface="fcc"}`:                                1,
+		`forecourt_sim_events_broadcast_total{surface="fcc"}`:                                1,
+		`forecourt_sim_control_requests_total{endpoint="healthz",method="GET",status="200"}`: 1,
+		`forecourt_sim_device_connections{listener="fcc"}`:                                   1,
+		`forecourt_sim_device_connections{listener="dispenser"}`:                             1,
+		`forecourt_sim_device_connections{listener="payment"}`:                               0,
+		`forecourt_sim_device_connections{listener="printer"}`:                               0,
+		`forecourt_sim_device_connections{listener="fsc"}`:                                   0,
+		`forecourt_sim_device_connections{listener="atg"}`:                                   0,
+		"forecourt_sim_control_inflight":                                                     0,
+		"forecourt_sim_fcc_mute_queue_depth":                                                 0,
+		"forecourt_sim_fcc_muted":                                                            0,
+		"forecourt_sim_printer_unknown_commands":                                             0,
+	}
+	for key, value := range want {
+		if got, ok := series[key]; !ok || got != value {
+			t.Fatalf("series %s: want %d, got %d (present %t)", key, value, got, ok)
+		}
+	}
+	pos.Close()
+	disp.Close()
+}
+
+// dialDev dials one NDJSON device port and reads its frames.
+func dialDev(t *testing.T, addr string) net.Conn {
+	t.Helper()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// dialSub dials the controller port and waits for the subscriber to
+// register.
+func dialSub(t *testing.T, st *app.Station, addr string) net.Conn {
+	t.Helper()
+	c := dialDev(t, addr)
+	deadline := time.Now().Add(3 * time.Second)
+	for st.FCC().SubscriberCount() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the subscriber did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	return c
+}
+
+// sendFrame writes one request envelope.
+func sendFrame(t *testing.T, c net.Conn, id, reqType string, data any) {
+	t.Helper()
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := contract.Envelope{V: 1, Type: reqType, ID: id, Ts: "2027-01-01T00:00:00.000Z", Data: raw}
+	b, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Write(append(b, '\n')); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readFrames reads n response or event frames.
+func readFrames(t *testing.T, c net.Conn, n int) {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	r := bufio.NewReader(c)
+	for i := 0; i < n; i++ {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("frame %d of %d: %v", i+1, n, err)
+		}
+		if !json.Valid(line) {
+			t.Fatalf("frame %d of %d is not JSON: %q", i+1, n, line)
+		}
+	}
+}
+
+// eventCapture is an io.Writer that decodes each oplog line and hands
+// it to a channel (race-free capture for tests).
+type eventCapture struct {
+	ch chan map[string]any
+}
+
+func (e *eventCapture) Write(b []byte) (int, error) {
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err == nil {
+		select {
+		case e.ch <- m:
+		default:
+		}
+	}
+	return len(b), nil
+}
+
+// TestOperationLogSeesListeningAndFault: the wired logger receives
+// station_listening when the listeners start and fault_set when a
+// fault changes, as JSON lines with level and fields.
+func TestOperationLogSeesListeningAndFault(t *testing.T) {
+	capture := &eventCapture{ch: make(chan map[string]any, 32)}
+	logger := oplog.New(capture)
+	st, stop := bootManual(t, app.Options{Log: logger})
+	defer stop()
+
+	controlCall(t, st, "POST", "/faults", contract.Fault{Type: "fcc_mute", On: true})
+
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case m := <-capture.ch:
+			return m
+		case <-time.After(3 * time.Second):
+			t.Fatal("the operation log stayed silent")
+			return nil
+		}
+	}
+	listening := next()
+	if listening["msg"] != "station_listening" || listening["level"] != "info" {
+		t.Fatalf("the first event must be station_listening: %v", listening)
+	}
+	if _, ok := listening["listeners"]; !ok {
+		t.Fatalf("station_listening must carry the listeners: %v", listening)
+	}
+	fault := next()
+	if fault["msg"] != "fault_set" || fault["level"] != "info" {
+		t.Fatalf("the second event must be fault_set: %v", fault)
+	}
+	if fault["fault"] != "fcc_mute" || fault["on"] != true {
+		t.Fatalf("fault_set must carry the fault and its state: %v", fault)
+	}
+}
+
+// TestControlRateLimitWiresTheLimiter: ControlRateLimit wires the
+// token bucket into the station's router: unset leaves the plane
+// unlimited, a positive value answers 429 with a whole-second
+// Retry-After past the burst.
+func TestControlRateLimitWiresTheLimiter(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	if st.ControlRouter().Limit != nil {
+		t.Fatal("an unset ControlRateLimit must leave the control plane unlimited")
+	}
+
+	limited, stopLimited := bootManual(t, app.Options{ControlRateLimit: 1})
+	defer stopLimited()
+	r := limited.ControlRouter()
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("the first request must pass: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != 429 {
+		t.Fatalf("the second request on one connection must be limited: %d", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Fatalf("Retry-After must be whole seconds, got %q", got)
+	}
+}
+
+// TestControlIndexBodyIsStable: GET / answers the endpoint index over
+// the real control listener; the exact bytes are pinned, so any
+// change to the index is deliberate.
+func TestControlIndexBodyIsStable(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	resp, err := http.Get("http://" + st.Addresses()["control"] + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("GET / must answer 200, got %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"endpoints":["/healthz","/station","/clock","/devices","/actions","/faults","/scenarios","/snapshots","/reset","/oracle","/recordings"]}` + "\n"
+	if string(b) != want {
+		t.Fatalf("the GET / index body must stay byte-stable:\nwant %q\ngot  %q", want, string(b))
 	}
 }

@@ -4,6 +4,8 @@ package style_test
 
 import (
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +211,101 @@ func TestForbiddenRunes(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// scanDeviceImports walks the device, codec and machine packages'
+// non-test files (server, fcc, fsc, atg, dispenser, payment,
+// printer, fp) and returns their internal imports outside the
+// allowlist, each as "pkg/file.go: import". The device surfaces may
+// depend only on the message contract, the clock, the core, the
+// fuelling-point machines and the shared NDJSON server: nothing
+// reaches the control plane, the app, the metrics or the oplog, so
+// no device surface can grow a control-plane route.
+func scanDeviceImports(root string) ([]string, error) {
+	allowed := map[string]bool{
+		"contract": true, "clock": true, "core": true, "fp": true, "server": true,
+	}
+	const mod = "github.com/sulthonzh/forecourt-sim/internal/"
+	var hits []string
+	for _, pkg := range []string{"server", "fcc", "fsc", "fp", "atg", "dispenser", "payment", "printer"} {
+		dir := filepath.Join(root, "internal", pkg)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return hits, err
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			path := filepath.Join(dir, e.Name())
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return hits, err
+			}
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, src, parser.ImportsOnly)
+			if err != nil {
+				return hits, err
+			}
+			for _, imp := range f.Imports {
+				p := strings.Trim(imp.Path.Value, `"`)
+				if !strings.HasPrefix(p, mod) {
+					continue
+				}
+				if !allowed[strings.TrimPrefix(p, mod)] {
+					hits = append(hits, pkg+"/"+e.Name()+": "+p)
+				}
+			}
+		}
+	}
+	return hits, nil
+}
+
+// TestDevicePackageImports: the server, fcc, fsc, atg, dispenser,
+// payment, printer and fp packages import only std and
+// internal/{contract, clock, core, fp, server}.
+func TestDevicePackageImports(t *testing.T) {
+	hits, err := scanDeviceImports(repoRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hits {
+		t.Errorf("%s: device and codec packages may import only std and internal/{contract,clock,core,fp,server}", h)
+	}
+}
+
+// TestDeviceImportGuardTrips pins the guard on a scratch tree: a
+// planted import of the app or the control plane trips it in fcc,
+// fsc and fp, an allowed import does not.
+func TestDeviceImportGuardTrips(t *testing.T) {
+	root := t.TempDir()
+	for _, pkg := range []string{"server", "fcc", "fsc", "fp", "atg", "dispenser", "payment", "printer"} {
+		if err := os.MkdirAll(filepath.Join(root, "internal", pkg), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(pkg, name, imp string) {
+		body := "package " + pkg + "\n\nimport \"" + imp + "\"\n"
+		if err := os.WriteFile(filepath.Join(root, "internal", pkg, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("fcc", "bad.go", "github.com/sulthonzh/forecourt-sim/internal/app")
+	write("fcc", "good.go", "github.com/sulthonzh/forecourt-sim/internal/server")
+	write("payment", "bad2.go", "github.com/sulthonzh/forecourt-sim/internal/control")
+	write("fsc", "bad3.go", "github.com/sulthonzh/forecourt-sim/internal/app")
+	write("fp", "bad4.go", "github.com/sulthonzh/forecourt-sim/internal/control")
+	hits, err := scanDeviceImports(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 4 {
+		t.Fatalf("the guard must trip on all four violating imports, got %v", hits)
+	}
+	for _, h := range hits {
+		if !strings.Contains(h, "bad") {
+			t.Fatalf("the guard must name the violating files, got %v", hits)
+		}
 	}
 }

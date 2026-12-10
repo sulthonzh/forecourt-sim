@@ -33,12 +33,14 @@ func (c *Controller) show(s *Session, rest string) []byte {
 	if strings.HasPrefix(up, "PUMP ") {
 		n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(up, "PUMP ")))
 		if err != nil || n < 1 {
+			c.notify("unknown_command")
 			return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
 		}
 		return c.showPump(s, n)
 	}
 	q, err := parseCFQuery(rest)
 	if err != nil {
+		c.notify("unknown_command")
 		return []byte("UNKNOWN COMMAND\r\n" + s.prompt())
 	}
 	if q.cfFormat {

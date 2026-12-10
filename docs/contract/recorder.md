@@ -33,3 +33,31 @@ compares every collected output with the recorded one by canonical
 JSON equality. The report: {inputs, outputs, matched, mismatched}.
 
 Example: contracts/v1/examples/recorder-transcript.json.
+
+## Proxy resilience
+
+The `recorder` subcommand's proxy bounds its own wall-clock
+exchanges, and it never exits on a dead target:
+
+- `-target-timeout` (default 5s, 0 disables) bounds the dial and
+  every write to the upstream.
+- `-target-idle-timeout` (default 5m, 0 disables) is the upstream
+  idle read deadline: an upstream that stays silent this long ends
+  the exchange. There is no deadline on the client side.
+- The first pump to end closes both connections: a client that
+  disconnects first also drops the upstream connection, and
+  nothing hangs.
+- A closed/open/half_open breaker guards the dial:
+  `-breaker-threshold` (default 5 consecutive dial failures or
+  upstream idle timeouts, 0 disables) opens it, and while it is
+  open an accepted client connection is closed at once with no
+  bytes sent; after `-breaker-cooldown` (default 30s) one
+  half-open probe goes through, a failed probe reopens and a
+  successful one recovers.
+
+The lifecycle events (proxy_listening, proxy_stopped,
+proxy_dial_failed, proxy_shed, proxy_upstream_timeout and every
+breaker_state transition) go to the operation log on stderr. Sheds
+and failed dials write no transcript records: the transcript
+carries the exchanges that happened. The proxy's transcript
+records carry a hard-coded connection ordinal (1).

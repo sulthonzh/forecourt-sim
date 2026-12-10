@@ -392,6 +392,28 @@ func (s *Service) Serve(addr string) (net.Listener, error) {
 	return server.Serve(addr, s.handler(), s.registerSink, s.dropSink)
 }
 
+// ServeObserved is Serve with the connection cap and the connection
+// lifecycle observer (server.ServeObserved).
+func (s *Service) ServeObserved(addr string, o server.Observer) (net.Listener, error) {
+	return server.ServeObserved(addr, s.handler(), s.registerSink, s.dropSink, o)
+}
+
+// MuteQueueDepth is the deepest mute queue across the subscriber
+// connections: the bound any one connection faces (4096 frames).
+func (s *Service) MuteQueueDepth() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	depth := 0
+	for _, sink := range s.sinks {
+		sink.mu.Lock()
+		if len(sink.queue) > depth {
+			depth = len(sink.queue)
+		}
+		sink.mu.Unlock()
+	}
+	return depth
+}
+
 func (s *Service) handler() server.Handler {
 	return func(conn server.Conn, env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, error) {
 		return s.Handle(conn, env, mem)
