@@ -12,6 +12,7 @@ import (
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/recording"
 )
 
@@ -114,6 +115,9 @@ func (l listenFlags) options(c app.Component) app.Options {
 		FSCPath:          l.fscPath,
 		Listen:           listen,
 		ControlRateLimit: l.controlRateLimit,
+		// the operation log lands on the process stderr (stderrWriter
+		// is os.Stderr in the binary and the seam the tests swap)
+		Log: oplog.New(stderrWriter),
 	}
 }
 
@@ -277,12 +281,15 @@ func recorderFlagSet() (*flag.FlagSet, *recorderFlags) {
 	return fs, f
 }
 
-// config builds the proxy configuration from the parsed flags.
+// config builds the proxy configuration from the parsed flags. The
+// operation log lands on the process stderr (stderrWriter is
+// os.Stderr in the binary and the seam the tests swap).
 func (f *recorderFlags) config() recording.ProxyConfig {
 	return recording.ProxyConfig{
 		Listen: *f.listen, Target: *f.target, Out: *f.out, Endpoint: *f.endpoint,
 		DialTimeout: *f.targetTimeout, IdleTimeout: *f.targetIdleTimeout,
 		BreakerThreshold: *f.breakerThreshold, BreakerCooldown: *f.breakerCooldown,
+		Log: oplog.New(stderrWriter),
 	}
 }
 

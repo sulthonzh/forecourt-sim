@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
 	"flag"
+	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -376,5 +379,115 @@ func TestRecorderResilienceFlags(t *testing.T) {
 		if !strings.Contains(out, "-"+tc.flag) {
 			t.Fatalf("the message must name -%s, got %q", tc.flag, out)
 		}
+	}
+}
+
+// opCapture hands every operation log line to a channel. The channel
+// is what makes the swap race free: a subcommand goroutine that
+// sends a line has read stderrWriter before the send, so the test's
+// receive orders its read before the deferred restore.
+type opCapture struct{ ch chan string }
+
+func (c *opCapture) Write(b []byte) (int, error) {
+	select {
+	case c.ch <- strings.TrimRight(string(b), "\n"):
+	default:
+	}
+	return len(b), nil
+}
+
+// opLine reads one operation log line and parses it as JSON within
+// the deadline.
+func opLine(t *testing.T, ch chan string) map[string]any {
+	t.Helper()
+	select {
+	case line := <-ch:
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("the operation log line must be JSON: %q: %v", line, err)
+		}
+		return m
+	case <-time.After(3 * time.Second):
+		t.Fatal("the operation log stayed silent on stderr")
+		return nil
+	}
+}
+
+// requireOpEvent checks the shape every operation log line shares:
+// the message, the level and the wall-clock ts.
+func requireOpEvent(t *testing.T, m map[string]any, msg string) {
+	t.Helper()
+	if m["msg"] != msg || m["level"] != "info" {
+		t.Fatalf("the line must be the %s info event: %v", msg, m)
+	}
+	if ts, ok := m["ts"].(string); !ok || ts == "" {
+		t.Fatalf("the line must carry the wall-clock ts: %v", m)
+	}
+}
+
+// ephemeralPort returns one free loopback address.
+func ephemeralPort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	return addr
+}
+
+// TestStationServesOperationLogOnStderr: the station subcommand wires
+// the operation log: the station_listening JSON line lands on stderr
+// once the listeners start. The goroutine outlives the test (Serve
+// returns only on context cancellation and the cli passes none), so
+// every listener binds an ephemeral port.
+func TestStationServesOperationLogOnStderr(t *testing.T) {
+	capture := &opCapture{ch: make(chan string, 64)}
+	orig := stderrWriter
+	setStderr(capture)
+	defer setStderr(orig)
+	go func() {
+		_, _ = runStation([]string{
+			"-clock-mode", "manual",
+			"-fcc-addr", "127.0.0.1:0",
+			"-dispenser-addr", "127.0.0.1:0",
+			"-payment-addr", "127.0.0.1:0",
+			"-printer-addr", "127.0.0.1:0",
+			"-control-addr", "127.0.0.1:0",
+			"-atg-addr", "",
+		})
+	}()
+	line := opLine(t, capture.ch)
+	requireOpEvent(t, line, "station_listening")
+	listeners, ok := line["listeners"].([]any)
+	if !ok || len(listeners) == 0 {
+		t.Fatalf("station_listening must carry the listener names: %v", line)
+	}
+}
+
+// TestRecorderServesOperationLogOnStderr: the recorder subcommand
+// wires the operation log: the proxy_listening JSON line lands on
+// stderr once the listener binds. The goroutine outlives the test
+// (the proxy serves until its listener closes).
+func TestRecorderServesOperationLogOnStderr(t *testing.T) {
+	listen := ephemeralPort(t)
+	capture := &opCapture{ch: make(chan string, 64)}
+	orig := stderrWriter
+	setStderr(capture)
+	defer setStderr(orig)
+	go func() {
+		_, _ = runRecorder([]string{
+			"-listen", listen, "-target", "127.0.0.1:1",
+			"-out", filepath.Join(t.TempDir(), "proxy.ndjson"),
+		})
+	}()
+	line := opLine(t, capture.ch)
+	requireOpEvent(t, line, "proxy_listening")
+	if line["listen"] != listen {
+		t.Fatalf("proxy_listening must carry the listen address: %v", line)
+	}
+	if line["endpoint"] != "fcc" {
+		t.Fatalf("proxy_listening must carry the endpoint kind: %v", line)
 	}
 }
