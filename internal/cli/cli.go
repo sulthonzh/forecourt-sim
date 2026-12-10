@@ -255,19 +255,53 @@ func serve(l listenFlags, c app.Component) (int, error) {
 
 // recorderFlags are the recorder proxy's flags.
 type recorderFlags struct {
-	listen, target, out, endpoint *string
+	listen, target, out, endpoint    *string
+	targetTimeout, targetIdleTimeout *time.Duration
+	breakerThreshold                 *int
+	breakerCooldown                  *time.Duration
 }
 
 // recorderFlagSet registers the recorder proxy's flags.
 func recorderFlagSet() (*flag.FlagSet, *recorderFlags) {
 	fs := flag.NewFlagSet("recorder", flag.ContinueOnError)
 	f := &recorderFlags{
-		listen:   fs.String("listen", Loopback+":17501", "proxy listen address"),
-		target:   fs.String("target", "", "target address to forward to (required)"),
-		out:      fs.String("out", "capture.ndjson", "transcript output path"),
-		endpoint: fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+		listen:            fs.String("listen", Loopback+":17501", "proxy listen address"),
+		target:            fs.String("target", "", "target address to forward to (required)"),
+		out:               fs.String("out", "capture.ndjson", "transcript output path"),
+		endpoint:          fs.String("endpoint", "fcc", "endpoint kind for records: fcc, dispenser, payment, printer"),
+		targetTimeout:     fs.Duration("target-timeout", 5*time.Second, "dial and upstream write deadline (0 disables)"),
+		targetIdleTimeout: fs.Duration("target-idle-timeout", 5*time.Minute, "close a silent upstream after this idle time (0 disables)"),
+		breakerThreshold:  fs.Int("breaker-threshold", 5, "consecutive dial or idle failures before the breaker opens (0 disables)"),
+		breakerCooldown:   fs.Duration("breaker-cooldown", 30*time.Second, "how long the open breaker sheds before its single half-open probe"),
 	}
 	return fs, f
+}
+
+// config builds the proxy configuration from the parsed flags.
+func (f *recorderFlags) config() recording.ProxyConfig {
+	return recording.ProxyConfig{
+		Listen: *f.listen, Target: *f.target, Out: *f.out, Endpoint: *f.endpoint,
+		DialTimeout: *f.targetTimeout, IdleTimeout: *f.targetIdleTimeout,
+		BreakerThreshold: *f.breakerThreshold, BreakerCooldown: *f.breakerCooldown,
+	}
+}
+
+// validate checks the recorder flags; a negative value is invalid
+// everywhere (zero disables, the flag help says so).
+func (f *recorderFlags) validate() error {
+	if *f.targetTimeout < 0 {
+		return fmt.Errorf("invalid -target-timeout %s: want 0 or more", *f.targetTimeout)
+	}
+	if *f.targetIdleTimeout < 0 {
+		return fmt.Errorf("invalid -target-idle-timeout %s: want 0 or more", *f.targetIdleTimeout)
+	}
+	if *f.breakerThreshold < 0 {
+		return fmt.Errorf("invalid -breaker-threshold %d: want 0 or more", *f.breakerThreshold)
+	}
+	if *f.breakerCooldown < 0 {
+		return fmt.Errorf("invalid -breaker-cooldown %s: want 0 or more", *f.breakerCooldown)
+	}
+	return nil
 }
 
 func runRecorder(args []string) (int, error) {
@@ -279,11 +313,11 @@ func runRecorder(args []string) (int, error) {
 		fmt.Fprintln(stderrWriter, "recorder: -target is required")
 		return 2, nil
 	}
-	return recording.Proxy(context.Background(), recording.ProxyConfig{
-		Listen: *f.listen, Target: *f.target, Out: *f.out, Endpoint: *f.endpoint,
-		DialTimeout: 5 * time.Second, IdleTimeout: 5 * time.Minute,
-		BreakerThreshold: 5, BreakerCooldown: 30 * time.Second,
-	})
+	if err := f.validate(); err != nil {
+		fmt.Fprintln(stderrWriter, "recorder: "+err.Error())
+		return 2, nil
+	}
+	return recording.Proxy(context.Background(), f.config())
 }
 
 func runReplay(args []string) (int, error) {

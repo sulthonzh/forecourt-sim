@@ -4,6 +4,7 @@ import (
 	"flag"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 )
@@ -312,5 +313,68 @@ func TestControlRateLimitFlag(t *testing.T) {
 	}
 	if !strings.Contains(out, "-control-rate-limit") {
 		t.Fatalf("the message must name the flag, got %q", out)
+	}
+}
+
+// TestRecorderResilienceFlags: the recorder carries the four
+// resilience flags with the documented defaults, they route into the
+// proxy config, and invalid values exit 2 naming the flag.
+func TestRecorderResilienceFlags(t *testing.T) {
+	fs, f := recorderFlagSet()
+	for _, tc := range []struct{ name, want string }{
+		{"target-timeout", "5s"},
+		{"target-idle-timeout", "5m0s"},
+		{"breaker-threshold", "5"},
+		{"breaker-cooldown", "30s"},
+	} {
+		lk := fs.Lookup(tc.name)
+		if lk == nil {
+			t.Fatalf("the recorder must carry -%s", tc.name)
+		}
+		if got := lk.DefValue; got != tc.want {
+			t.Fatalf("-%s default is %s, got %q", tc.name, tc.want, got)
+		}
+	}
+
+	// routing: the parsed flags build the proxy config
+	fs, f = recorderFlagSet()
+	if err := fs.Parse([]string{
+		"-target", "127.0.0.1:17500", "-target-timeout", "2s",
+		"-target-idle-timeout", "1m", "-breaker-threshold", "3",
+		"-breaker-cooldown", "10s",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := f.config()
+	if cfg.DialTimeout != 2*time.Second {
+		t.Fatalf("DialTimeout: %v", cfg.DialTimeout)
+	}
+	if cfg.IdleTimeout != time.Minute {
+		t.Fatalf("IdleTimeout: %v", cfg.IdleTimeout)
+	}
+	if cfg.BreakerThreshold != 3 {
+		t.Fatalf("BreakerThreshold: %d", cfg.BreakerThreshold)
+	}
+	if cfg.BreakerCooldown != 10*time.Second {
+		t.Fatalf("BreakerCooldown: %v", cfg.BreakerCooldown)
+	}
+
+	// invalid values exit 2 naming the flag
+	for _, tc := range []struct{ flag, value string }{
+		{"target-timeout", "-1s"},
+		{"target-idle-timeout", "-1m"},
+		{"breaker-threshold", "-2"},
+		{"breaker-cooldown", "-3s"},
+	} {
+		var code int
+		out := stderrOf(t, func() {
+			code, _ = runRecorder([]string{"-target", "127.0.0.1:1", "-" + tc.flag, tc.value})
+		})
+		if code != 2 {
+			t.Fatalf("-%s %s must exit 2, got %d", tc.flag, tc.value, code)
+		}
+		if !strings.Contains(out, "-"+tc.flag) {
+			t.Fatalf("the message must name -%s, got %q", tc.flag, out)
+		}
 	}
 }
