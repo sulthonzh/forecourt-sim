@@ -28,6 +28,22 @@ and the control plane are separate listeners; no control-plane
 operation is reachable from a device interface (device-port action
 types are separate from control-plane endpoints).
 
+## Resilience
+
+The control plane rate limits: past the per-connection burst of 100
+requests per second the answer is 429 with a Retry-After
+(`-control-rate-limit`, 0 disables). Every device listener caps its
+live connections at 64 and sheds the rest. GET /metrics exposes the
+operation counters in Prometheus text format, the station lifecycle
+events land as JSON lines on stderr, and the recorder proxy bounds
+its dial and idle time and breaks its circuit against a dead target
+instead of exiting. None of this touches the transcript or the
+virtual clock: a recorded run with a scrape in the middle is
+byte-identical to one without. The rate limit is the abuse bound of
+an unauthenticated plane, not access control: keep every listener on
+the loopback (docs/contract/control.md,
+docs/contract/recorder.md).
+
 ## Quick start
 
 The make targets run the toolchains in containers on your Docker

@@ -95,19 +95,37 @@ Fault isolation: each device is its own listener on its own port -
 a client that misbehaves against the printer cannot touch the
 controller or the control plane; the device listeners serve one
 connection at a time, so one wedged client cannot starve another
-(`internal/fsc/fsc.go`, `internal/atg/atg.go`).
+(`internal/fsc/fsc.go`, `internal/atg/atg.go`). The plane
+separation is pinned twice: an import guard holds that the device
+and codec packages never import the control plane, the app, the
+metrics or the oplog (`internal/style/style_test.go`), and e2e
+tests hold that the control-plane-only request types answer
+`unknown_type` on device sockets while the station state stands
+still (`internal/e2e/separation_test.go`).
 
-Timeouts and retries: the virtual clock carries every timer - the
-pump sentry windows, the payment dialog limits, the QRIS expiry, the
-FSC lockout expiry and idle drop; the shipped clients set five
-second deadlines on every exchange (`clients/python`, `clients/
-typescript`); the replay engine reproduces timer order exactly.
+Timeouts and retries: the virtual clock carries every simulator
+timer - the pump sentry windows, the payment dialog limits, the
+QRIS expiry, the FSC lockout expiry and idle drop; the replay
+engine reproduces timer order exactly. The recorder proxy bounds
+its own wall-clock exchanges: a five second dial and upstream
+write deadline and a five minute upstream idle deadline
+(`internal/recording/proxy.go`). The Python clients set five
+second deadlines on every exchange (`clients/python`); the
+TypeScript controller socket does too, but the TypeScript control
+client sets no deadline on its fetch calls
+(`clients/typescript/src/control.ts`) - a known gap, stated here
+truthfully until it is fixed.
 
 Circuit breakers: the FSC login suspends for thirty virtual minutes
 after six failures, and the suspension lives on the controller so a
 reconnect meets it (`internal/fsc/fsc.go`); the payment terminal
-refuses a new sale while a dialog is open, which is the per-resource
-breaker for that device.
+refuses a new sale while a dialog is open, which is the
+per-resource breaker for that device. The recorder proxy runs a
+closed/open/half_open breaker on its dial: five consecutive dial
+failures or upstream idle timeouts open it, it sheds accepted
+client connections closed-at-once for the thirty second cooldown,
+then one probe goes through and a failed probe reopens while a
+successful one recovers (`internal/recording/breaker.go`).
 
 Idempotency: every request envelope carries an id; the response with
 the matching id is the answer and re-sends get the stored response,
@@ -116,9 +134,17 @@ duplicate test); the FSC transaction buffer dedupes by transaction
 id and is cleared on restore so reused numbers are never swallowed
 (`internal/fsc/fsc.go`, `internal/e2e/e2e_fsc_test.go`).
 
-Rate limiting and load shedding: the muted subscriber queue is
-bounded at 4096 events and drops the oldest (`internal/fcc/fcc.go`);
-the one-connection-per-device model is itself a connection limit.
+Rate limiting and load shedding: the control plane answers every
+request through a per-connection token bucket (default 100 requests
+per second per TCP connection with a burst of the same, a global
+bucket of ten times the rate, 429 with a whole-second Retry-After
+past it; `-control-rate-limit`, 0 disables) - the abuse bound of an
+unauthenticated plane, not access control
+(`internal/control/limiter.go`); every device listener caps its
+live connections at 64
+and sheds the rest closed-at-once, no bytes sent
+(`internal/server`); the muted subscriber queue is bounded at 4096
+events and drops the oldest (`internal/fcc/fcc.go`).
 
 Redundancy: the snapshot and restore path recovers the whole station
 state; the recording proxy captures every wire exchange and the
@@ -126,10 +152,39 @@ replay engine reproduces it; the oracle verifies the ledger against
 an independently sampled gauge reading (`internal/oracle`).
 
 Observability: every state change is broadcast as a sequenced,
-timestamped event; the control plane exposes `/devices`,
-`/clock`, `/faults`, `/oracle` and `/recordings`; the recorder
-writes a transcript; receipts are files; the e2e prints
-reconciliation lines a human can read.
+timestamped event; the control plane exposes GET /metrics with the
+`forecourt_sim_*` families (wire messages per surface and
+direction, unknown commands, oversized drops, event broadcasts,
+connection sheds, control requests, device connections, control
+inflight, the fcc mute queue and fault state, the printer unknown
+commands), rendered by hand with no client library and excluded
+from transcripts (`internal/metrics`, `internal/app/metrics.go`);
+the operation log writes JSON lines of station lifecycle events
+(`internal/oplog`); the control plane exposes `/devices`, `/clock`,
+`/faults`, `/oracle` and `/recordings`; the recorder writes a
+transcript; receipts are files; the e2e prints reconciliation lines
+a human can read.
+
+### What is still an approximation
+
+- The control plane has no authentication: the rate limit is an
+  abuse bound, not access control. Keep it on the loopback.
+- The TypeScript control client sets no deadline on its fetch
+  calls; the Python clients and the TypeScript controller socket
+  do.
+- /metrics carries no breaker series and the proxy has no status
+  listener: the operation log is the proxy's status surface,
+  because the station polling the proxy would break the
+  no-outbound-dial invariant.
+- The per-connection limiter table holds 4096 keys with a 60 second
+  idle sweep; past the cap, new keys are judged by the global
+  bucket only.
+- A shed device connection receives no bytes and no Retry-After.
+- The control plane sets no ReadHeaderTimeout: an idle control
+  connection holds its goroutine until it closes (loopback only).
+- The recorder proxy's transcript records carry a hard-coded
+  connection ordinal (1): the proxy records one logical connection
+  ordinal, not per-client ordinals.
 
 ## Open-source practices
 
