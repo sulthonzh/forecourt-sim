@@ -97,10 +97,20 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 // observe reports one answered request when an observer is wired.
+// The method label folds to "other" for everything but GET and
+// POST: net/http accepts any token as a request method, so the raw
+// value would grow the forecourt_sim_control_requests_total series
+// without bound.
 func (r *Router) observe(path, method string, status int) {
-	if r.Observe != nil {
-		r.Observe(routeLabel(path), method, status)
+	if r.Observe == nil {
+		return
 	}
+	switch method {
+	case http.MethodGet, http.MethodPost:
+	default:
+		method = "other"
+	}
+	r.Observe(routeLabel(path), method, status)
 }
 
 // routeLabel maps a request path to its metrics label: the route

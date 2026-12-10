@@ -225,8 +225,9 @@ func TestRouterMetricsRoute(t *testing.T) {
 
 // TestRouterObserveLabels: every answered request reports its route
 // label, method and status: named routes, root for the index, other
-// for unknown paths, metrics for the scrape, and 429 for a rejected
-// request.
+// for unknown paths, metrics for the scrape, 429 for a rejected
+// request, and any method but GET and POST folds to other for the
+// method label.
 func TestRouterObserveLabels(t *testing.T) {
 	var seen []string
 	r := &control.Router{
@@ -270,6 +271,9 @@ func TestRouterObserveLabels(t *testing.T) {
 	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/"))
 	r.ServeHTTP(httptest.NewRecorder(), req("GET", "/metrics"))
 	r.ServeHTTP(httptest.NewRecorder(), req("POST", "/metrics"))
+	// net/http accepts any token as a method: a junk method folds to
+	// other instead of growing the method label series
+	r.ServeHTTP(httptest.NewRecorder(), req("JUNK", "/healthz"))
 	want := []string{
 		"healthz GET 200",
 		"healthz GET 200",
@@ -280,6 +284,7 @@ func TestRouterObserveLabels(t *testing.T) {
 		"root GET 200",
 		"metrics GET 200",
 		"metrics POST 404",
+		"healthz other 404",
 	}
 	if strings.Join(seen, ";") != strings.Join(want, ";") {
 		t.Fatalf("observed requests:\nwant %v\ngot  %v", want, seen)
