@@ -273,3 +273,33 @@ func TestFormatStatusBits(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSecuredRequestS504ShortForm(t *testing.T) {
+	code, security, data, err := ParseSecuredRequest([]byte{SOH, 'S', '5', '0', '4', '0', '0', '1', '6', '8', '8', '2', '8', ETX})
+	if err != nil || code != "S50400" || security != "" || data != "168828" {
+		t.Fatalf("S50400 short form: code %q security %q data %q err %v", code, security, data, err)
+	}
+}
+
+func TestParseSecuredRequestS504LongForm(t *testing.T) {
+	frame := append([]byte{SOH}, append([]byte("S50400134428168828"), ETX)...)
+	code, security, data, err := ParseSecuredRequest(frame)
+	if err != nil || code != "S50400" || security != "" || data != "134428168828" {
+		t.Fatalf("S50400 long form: code %q security %q data %q err %v", code, security, data, err)
+	}
+}
+
+func TestParseSecuredRequestSecurityStripped(t *testing.T) {
+	frame := append([]byte{SOH}, append([]byte("134428I20100"), ETX)...)
+	code, security, data, err := ParseSecuredRequest(frame)
+	if err != nil || code != "I20100" || security != "134428" || data != "" {
+		t.Fatalf("security frame: code %q security %q data %q err %v", code, security, data, err)
+	}
+}
+
+func TestParseSecuredRequestS504CaseInsensitive(t *testing.T) {
+	code, _, data, err := ParseSecuredRequest(hldFrameBytes("s50400168828"))
+	if err != nil || code != "s50400" || data != "168828" {
+		t.Fatalf("lower case S50400: code %q data %q err %v", code, data, err)
+	}
+}
