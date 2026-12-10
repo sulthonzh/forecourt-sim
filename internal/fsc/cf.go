@@ -256,8 +256,10 @@ func parseDateValue(v string) (time.Time, error) {
 func parseTimeValue(v string) (int, error) {
 	up := strings.ToUpper(strings.TrimSpace(v))
 	half := 0
+	am := false // an AM suffix was consumed
 	switch {
 	case strings.HasSuffix(up, " AM"):
+		am = true
 		up = strings.TrimSpace(strings.TrimSuffix(up, "AM"))
 	case strings.HasSuffix(up, " PM"):
 		half = 12
@@ -276,8 +278,8 @@ func parseTimeValue(v string) (int, error) {
 		if h != 12 {
 			h += 12
 		}
-	} else if h == 12 {
-		h = 0 // 12:xx AM is midnight, not noon
+	} else if am && h == 12 {
+		h = 0 // 12:xx AM is midnight, not noon; a bare 12:xx is the 24 hour noon
 	}
 	if h > 23 || m > 59 {
 		return 0, fmt.Errorf("time value %q is out of range", v)
