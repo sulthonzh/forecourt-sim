@@ -61,11 +61,14 @@ func TestNewDefaults(t *testing.T) {
 }
 
 // txnEnvelope wraps one transaction in an event envelope.
-func txnEnvelope(id int64) contract.Envelope {
-	txn := contract.Transaction{TransactionID: id, FuellingPoint: "FP1", Nozzle: "FP1.1",
+func testTxn(id int64) contract.Transaction {
+	return contract.Transaction{TransactionID: id, FuellingPoint: "FP1", Nozzle: "FP1.1",
 		VolumeML: 10000, AmountMinor: 100000, UnitPriceMinor: 10000,
 		Ts: "2027-01-01T00:00:05.000Z"}
-	raw, err := json.Marshal(txn)
+}
+
+func txnEnvelope(id int64) contract.Envelope {
+	raw, err := json.Marshal(testTxn(id))
 	if err != nil {
 		panic(err)
 	}

@@ -175,6 +175,25 @@ func TestParseCFQuery(t *testing.T) {
 	}
 }
 
+// TestParseTimeValueTwelveOclock: twelve o'clock must land on the
+// right side of the meridiem: 12 AM is midnight, 12 PM is noon.
+func TestParseTimeValueTwelveOclock(t *testing.T) {
+	midnight, err := parseTimeValue("12:00 AM")
+	if err != nil || midnight != 0 {
+		t.Fatalf("12:00 AM must parse to minute 0, got %d (%v)", midnight, err)
+	}
+	noon, err := parseTimeValue("12:00 PM")
+	if err != nil || noon != 720 {
+		t.Fatalf("12:00 PM must parse to minute 720, got %d (%v)", noon, err)
+	}
+	if m, _ := parseTimeValue("12:05 AM"); m != 5 {
+		t.Fatalf("12:05 AM must parse to minute 5, got %d", m)
+	}
+	if m, _ := parseTimeValue("12:07 PM"); m != 12*60+7 {
+		t.Fatalf("12:07 PM must parse to minute 727, got %d", m)
+	}
+}
+
 // TestMatchTxn pins the condition matching against one transaction
 // stamped 2027-01-05 14:30: card, vehicle and account fields are not
 // carried by the simulator's records and never match.
