@@ -41,6 +41,7 @@ func setStderr(w io.Writer) { stderrWriter = w }
 type listenFlags struct {
 	addr, dispAddr, payAddr, printAddr, ctlAddr string
 	atgAddr, atgProfile                         string
+	fscAddr, fscPath                            string
 	seed                                        int64
 	clockMode                                   string
 	speed                                       float64
@@ -70,6 +71,8 @@ func stationFlagSet(l *listenFlags) *flag.FlagSet {
 	fs.StringVar(&l.ctlAddr, "control-addr", Loopback+":17100", "control plane HTTP listen address (separate listener, no authentication)")
 	fs.StringVar(&l.atgAddr, "atg-addr", "auto", "tank gauge listen address (auto: 17040, or 8001 with the franklin profile; empty disables the gauge)")
 	fs.StringVar(&l.atgProfile, "atg-profile", atg.ProfileTLS2, "tank gauge profile: tls2, tls-250 or franklin")
+	fs.StringVar(&l.fscAddr, "fsc-addr", "", "fleet controller command line TCP listen address (auto: 17050; empty disables the listener)")
+	fs.StringVar(&l.fscPath, "fsc-path", "ethernet", "fleet controller session path: ethernet, modem or direct")
 	return fs
 }
 
@@ -97,12 +100,13 @@ func (l listenFlags) options(c app.Component) app.Options {
 		listen = app.Listen{Printer: l.addr, Control: l.ctlAddr}
 	default:
 		listen = app.Listen{FCC: l.addr, Dispenser: l.dispAddr, Payment: l.payAddr,
-			Printer: l.printAddr, Control: l.ctlAddr, ATG: l.atgAddr}
+			Printer: l.printAddr, Control: l.ctlAddr, ATG: l.atgAddr, FSC: l.fscAddr}
 	}
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
 		ATGProfile: l.atgProfile,
+		FSCPath:    l.fscPath,
 		Listen:     listen,
 	}
 }
@@ -143,7 +147,18 @@ func runStation(args []string) (int, error) {
 		return 2, err
 	}
 	l.atgAddr = resolveAtgAddr(l.atgProfile, l.atgAddr)
+	l.fscAddr = resolveFscAddr(l.fscAddr)
 	return serve(l, app.ComponentAll)
+}
+
+// resolveFscAddr maps the auto address to the simulator's reserved
+// fleet controller port 17050. An explicit address wins; an empty
+// address disables the opt-in listener.
+func resolveFscAddr(addr string) string {
+	if addr == "auto" {
+		return Loopback + ":17050"
+	}
+	return addr
 }
 
 // resolveAtgAddr maps the auto address to the profile's documented
@@ -198,6 +213,11 @@ func validateFlags(l listenFlags) error {
 	case "", atg.ProfileTLS2, atg.ProfileTLS250, atg.ProfileFranklin:
 	default:
 		return fmt.Errorf("invalid -atg-profile %q: want tls2, tls-250 or franklin", l.atgProfile)
+	}
+	switch l.fscPath {
+	case "", "ethernet", "modem", "direct":
+	default:
+		return fmt.Errorf("invalid -fsc-path %q: want ethernet, modem or direct", l.fscPath)
 	}
 	return nil
 }

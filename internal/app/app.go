@@ -25,6 +25,7 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/dispenser"
 	"github.com/sulthonzh/forecourt-sim/internal/fcc"
 	"github.com/sulthonzh/forecourt-sim/internal/fp"
+	"github.com/sulthonzh/forecourt-sim/internal/fsc"
 	"github.com/sulthonzh/forecourt-sim/internal/oracle"
 	"github.com/sulthonzh/forecourt-sim/internal/payment"
 	"github.com/sulthonzh/forecourt-sim/internal/printer"
@@ -52,6 +53,7 @@ type Listen struct {
 	Printer   string
 	Control   string
 	ATG       string
+	FSC       string
 }
 
 // Options configures one station process.
@@ -65,7 +67,15 @@ type Options struct {
 	Record     string
 	DataDir    string
 	ATGProfile string // tls2, tls-250 or franklin
-	Listen     Listen
+	// FSCPath is the fleet controller session path: ethernet, modem
+	// or direct (default ethernet).
+	FSCPath string
+	// The fleet controller password gates; empty keeps the factory
+	// default. Fidelity, not a security boundary: the listener is
+	// opt-in and loopback by default.
+	FSCRemotePassword string
+	FSCMainPassword   string
+	Listen            Listen
 }
 
 // Station is one assembled virtual station process.
@@ -81,6 +91,7 @@ type Station struct {
 	printer   *printer.Printer
 	fccSvc    *fcc.Service
 	atg       *atg.Gauge
+	fscCtrl   *fsc.Controller
 
 	gauge   map[string]oracle.Reading
 	gaugeMu sync.Mutex
@@ -238,17 +249,43 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	s.fccSvc = fcc.NewService(st, clk, s.fps)
 	s.atg = atg.New(st, clk, o.ATGProfile)
-	if s.rec != nil {
-		s.fccSvc.SetHooks(fcc.Hooks{
-			OnIn: func(connID int64, env contract.Envelope) {
-				s.rec.frameIn("fcc_in", "fcc", connID, env)
-			},
-			OnOut: func(connID int64, env contract.Envelope) {
+	s.fscCtrl = fsc.New(st, clk, fsc.Options{
+		Path:           o.FSCPath,
+		RemotePassword: o.FSCRemotePassword,
+		MainPassword:   o.FSCMainPassword,
+		Echo:           true,
+		Authorise:      s.authoriseRoute(),
+	})
+	// Every controller event reaches the command line transaction
+	// buffer twice over, deduped by transaction id: the capture hook
+	// carries the control plane and engine emissions (always
+	// installed), the frame hook carries the dispatch path of the
+	// connected controller sinks.
+	s.fccSvc.SetCapture(func(env contract.Envelope) { s.fscCtrl.Observe(env) })
+	hooks := fcc.Hooks{
+		OnOut: func(connID int64, env contract.Envelope) {
+			s.fscCtrl.Observe(env)
+			if s.rec != nil {
 				s.rec.frame("fcc_out", "fcc", connID, env)
-			},
-		})
+			}
+		},
 	}
+	if s.rec != nil {
+		hooks.OnIn = func(connID int64, env contract.Envelope) {
+			s.rec.frameIn("fcc_in", "fcc", connID, env)
+		}
+	}
+	s.fccSvc.SetHooks(hooks)
 	return s, nil
+}
+
+// authoriseRoute is the fuelling point authorisation route the SET
+// PUMP ON command takes: the body of the control plane authorise
+// action with the machine's own nozzle.
+func (s *Station) authoriseRoute() func(string, contract.Preset, string) error {
+	return func(fp string, preset contract.Preset, user string) error {
+		return s.authorise(fp, "", preset, user)
+	}
 }
 
 // Addresses reports the bound addresses of the started listeners.
@@ -282,6 +319,9 @@ func (s *Station) Printer() *printer.Printer { return s.printer }
 
 // ATG exposes the tank gauge.
 func (s *Station) ATG() *atg.Gauge { return s.atg }
+
+// FSC exposes the fleet controller command line simulator.
+func (s *Station) FSC() *fsc.Controller { return s.fscCtrl }
 
 func (s *Station) nextSeq() int64 {
 	s.seqMu.Lock()
@@ -416,6 +456,13 @@ func (s *Station) startListeners() error {
 	if c == ComponentAll && s.o.Listen.ATG != "" {
 		if err := start("atg", s.o.Listen.ATG, func(l net.Listener) {
 			go func() { _ = s.atg.ServeOn(l) }()
+		}); err != nil {
+			return err
+		}
+	}
+	if c == ComponentAll && s.o.Listen.FSC != "" {
+		if err := start("fsc", s.o.Listen.FSC, func(l net.Listener) {
+			go func() { _ = s.fscCtrl.ServeOn(l) }()
 		}); err != nil {
 			return err
 		}
@@ -1219,6 +1266,19 @@ func (s *Station) ApplyAction(a contract.Action) error {
 	return err
 }
 
+// authorise runs the fuelling point authorisation: the body of the
+// control plane authorise action, shared verbatim with the FSC SET
+// PUMP ON route (which passes an empty nozzle for the machine's own
+// nozzle). It never runs the action switch.
+func (s *Station) authorise(fuellingPoint, nozzleID string, preset contract.Preset, userID string) error {
+	m := s.byFp[fuellingPoint]
+	if m == nil {
+		return &core.Error{Code: "bad_request", Message: "unknown fuelling point " + fuellingPoint}
+	}
+	_, err := m.Authorise(nozzleID, preset, userID)
+	return err
+}
+
 func (s *Station) applyAction(a contract.Action) error {
 	switch a.Type {
 	case "authorise", "preset", "stop", "lock", "unlock", "clear", "nozzle_up", "nozzle_down", "keypad_preset", "tag_read", "fill_zero", "set_fill_mode":
@@ -1232,8 +1292,7 @@ func (s *Station) applyAction(a contract.Action) error {
 			if a.Preset != nil {
 				preset = *a.Preset
 			}
-			_, err := m.Authorise(a.Nozzle, preset, a.UserID)
-			return err
+			return s.authorise(a.FuellingPoint, a.Nozzle, preset, a.UserID)
 		case "preset":
 			preset := contract.Preset{Kind: "none"}
 			if a.Preset != nil {
