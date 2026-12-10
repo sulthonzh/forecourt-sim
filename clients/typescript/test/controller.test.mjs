@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import net from "node:net";
-import { ControllerClient, ForecourtError } from "../dist/index.js";
+import { ControllerClient, ControlClient, ForecourtError } from "../dist/index.js";
 
 function startStub() {
   const server = net.createServer((conn) => {
@@ -90,4 +90,33 @@ test("stub exchange", async () => {
     client.close();
     server.close();
   }
+});
+
+test("the control client fails fast when the plane never answers", async () => {
+  // a plane that accepts the connection and then stays silent: no
+  // status line, no headers, nothing
+  const silent = net.createServer((conn) => {
+    conn.resume();
+  });
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const client = new ControlClient(`http://127.0.0.1:${silent.address().port}`, {
+    timeoutMs: 150,
+  });
+  let watchdog;
+  const failure = await Promise.race([
+    client.health().then(
+      () => null,
+      (err) => err,
+    ),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: it applied no deadline")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  silent.close();
+  assert.ok(failure instanceof Error, "health() must reject when the plane never answers");
+  assert.match(failure.message, /timed out after 150 ms/);
 });
