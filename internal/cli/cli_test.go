@@ -491,3 +491,17 @@ func TestRecorderServesOperationLogOnStderr(t *testing.T) {
 		t.Fatalf("proxy_listening must carry the endpoint kind: %v", line)
 	}
 }
+
+// TestEveryComponentOptionsCarriesOperationLog: the operation log
+// wires into every subcommand that boots a station: the whole
+// station and each single component (they share options(), and the
+// station and recorder already have their stderr JSON-line tests).
+func TestEveryComponentOptionsCarriesOperationLog(t *testing.T) {
+	for _, c := range []app.Component{app.ComponentAll, app.ComponentFCC, app.ComponentDispenser, app.ComponentPayment, app.ComponentPrinter} {
+		var l listenFlags
+		o := l.options(c)
+		if o.Log == nil {
+			t.Fatalf("component %d: options must carry an operation log", c)
+		}
+	}
+}

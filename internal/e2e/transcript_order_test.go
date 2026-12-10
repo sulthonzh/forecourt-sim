@@ -17,12 +17,14 @@ import (
 )
 
 // TestTranscriptHeaderPrecedesEarlyRequests: the transcript must
-// always open with the header record. A client that reaches a
-// listener the moment it binds can have its frame recorded before
-// Serve writes the header (the captured flake: the transcript opened
-// with fcc_in and replay rejected it). The window is the Serve
-// goroutine's work after the last listener binds: the state capture
-// and then the header write. This test polls the listener addresses
+// always open with the header record. Before the fix, a client that
+// reached a listener the moment it binds could have its frame
+// recorded before Serve wrote the header (the captured flake: the
+// transcript opened with fcc_in and replay rejected it). The window
+// was the Serve goroutine's work after the last listener binds: the
+// state capture and then the header write; the fix moved the header
+// write ahead of the listeners, and this test is the net that holds
+// it there. This test polls the listener addresses
 // without sleeping (the five millisecond polls of the other e2e
 // helpers usually skip the window) and completes one controller
 // exchange the instant the fifth address appears, so every iteration

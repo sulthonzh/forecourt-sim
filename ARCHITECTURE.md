@@ -93,9 +93,12 @@ dropping the session (`internal/fcc/fcc.go`).
 
 Fault isolation: each device is its own listener on its own port -
 a client that misbehaves against the printer cannot touch the
-controller or the control plane; the device listeners serve one
-connection at a time, so one wedged client cannot starve another
-(`internal/fsc/fsc.go`, `internal/atg/atg.go`). The plane
+controller or the control plane; the gauge and fleet controller
+listeners serve one session at a time, and the fcc, dispenser,
+payment and printer listeners cap their live connections at 64, so
+one wedged client cannot starve another
+(`internal/fsc/fsc.go`, `internal/atg/atg.go`,
+`internal/server/server.go`). The plane
 separation is pinned twice: an import guard holds that the device
 and codec packages never import the control plane, the app, the
 metrics or the oplog (`internal/style/style_test.go`), and e2e
