@@ -5,17 +5,20 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/recording"
 	"github.com/sulthonzh/forecourt-sim/internal/server"
 )
@@ -315,7 +318,9 @@ func TestProxyRecordsBothDirections(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, perr := recording.Proxy(ctx, known, up.Addr().String(), out, "fcc")
+		_, perr := recording.Proxy(ctx, recording.ProxyConfig{
+			Listen: known, Target: up.Addr().String(), Out: out, Endpoint: "fcc",
+		})
 		done <- perr
 	}()
 	time.Sleep(100 * time.Millisecond)
@@ -456,4 +461,288 @@ func TestMetricsScrapeLeavesTranscriptByteIdentical(t *testing.T) {
 	if !strings.Contains(without, `"ctl_res"`) {
 		t.Fatalf("the transcript must carry the control calls:\n%s", without)
 	}
+}
+
+// logCapture hands every operation log line to a channel.
+type logCapture struct{ ch chan string }
+
+func (l *logCapture) Write(b []byte) (int, error) {
+	select {
+	case l.ch <- strings.TrimRight(string(b), "\n"):
+	default:
+	}
+	return len(b), nil
+}
+
+func (l *logCapture) drain() string {
+	var lines []string
+	for {
+		select {
+		case line := <-l.ch:
+			lines = append(lines, line)
+		default:
+			return strings.Join(lines, "\n")
+		}
+	}
+}
+
+// waitProxy waits until the proxy's listener accepts.
+func waitProxy(t *testing.T, addr string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		c, err := net.Dial("tcp", addr)
+		if err == nil {
+			c.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the proxy did not start: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// dialShed connects and asserts the connection is closed at once
+// with no bytes.
+func dialShed(t *testing.T, addr string) {
+	t.Helper()
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, rerr := c.Read(make([]byte, 64))
+	if n != 0 {
+		t.Fatalf("the shed connection must receive no bytes, got %d", n)
+	}
+	if rerr == nil {
+		t.Fatal("the shed connection must be closed at once")
+	}
+}
+
+// reservePort binds an ephemeral port, notes its address and drops
+// it, so the test can start its own listener on the same address.
+func reservePort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	return addr
+}
+
+// TestProxySurvivesDeadTargetAndRecovers: a dead target sheds its
+// client connections (the failed dial opens the breaker, which sheds
+// the next connection at once), the proxy keeps running, recovers
+// once a target returns after the cooldown, and still writes the end
+// record.
+func TestProxySurvivesDeadTargetAndRecovers(t *testing.T) {
+	target := reservePort(t)
+	proxy := reservePort(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "proxy.ndjson")
+	capture := &logCapture{ch: make(chan string, 64)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, perr := recording.Proxy(ctx, recording.ProxyConfig{
+			Listen: proxy, Target: target, Out: out, Endpoint: "fcc",
+			BreakerThreshold: 1, BreakerCooldown: 100 * time.Millisecond,
+			Log: oplog.New(capture),
+		})
+		done <- perr
+	}()
+	waitProxy(t, proxy) // this connection dials the dead target and is shed
+	time.Sleep(20 * time.Millisecond)
+	dialShed(t, proxy) // the breaker is open: shed without dialing
+
+	// after the cooldown the probe goes through once a target listens
+	time.Sleep(120 * time.Millisecond)
+	up, err := net.Listen("tcp", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				for {
+					frame, err := server.ReadFrame(r)
+					if err != nil {
+						return
+					}
+					if err := server.WriteFrame(c, frame); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := contract.Envelope{V: 1, Type: "request.get_station", ID: "e1", Ts: "2027-01-01T00:00:00.000Z", Data: json.RawMessage(`{}`)}
+	if err := server.WriteFrame(c, env); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	got, err := server.ReadFrame(bufio.NewReader(c))
+	if err != nil {
+		t.Fatalf("the recovered proxy must answer: %v", err)
+	}
+	if got.ID != "e1" {
+		t.Fatalf("echo: %+v", got)
+	}
+	c.Close()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	var last contract.TranscriptRecord
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatal(err)
+	}
+	if last.Kind != "end" {
+		t.Fatalf("the transcript must end with the end record, got %s", last.Kind)
+	}
+	logs := capture.drain()
+	for _, want := range []string{"proxy_listening", "proxy_dial_failed", "proxy_shed", "proxy_stopped"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("the operation log must carry %s:\n%s", want, logs)
+		}
+	}
+}
+
+// TestProxyIdleTimeoutEndsSilentUpstream: a target that accepts but
+// never writes ends the exchange at the idle deadline: both
+// connections close and the client does not hang.
+func TestProxyIdleTimeoutEndsSilentUpstream(t *testing.T) {
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				buf := make([]byte, 1024)
+				for {
+					if _, err := c.Read(buf); err != nil {
+						c.Close()
+						return
+					}
+				}
+			}()
+		}
+	}()
+	proxy := reservePort(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "proxy.ndjson")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, perr := recording.Proxy(ctx, recording.ProxyConfig{
+			Listen: proxy, Target: up.Addr().String(), Out: out, Endpoint: "fcc",
+			IdleTimeout: 150 * time.Millisecond, BreakerThreshold: 5,
+		})
+		done <- perr
+	}()
+	waitProxy(t, proxy)
+
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	env := contract.Envelope{V: 1, Type: "request.get_station", ID: "e1", Ts: "2027-01-01T00:00:00.000Z", Data: json.RawMessage(`{}`)}
+	if err := server.WriteFrame(c, env); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	start := time.Now()
+	buf := make([]byte, 64)
+	_, rerr := c.Read(buf)
+	if rerr == nil {
+		t.Fatal("the silent upstream must end the exchange")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("the idle deadline must end the exchange, took %v", elapsed)
+	}
+	cancel()
+	<-done
+}
+
+// TestProxyDialDeadlineFiresAgainstBlackhole: a target whose
+// handshake never completes (a socket with a backlog of one and one
+// parked connection) ends the dial at its deadline; the client
+// connection is closed instead of hanging.
+func TestProxyDialDeadlineFiresAgainstBlackhole(t *testing.T) {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	if err := syscall.SetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Listen(fd, 1); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := fmt.Sprintf("127.0.0.1:%d", sa.(*syscall.SockaddrInet4).Port)
+	// park one connection so the accept queue stays full: the next
+	// handshake never completes
+	parked, err := net.Dial("tcp", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parked.Close()
+
+	proxy := reservePort(t)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "proxy.ndjson")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, perr := recording.Proxy(ctx, recording.ProxyConfig{
+			Listen: proxy, Target: target, Out: out, Endpoint: "fcc",
+			DialTimeout: 250 * time.Millisecond, BreakerThreshold: 5,
+		})
+		done <- perr
+	}()
+	waitProxy(t, proxy)
+
+	start := time.Now()
+	dialShed(t, proxy)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("the dial deadline must fire, took %v", elapsed)
+	}
+	cancel()
+	<-done
 }

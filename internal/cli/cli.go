@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
@@ -278,7 +279,11 @@ func runRecorder(args []string) (int, error) {
 		fmt.Fprintln(stderrWriter, "recorder: -target is required")
 		return 2, nil
 	}
-	return recording.Proxy(context.Background(), *f.listen, *f.target, *f.out, *f.endpoint)
+	return recording.Proxy(context.Background(), recording.ProxyConfig{
+		Listen: *f.listen, Target: *f.target, Out: *f.out, Endpoint: *f.endpoint,
+		DialTimeout: 5 * time.Second, IdleTimeout: 5 * time.Minute,
+		BreakerThreshold: 5, BreakerCooldown: 30 * time.Second,
+	})
 }
 
 func runReplay(args []string) (int, error) {
