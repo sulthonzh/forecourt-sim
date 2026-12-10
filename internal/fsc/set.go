@@ -33,7 +33,10 @@ func (c *Controller) set(s *Session, rest string) []byte {
 	case "IP":
 		return c.setIP(s, fields[1:])
 	case "PASSWORD":
-		return c.setPassword(s, fields[1:])
+		// the password values keep the case of the typed line: the
+		// gates compare case sensitively, so the arguments split
+		// from the raw line, not the upper-cased one
+		return c.setPassword(s, strings.Fields(strings.TrimSpace(rest))[1:])
 	}
 	return refused(s)
 }
