@@ -122,7 +122,7 @@ write deadline and a five minute upstream idle deadline
 second deadlines on every exchange (`clients/python`), and so do
 both TypeScript clients: the controller socket its frame exchange
 and the control client its fetch calls (a five second AbortSignal
-timeout, overridable per request)
+timeout, overridable per client)
 (`clients/typescript/src/control.ts`).
 
 Circuit breakers: the FSC login suspends for thirty virtual minutes
