@@ -113,6 +113,11 @@ type Station struct {
 	seqMu sync.Mutex
 	seq   int64
 
+	// engineMu guards flowNext and gaugeNext: the tickers write
+	// them from the clock callbacks, the snapshot reads them from
+	// the control plane, and the restore writes them - three
+	// goroutines that previously shared no lock on these fields.
+	engineMu  sync.Mutex
 	flowNext  int64
 	gaugeNext int64
 
@@ -1079,16 +1084,21 @@ func (s *Station) acceptPrinter(l net.Listener) {
 
 // armFlowTicker drives the 100 ms flow ticks in fuelling-point order.
 func (s *Station) armFlowTicker() {
+	s.engineMu.Lock()
 	now := s.clk.Nanos()
 	if s.flowNext == 0 {
 		s.flowNext = now + 100000000
 	}
-	s.schedule(s.flowNext, func() {
+	due := s.flowNext
+	s.engineMu.Unlock()
+	s.schedule(due, func() {
 		for _, d := range s.sortedDispensers() {
 			d.FlowTick()
 		}
 		s.drainEngines()
+		s.engineMu.Lock()
 		s.flowNext = s.clk.Nanos() + 100000000
+		s.engineMu.Unlock()
 		s.armFlowTicker()
 	})
 }
@@ -1108,13 +1118,18 @@ func (s *Station) sortedDispensers() []*dispenser.Dispenser {
 
 // armGaugeTicker samples core stock into the gauge every 5000 ms.
 func (s *Station) armGaugeTicker() {
+	s.engineMu.Lock()
 	now := s.clk.Nanos()
 	if s.gaugeNext == 0 {
 		s.gaugeNext = now + 5000000000
 	}
-	s.schedule(s.gaugeNext, func() {
+	due := s.gaugeNext
+	s.engineMu.Unlock()
+	s.schedule(due, func() {
 		s.sampleGauge()
+		s.engineMu.Lock()
 		s.gaugeNext = s.clk.Nanos() + 5000000000
+		s.engineMu.Unlock()
 		s.armGaugeTicker()
 	})
 }
@@ -1289,22 +1304,33 @@ func (s *Station) SnapshotState() []byte {
 }
 
 func (s *Station) captureState() []byte {
+	// the scenario fields are written under scenarioMu (the driver
+	// and the restore); reading them without the lock raced those
+	// writers, which the race detector flags as soon as a snapshot
+	// overlaps a scenario step
+	s.scenarioMu.Lock()
+	scenarioName := s.scenario.Name
+	scenarioStart := s.scenarioStart
+	scenarioNext := s.scenarioNext
+	s.scenarioMu.Unlock()
 	state := snapshotState{
 		ClockNanos:    s.clk.Nanos(),
 		RngState:      s.clk.Rng().State(),
 		Core:          s.core.State(),
 		Payment:       s.term.Export(),
 		Printer:       s.printer.ExportCounters(),
-		Scenario:      s.scenario.Name,
-		ScenarioStart: s.scenarioStart,
-		ScenarioNext:  s.scenarioNext,
+		Scenario:      scenarioName,
+		ScenarioStart: scenarioStart,
+		ScenarioNext:  scenarioNext,
 		Faults:        map[string]bool{},
 		Gauge:         map[string]oracle.Reading{},
-		FlowNext:      s.flowNext,
-		GaugeNext:     s.gaugeNext,
-		Seq:           s.currentSeq(),
-		FCCSeq:        s.fccSvc.SeqSnapshot(),
 	}
+	s.engineMu.Lock()
+	state.FlowNext = s.flowNext
+	state.GaugeNext = s.gaugeNext
+	s.engineMu.Unlock()
+	state.Seq = s.currentSeq()
+	state.FCCSeq = s.fccSvc.SeqSnapshot()
 	for _, m := range s.fps {
 		state.FPs = append(state.FPs, m.Export())
 	}
@@ -1379,8 +1405,10 @@ func (s *Station) restoreState(raw []byte) {
 	s.seqMu.Lock()
 	s.seq = state.Seq
 	s.seqMu.Unlock()
+	s.engineMu.Lock()
 	s.flowNext = state.FlowNext
 	s.gaugeNext = state.GaugeNext
+	s.engineMu.Unlock()
 	s.gaugeMu.Lock()
 	s.gauge = map[string]oracle.Reading{}
 	for k, v := range state.Gauge {
@@ -1395,9 +1423,13 @@ func (s *Station) restoreState(raw []byte) {
 	for k, v := range state.Faults {
 		s.faults[k] = v
 	}
+	// read the reconciled values under the same lock: reading them
+	// after the unlock raced SetFault's writes
+	fccMute := s.faults["fcc_mute"]
+	printerOffline := s.faults["printer_offline"]
 	s.faultsMu.Unlock()
-	s.fccSvc.SetMute(s.faults["fcc_mute"])
-	if !s.faults["printer_offline"] && wasPrinterOffline {
+	s.fccSvc.SetMute(fccMute)
+	if !printerOffline && wasPrinterOffline {
 		s.reopenPrinter()
 	}
 	// scenario: re-arm the remaining steps
