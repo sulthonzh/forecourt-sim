@@ -14,6 +14,29 @@ and the probes in one container on the engine; with a local engine
 (Docker Desktop) `make compose-up` publishes every port on your own
 loopback and the probes run from your host shell unchanged.
 
+The one-container pattern, spelled out (a remote engine needs
+exactly this, because compose publishes on the engine host's
+loopback, not yours):
+
+    docker run -d --name fssim python:3.12-bookworm sleep 3600
+    make build ENGINE=<context>
+    docker cp bin/forecourt-sim fssim:/bin/forecourt-sim
+    docker cp clients/python fssim:/clients
+    docker exec fssim /bin/forecourt-sim station --clock-mode manual \
+      --record /tmp/t.ndjson -fsc-addr auto > /tmp/station.log 2>&1 &
+    docker exec fssim curl -s http://127.0.0.1:17100/healthz
+    {"ok":true}
+    docker rm -f fssim
+
+Every probe below then runs through `docker exec fssim ...` with the
+paths adjusted (/bin/forecourt-sim, /clients). Stop the station with
+`docker exec fssim pkill -TERM -x forecourt-sim`: the exact-name
+match matters, `pkill -f` would match the exec shell's own command
+line. To observe the station's exit code, supervise it: `docker
+exec fssim bash -c '/bin/forecourt-sim station ... & pid=$!; kill
+-TERM $pid; wait $pid; echo exit:$?'` - the wait is what makes the
+exit code observable.
+
 ## Ground rules
 
 - Every listener binds 127.0.0.1 unless a flag says otherwise. The
@@ -74,8 +97,9 @@ last of a run):
     {"level":"info","msg":"station_stopped",...}
 
 Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
-the transcript closes with its end record. One device without the
-rest: `forecourt-sim fcc|dispenser|payment|printer -addr ...`
+the transcript closes with its end record (a supervised stop makes
+the exit code observable: `kill -TERM <pid>; wait <pid>; echo $?`).
+One device without the rest: `forecourt-sim fcc|dispenser|payment|printer -addr ...`
 (see Task 13).
 
 ## Task 3: tour the control plane
@@ -250,6 +274,9 @@ time.
 
     {"v":1,"type":"response","id":"s1","seq":38,"ts":"2027-01-01T00:00:38.100Z","data":{"ok":true,"result":{"station_id":"stn-01",...
 
+The `seq` value is session state: it depends on how many messages
+the station already sent. Compare the shape, not the number.
+
 Two traps live here: `/dev/tcp` is bash, not zsh (run it through
 `bash -c` or a script with a bash shebang), and the address form is
 `/dev/tcp/host/port` with a slash, never `host:port`.
@@ -338,8 +365,11 @@ same way. A status probe:
 
 Past the per-connection bucket (100 requests per second, burst 100)
 the answer is 429 with `Retry-After: 1` and the error body
-`{"error":{"code":"rate_limited",...}}`. This is the abuse bound
-working, not a fault. `-control-rate-limit N` tunes it, 0 disables.
+`{"error":{"code":"rate_limited",...}}`. The exact split between
+200 and 429 varies with the refill timing during your loop; the
+invariant is: the first burst answers 200, then 429s with
+Retry-After appear. This is the abuse bound working, not a fault.
+`-control-rate-limit N` tunes it, 0 disables.
 
 ## Task 15: the clients
 
@@ -390,3 +420,7 @@ containers with `make clients`.
   built a linux binary. Run it on linux or inside a container.
 - 22 rejected device connections: the NDJSON listeners cap at 64
   live connections and shed the rest, by design.
+- A determinism test failure reports its own evidence now (the
+  first differing record of the two runs); if `make check` ever
+  fails on it, keep the failure text and re-run once to separate a
+  real divergence from a scheduling artifact, then report it.
