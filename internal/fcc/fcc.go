@@ -17,17 +17,21 @@ import (
 // broadcasts events to every subscriber with the station wide seq, and
 // keeps one request-id memory per connection for idempotency.
 type Service struct {
-	st       *core.Station
-	clk      *clock.Clock
-	byFP     map[string]*fp.Machine
-	order    []*fp.Machine
-	mu       sync.Mutex
-	seq      int64
-	mute     bool
-	hooks    Hooks
-	capture  func(contract.Envelope)
-	sinks    map[int64]*tcpSink
-	nextSink int64
+	st      *core.Station
+	clk     *clock.Clock
+	byFP    map[string]*fp.Machine
+	order   []*fp.Machine
+	mu      sync.Mutex
+	seq     int64
+	mute    bool
+	hooks   Hooks
+	capture func(contract.Envelope)
+	sinks   map[int64]*tcpSink
+	// sinksClosed is armed by CloseSubscribers: a connection
+	// registering after the sweep closes itself, so no accepted
+	// connection outlives the shutdown.
+	sinksClosed bool
+	nextSink    int64
 }
 
 // tcpSink is one subscriber connection with its mute queue (bounded at
@@ -106,6 +110,25 @@ func (s *Service) Muted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.mute
+}
+
+// CloseSubscribers closes every subscriber connection. The shutdown
+// path calls it: a station whose Serve returned must have closed
+// every connection it accepted, so an embedder that cancels the
+// context does not inherit open sockets. Connections registering
+// after the sweep close themselves in registerSink.
+func (s *Service) CloseSubscribers() {
+	s.mu.Lock()
+	s.sinksClosed = true
+	sinks := make([]*tcpSink, 0, len(s.sinks))
+	for _, sink := range s.sinks {
+		sinks = append(sinks, sink)
+	}
+	s.sinks = map[int64]*tcpSink{}
+	s.mu.Unlock()
+	for _, sink := range sinks {
+		_ = sink.conn.Close()
+	}
 }
 
 // SubscriberCount is the number of registered subscriber connections
@@ -422,6 +445,14 @@ func (s *Service) handler() server.Handler {
 
 func (s *Service) registerSink(conn server.Conn) {
 	s.mu.Lock()
+	if s.sinksClosed {
+		// the shutdown already swept the sinks: this connection
+		// arrived in the registration window and must close itself,
+		// or it would be served forever with no owner left
+		s.mu.Unlock()
+		_ = conn.Close()
+		return
+	}
 	s.sinks[conn.ID()] = &tcpSink{conn: conn}
 	s.mu.Unlock()
 }

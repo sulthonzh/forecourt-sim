@@ -1,8 +1,18 @@
 # forecourt-sim - agent rules
 
 ## Scope
-Open-source forecourt simulators. Stage A: own contracts only. The tank
-gauge byte-faithful protocol is stage B (docs/stage-b-atg.md).
+Open-source forecourt simulators: the own-contract surfaces
+(station, controller, dispensers, payment, printer), the
+byte-faithful tank gauge (docs/contract/atg.md) and the fleet
+controller command line (docs/contract/fsc.md).
+
+## Where everything is
+- RUNBOOK.md: every task, the exact commands and expected outputs.
+  Read it before inventing a command; every entry is verified.
+- ARCHITECTURE.md: the system map, the invariants, the resilience
+  patterns and the honest approximation list.
+- docs/contract/: the wire reference, one page per surface.
+- docs/index.md: the one-line map of every document.
 
 ## Hard rules
 - Go 1.23+, standard library only. No third-party imports, no CGO, no

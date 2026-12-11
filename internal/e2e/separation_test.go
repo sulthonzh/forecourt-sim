@@ -206,8 +206,8 @@ func TestThreeHundredFccMessagesAllAnswered(t *testing.T) {
 			t.Fatalf("request %d must answer: %+v", i, rd.Error)
 		}
 	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("300 loopback requests took %v; the burst is not a one second burst", elapsed)
+	if elapsed := time.Since(start); elapsed > burstBound {
+		t.Fatalf("300 loopback requests took %v; the burst is not a %v burst", elapsed, burstBound)
 	}
 	c.conn.Close()
 }

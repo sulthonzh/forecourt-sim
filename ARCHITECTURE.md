@@ -119,11 +119,11 @@ engine reproduces timer order exactly. The recorder proxy bounds
 its own wall-clock exchanges: a five second dial and upstream
 write deadline and a five minute upstream idle deadline
 (`internal/recording/proxy.go`). The Python clients set five
-second deadlines on every exchange (`clients/python`); the
-TypeScript controller socket does too, but the TypeScript control
-client sets no deadline on its fetch calls
-(`clients/typescript/src/control.ts`) - a known gap, stated here
-truthfully until it is fixed.
+second deadlines on every exchange (`clients/python`), and so do
+both TypeScript clients: the controller socket its frame exchange
+and the control client its fetch calls (a five second AbortSignal
+timeout, overridable per client)
+(`clients/typescript/src/control.ts`).
 
 Circuit breakers: the FSC login suspends for thirty virtual minutes
 after six failures, and the suspension lives on the controller so a
@@ -181,9 +181,6 @@ a human can read.
 
 - The control plane has no authentication: the rate limit is an
   abuse bound, not access control. Keep it on the loopback.
-- The TypeScript control client sets no deadline on its fetch
-  calls; the Python clients and the TypeScript controller socket
-  do.
 - /metrics carries no breaker series and the proxy has no status
   listener: the operation log is the proxy's status surface,
   because the station polling the proxy would break the
@@ -192,14 +189,9 @@ a human can read.
   idle sweep; past the cap, new keys are judged by the global
   bucket only.
 - A shed device connection receives no bytes and no Retry-After.
-- The control plane sets no ReadHeaderTimeout: an idle control
-  connection holds its goroutine until it closes (loopback only).
 - The recorder proxy's transcript records carry a hard-coded
   connection ordinal (1): the proxy records one logical connection
   ordinal, not per-client ordinals.
-- A killed station writes no end record: the cli installs no signal
-  handler, so only a cancelled context ends Serve and closes the
-  transcript.
 - Events emitted with zero subscribers are recorded only on replay,
   not live: the live fcc surface writes one transcript record per
   subscriber sink, so an event with no subscriber writes none, while
@@ -213,7 +205,9 @@ no-regulated-measurement disclaimers and the vendor catalogue
 derived from the profiles. Every vendor fact in `profiles/` is a
 paraphrase with a citation to a public source; the faithfulness
 matrix in `docs/faithfulness-matrix.md` states what is implemented,
-what is cited data and what is blocked. Conventional commits with
+what is cited data and what is blocked. RUNBOOK.md carries every
+task with commands verified against the tree. Conventional commits
+with
 bodies that state the reason. Test-first: every fix in the history
 has its red test. CI runs the suite, the race detector, both
 clients and the Odoo integration proof on every push; actions are
@@ -225,7 +219,8 @@ visibility flip) is in `AGENTS.md`.
 
 Build and test in containers: `make check` (gofmt, vet, the suite,
 the race suite, the matrix diff, the build). Write the failing test
-first. One commit per fix, pushed green. Read `AGENTS.md` for the
-hard rules: no third-party dependencies, no vendor text, no em dash,
+first. One commit per fix, pushed green. RUNBOOK.md carries every
+task with the verified commands. Read `AGENTS.md` for the hard
+rules: no third-party dependencies, no vendor text, no em dash,
 en dash or section sign anywhere, money in integer minor units,
 volumes in integer milli-litres.

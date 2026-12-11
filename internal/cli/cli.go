@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/app"
@@ -254,7 +256,13 @@ func serve(l listenFlags, c app.Component) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	return st.Serve(context.Background())
+	// SIGINT and SIGTERM end Serve the way a cancelled context does:
+	// the listeners close, the station_stopped line lands in the
+	// operation log and the transcript gets its end record, so a
+	// transcript a user stops with Ctrl+C stays replayable.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return st.Serve(ctx)
 }
 
 // recorderFlags are the recorder proxy's flags.
@@ -324,7 +332,11 @@ func runRecorder(args []string) (int, error) {
 		fmt.Fprintln(stderrWriter, "recorder: "+err.Error())
 		return 2, nil
 	}
-	return recording.Proxy(context.Background(), f.config())
+	// The proxy honours its context: SIGINT and SIGTERM close the
+	// listener and the transcript gets its end record.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return recording.Proxy(ctx, f.config())
 }
 
 func runReplay(args []string) (int, error) {

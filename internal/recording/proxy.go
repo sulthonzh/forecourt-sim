@@ -80,8 +80,37 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 	seq := int64(0)
 	next := func() int64 { seqMu.Lock(); seq++; n := seq; seqMu.Unlock(); return n }
 	now := func() string { return time.Now().UTC().Format(contract.TsLayout) }
+	// writeMu guards the shared writer (the pumps record from two
+	// goroutines per connection) and ended keeps the end record
+	// last: a straggler record after the end would make replay
+	// refuse the file exactly as if the recorder had been killed.
+	var writeMu sync.Mutex
+	ended := false
 	writeRec := func(rec contract.TranscriptRecord) {
-		b, _ := json.Marshal(rec)
+		b, err := json.Marshal(rec)
+		if err != nil {
+			return
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if ended {
+			return
+		}
+		w.Write(b)
+		w.WriteByte('\n')
+		w.Flush()
+	}
+	writeEnd := func() {
+		b, err := json.Marshal(contract.TranscriptRecord{Kind: "end", Ts: now(), Seq: next()})
+		if err != nil {
+			return
+		}
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if ended {
+			return
+		}
+		ended = true
 		w.Write(b)
 		w.WriteByte('\n')
 		w.Flush()
@@ -96,15 +125,33 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 	log.Log("info", "proxy_listening", map[string]any{
 		"listen": cfg.Listen, "target": cfg.Target, "endpoint": cfg.Endpoint,
 	})
+	// active tracks every live client->upstream pair so the stop
+	// can end the pumps too: without closing them, a pump straggler
+	// keeps copying (and trying to record) after the run returned.
+	var connsMu sync.Mutex
+	active := map[net.Conn]net.Conn{}
+	closeActive := func() {
+		connsMu.Lock()
+		pairs := make([]net.Conn, 0, len(active)*2)
+		for c, u := range active {
+			pairs = append(pairs, c, u)
+		}
+		active = map[net.Conn]net.Conn{}
+		connsMu.Unlock()
+		for _, conn := range pairs {
+			conn.Close()
+		}
+	}
 	go func() {
 		<-ctx.Done()
 		l.Close()
+		closeActive()
 	}()
 	dialer := net.Dialer{Timeout: cfg.DialTimeout}
 	for {
 		client, err := l.Accept()
 		if err != nil {
-			writeRec(contract.TranscriptRecord{Kind: "end", Ts: now(), Seq: next()})
+			writeEnd()
 			log.Log("info", "proxy_stopped", nil)
 			return 0, nil
 		}
@@ -121,6 +168,9 @@ func Proxy(ctx context.Context, cfg ProxyConfig) (int, error) {
 			continue
 		}
 		brk.dialOK()
+		connsMu.Lock()
+		active[client] = up
+		connsMu.Unlock()
 		record := func(kind string, raw []byte) {
 			rec := contract.TranscriptRecord{Kind: kind, Conn: 1, Ts: now(), Seq: next()}
 			if cfg.Endpoint == "printer" {

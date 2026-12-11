@@ -6,7 +6,10 @@ must not be exposed beyond the host; every default bind is the
 loopback interface. Device interfaces and the control plane are
 separate listeners with no route between them: a device-interface
 message sent to the control plane is rejected, and a control type sent
-to a device port answers error code unknown_type.
+to a device port answers error code unknown_type. A connection whose
+request is not fully read within ten seconds (headers or body; the
+rate limiter only sees completed requests, so a stalled request
+otherwise sits outside every bound) is closed by the read deadline.
 
 ## Endpoints
 

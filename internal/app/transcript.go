@@ -15,6 +15,7 @@ import (
 // format; the writer lives here so the hooks carry no import cycle.
 type transcript struct {
 	mu       sync.Mutex
+	closed   bool
 	f        *os.File
 	w        *bufio.Writer
 	ords     map[string]map[int64]int64
@@ -45,6 +46,13 @@ func (t *transcript) write(rec contract.TranscriptRecord) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		// the end record is already the last line; a straggler
+		// write (a frame from a goroutine that had not yet seen
+		// the stop) must not land after it, or replay refuses the
+		// file exactly as if the station had been killed
+		return
+	}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return
@@ -69,11 +77,6 @@ func (t *transcript) ordinal(listener string, connID int64) int64 {
 	return o
 }
 
-// end writes the last line: the final virtual time.
-func (t *transcript) end() {
-	t.write(contract.TranscriptRecord{Kind: "end", Ts: t.stamp(), Seq: t.seq()})
-}
-
 // Header writes the first line (Serve calls it before the listeners).
 // Its seq is nominal (1) and consumes no station sequence: the replay
 // never processes the header.
@@ -89,14 +92,24 @@ func (t *transcript) Header() {
 	})
 }
 
-// Close flushes and writes the end line.
+// Close writes the end line and flushes it, all in one critical
+// section with the closed flag: a write that races the close either
+// lands before the end line (the lock orders it) or is refused in
+// write. The end record stays last, which is what makes a clean
+// stop's transcript replayable.
 func (t *transcript) Close() error {
 	if t == nil {
 		return nil
 	}
-	t.end()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.closed {
+		t.closed = true
+		if b, err := json.Marshal(contract.TranscriptRecord{Kind: "end", Ts: t.stamp(), Seq: t.seq()}); err == nil {
+			t.w.Write(b)
+			t.w.WriteByte('\n')
+		}
+	}
 	return t.w.Flush()
 }
 

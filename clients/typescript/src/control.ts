@@ -14,18 +14,44 @@ export interface ControlError extends Error {
   body: { error?: { code: string; message: string } };
 }
 
+export interface ControlClientOptions {
+  /**
+   * Milliseconds before a request is abandoned when the control
+   * plane never answers (default 5000). Applies to the whole
+   * exchange: connect, headers and body.
+   */
+  timeoutMs?: number;
+}
+
 export class ControlClient {
-  constructor(private readonly base: string) {
+  private readonly base: string;
+  private readonly timeoutMs: number;
+
+  constructor(base: string, opts: ControlClientOptions = {}) {
     this.base = base.replace(/\/$/, "");
+    this.timeoutMs = opts.timeoutMs ?? 5000;
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const resp = await fetch(this.base + path, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const parsed = (await resp.json()) as T & { error?: { code: string; message: string } };
+    let resp: Response;
+    let parsed: T & { error?: { code: string; message: string } };
+    try {
+      resp = await fetch(this.base + path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      parsed = (await resp.json()) as T & { error?: { code: string; message: string } };
+    } catch (err) {
+      // AbortSignal.timeout rejects with a TimeoutError DOMException
+      // (AbortError on older runtimes): translate both into a plain
+      // Error that names the deadline.
+      if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+        throw new Error(`control request ${method} ${path} timed out after ${this.timeoutMs} ms`, { cause: err });
+      }
+      throw err;
+    }
     if (!resp.ok) {
       const err = new Error(`${parsed?.error?.code ?? resp.statusText}: ${parsed?.error?.message ?? ""}`) as ControlError;
       err.status = resp.status;

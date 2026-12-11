@@ -113,6 +113,11 @@ type Station struct {
 	seqMu sync.Mutex
 	seq   int64
 
+	// engineMu guards flowNext and gaugeNext: the tickers write
+	// them from the clock callbacks, the snapshot reads them from
+	// the control plane, and the restore writes them - three
+	// goroutines that previously shared no lock on these fields.
+	engineMu  sync.Mutex
 	flowNext  int64
 	gaugeNext int64
 
@@ -133,6 +138,11 @@ type Station struct {
 
 	listenersMu sync.Mutex
 	listeners   map[string]net.Listener
+	// controlSrv is the retained control plane server: closing it
+	// (not just its listener) also closes the accepted HTTP
+	// connections, so a late keep-alive request cannot append
+	// records after the end record.
+	controlSrv *http.Server
 
 	snapshotMu    sync.Mutex
 	snapshots     map[string]snapshotEntry
@@ -156,12 +166,22 @@ type snapshotEntry struct {
 }
 
 type connSet struct {
-	mu sync.Mutex
-	m  map[int64]server.Conn
+	mu     sync.Mutex
+	m      map[int64]server.Conn
+	closed bool
 }
 
+// add registers the connection, or closes it at once when the set is
+// already closed: a connection accepted in the window between the
+// shutdown sweep and its own registration would otherwise be served
+// forever with no owner left to close it.
 func (cs *connSet) add(c server.Conn) {
 	cs.mu.Lock()
+	if cs.closed {
+		cs.mu.Unlock()
+		_ = c.Close()
+		return
+	}
 	cs.m[c.ID()] = c
 	cs.mu.Unlock()
 }
@@ -181,6 +201,23 @@ func (cs *connSet) each(fn func(server.Conn)) {
 	cs.mu.Unlock()
 	for _, c := range all {
 		fn(c)
+	}
+}
+
+// closeAll marks the set closed and closes every registered
+// connection; a connection registering afterwards closes itself in
+// add, so every accepted connection is closed exactly once.
+func (cs *connSet) closeAll() {
+	cs.mu.Lock()
+	cs.closed = true
+	all := make([]server.Conn, 0, len(cs.m))
+	for _, c := range cs.m {
+		all = append(all, c)
+	}
+	cs.m = map[int64]server.Conn{}
+	cs.mu.Unlock()
+	for _, c := range all {
+		_ = c.Close()
 	}
 }
 
@@ -407,9 +444,14 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		s.rec.Header()
 		defer s.rec.Close()
 	}
-	if err := s.startListeners(); err != nil {
-		return 1, err
-	}
+	// the startup completes before any listener binds: the state
+	// capture, the scenario steps and the engine tickers are all in
+	// place when the first port appears, so a caller that observes a
+	// bound address and advances the clock meets a fully armed
+	// station. Binding first left a window where the whole run could
+	// advance before the arming landed: the golden scenario then
+	// fired nothing and the determinism guarantee broke under
+	// scheduler pressure.
 	s.initial = s.captureState()
 	if s.o.Scenario != "" {
 		if err := s.StartScenario(s.o.Scenario); err != nil {
@@ -417,6 +459,13 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		}
 	}
 	s.ArmEngines()
+	if err := s.startListeners(); err != nil {
+		// a listener that bound before the failure must not stay
+		// open behind the error return: the cli exits, but an
+		// embedder keeps the sockets (and the control server)
+		s.closeListeners()
+		return 1, err
+	}
 	if s.o.ClockMode == "real" {
 		go s.wallDriver(ctx)
 	}
@@ -425,6 +474,15 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 	s.log.Log("info", "station_stopped", nil)
 	return 0, nil
 }
+
+// controlReadTimeout bounds the whole request read of a control
+// connection: the headers first (fail fast with 408) and then the
+// body. The rate limiter only sees completed requests and a handler
+// holds its goroutine until the body ends, so a stalled request
+// would otherwise sit outside every bound the plane has; this
+// deadline is what closes it. It also bounds the idle time of a
+// keep-alive connection between requests.
+var controlReadTimeout = 10 * time.Second
 
 // ArmEngines starts the flow ticker and the gauge sampler without the
 // listeners (the replay engine drives a listener-free station).
@@ -435,11 +493,35 @@ func (s *Station) ArmEngines() {
 
 func (s *Station) closeListeners() {
 	s.listenersMu.Lock()
-	defer s.listenersMu.Unlock()
-	for _, l := range s.listeners {
+	listeners := s.listeners
+	s.listeners = map[string]net.Listener{}
+	srv := s.controlSrv
+	s.listenersMu.Unlock()
+	for _, l := range listeners {
 		l.Close()
 	}
-	s.listeners = map[string]net.Listener{}
+	if srv != nil {
+		// closes the accepted control plane connections too (the
+		// listener above is already closed; srv.Close tolerates
+		// that), so a late request cannot record after the end
+		srv.Close()
+	}
+	// A station whose Serve returned must have closed every
+	// connection it accepted: the fcc subscribers, the device and
+	// printer connections and the one at a time atg and fsc
+	// sessions. An embedder that cancels the context owns those
+	// sockets; leaving them open made a stopped station's clients
+	// hang and raced the determinism test's own teardown (its
+	// conn.Close discarded frames the reader had not drained under
+	// CPU starvation). The sets sweep under their own lock and arm
+	// their closed flag, so a connection accepted in the window
+	// between this sweep and its registration closes itself.
+	s.fccSvc.CloseSubscribers()
+	s.dispConns.closeAll()
+	s.payConns.closeAll()
+	s.printConns.closeAll()
+	s.atg.CloseConn()
+	s.fscCtrl.CloseConn()
 }
 
 func (s *Station) startListeners() error {
@@ -457,7 +539,13 @@ func (s *Station) startListeners() error {
 			return fmt.Errorf("control plane: %w", err)
 		}
 		s.listeners["control"] = l
-		go http.Serve(l, s.ControlRouter())
+		srv := &http.Server{
+			Handler:           s.ControlRouter(),
+			ReadHeaderTimeout: controlReadTimeout,
+			ReadTimeout:       controlReadTimeout,
+		}
+		s.controlSrv = srv
+		go srv.Serve(l)
 	}
 	start := func(name, addr string, fn func(net.Listener)) error {
 		if addr == "" {
@@ -651,13 +739,13 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		_ = c.WriteFrame(s.stamp(&stored))
 		s.m.msgOut("dispenser")
+		_ = c.WriteFrame(s.stamp(&stored))
 		return
 	}
 	if env.V != 1 {
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		s.m.msgOut("dispenser")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
@@ -665,8 +753,8 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 		s.m.unknownCmd("dispenser")
 	}
 	mem.Store(env.ID, resp)
-	_ = c.WriteFrame(s.stamp(&resp))
 	s.m.msgOut("dispenser")
+	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
@@ -685,13 +773,13 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		_ = c.WriteFrame(s.stamp(&stored))
 		s.m.msgOut("payment")
+		_ = c.WriteFrame(s.stamp(&stored))
 		return
 	}
 	if env.V != 1 {
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		s.m.msgOut("payment")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchPayment(env)
@@ -699,8 +787,8 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 		s.m.unknownCmd("payment")
 	}
 	mem.Store(env.ID, resp)
-	_ = c.WriteFrame(s.stamp(&resp))
 	s.m.msgOut("payment")
+	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
@@ -996,16 +1084,21 @@ func (s *Station) acceptPrinter(l net.Listener) {
 
 // armFlowTicker drives the 100 ms flow ticks in fuelling-point order.
 func (s *Station) armFlowTicker() {
+	s.engineMu.Lock()
 	now := s.clk.Nanos()
 	if s.flowNext == 0 {
 		s.flowNext = now + 100000000
 	}
-	s.schedule(s.flowNext, func() {
+	due := s.flowNext
+	s.engineMu.Unlock()
+	s.schedule(due, func() {
 		for _, d := range s.sortedDispensers() {
 			d.FlowTick()
 		}
 		s.drainEngines()
+		s.engineMu.Lock()
 		s.flowNext = s.clk.Nanos() + 100000000
+		s.engineMu.Unlock()
 		s.armFlowTicker()
 	})
 }
@@ -1025,13 +1118,18 @@ func (s *Station) sortedDispensers() []*dispenser.Dispenser {
 
 // armGaugeTicker samples core stock into the gauge every 5000 ms.
 func (s *Station) armGaugeTicker() {
+	s.engineMu.Lock()
 	now := s.clk.Nanos()
 	if s.gaugeNext == 0 {
 		s.gaugeNext = now + 5000000000
 	}
-	s.schedule(s.gaugeNext, func() {
+	due := s.gaugeNext
+	s.engineMu.Unlock()
+	s.schedule(due, func() {
 		s.sampleGauge()
+		s.engineMu.Lock()
 		s.gaugeNext = s.clk.Nanos() + 5000000000
+		s.engineMu.Unlock()
 		s.armGaugeTicker()
 	})
 }
@@ -1206,22 +1304,33 @@ func (s *Station) SnapshotState() []byte {
 }
 
 func (s *Station) captureState() []byte {
+	// the scenario fields are written under scenarioMu (the driver
+	// and the restore); reading them without the lock raced those
+	// writers, which the race detector flags as soon as a snapshot
+	// overlaps a scenario step
+	s.scenarioMu.Lock()
+	scenarioName := s.scenario.Name
+	scenarioStart := s.scenarioStart
+	scenarioNext := s.scenarioNext
+	s.scenarioMu.Unlock()
 	state := snapshotState{
 		ClockNanos:    s.clk.Nanos(),
 		RngState:      s.clk.Rng().State(),
 		Core:          s.core.State(),
 		Payment:       s.term.Export(),
 		Printer:       s.printer.ExportCounters(),
-		Scenario:      s.scenario.Name,
-		ScenarioStart: s.scenarioStart,
-		ScenarioNext:  s.scenarioNext,
+		Scenario:      scenarioName,
+		ScenarioStart: scenarioStart,
+		ScenarioNext:  scenarioNext,
 		Faults:        map[string]bool{},
 		Gauge:         map[string]oracle.Reading{},
-		FlowNext:      s.flowNext,
-		GaugeNext:     s.gaugeNext,
-		Seq:           s.currentSeq(),
-		FCCSeq:        s.fccSvc.SeqSnapshot(),
 	}
+	s.engineMu.Lock()
+	state.FlowNext = s.flowNext
+	state.GaugeNext = s.gaugeNext
+	s.engineMu.Unlock()
+	state.Seq = s.currentSeq()
+	state.FCCSeq = s.fccSvc.SeqSnapshot()
 	for _, m := range s.fps {
 		state.FPs = append(state.FPs, m.Export())
 	}
@@ -1296,8 +1405,10 @@ func (s *Station) restoreState(raw []byte) {
 	s.seqMu.Lock()
 	s.seq = state.Seq
 	s.seqMu.Unlock()
+	s.engineMu.Lock()
 	s.flowNext = state.FlowNext
 	s.gaugeNext = state.GaugeNext
+	s.engineMu.Unlock()
 	s.gaugeMu.Lock()
 	s.gauge = map[string]oracle.Reading{}
 	for k, v := range state.Gauge {
@@ -1312,9 +1423,13 @@ func (s *Station) restoreState(raw []byte) {
 	for k, v := range state.Faults {
 		s.faults[k] = v
 	}
+	// read the reconciled values under the same lock: reading them
+	// after the unlock raced SetFault's writes
+	fccMute := s.faults["fcc_mute"]
+	printerOffline := s.faults["printer_offline"]
 	s.faultsMu.Unlock()
-	s.fccSvc.SetMute(s.faults["fcc_mute"])
-	if !s.faults["printer_offline"] && wasPrinterOffline {
+	s.fccSvc.SetMute(fccMute)
+	if !printerOffline && wasPrinterOffline {
 		s.reopenPrinter()
 	}
 	// scenario: re-arm the remaining steps

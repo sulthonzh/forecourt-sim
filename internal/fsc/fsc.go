@@ -69,6 +69,15 @@ type Controller struct {
 	o    Options
 	doc  contract.StationDocument
 
+	// connMu guards curConn and closed: the session connection being
+	// served (the port serves one at a time) and whether the shutdown
+	// already ran. CloseConn closes the session and arms the flag; a
+	// session starting after that returns at once, so no accepted
+	// connection outlives the shutdown.
+	connMu  sync.Mutex
+	closed  bool
+	curConn net.Conn
+
 	txns  map[int64]contract.Transaction
 	order []int64
 
@@ -310,11 +319,37 @@ func (c *Controller) ServeOn(l net.Listener) error {
 	}
 }
 
+// CloseConn closes the session connection being served and arms the
+// closed flag: a session starting afterwards returns at once. The
+// shutdown path calls it so a station whose Serve returned has
+// closed every connection it accepted.
+func (c *Controller) CloseConn() {
+	c.connMu.Lock()
+	c.closed = true
+	conn := c.curConn
+	c.connMu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
 // serveConn handles one connection to EOF: every line the terminal
 // sends is fed to the session and the session's answer is written
 // back. The session closes the connection on BYE.
 func (c *Controller) serveConn(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
+	c.connMu.Lock()
+	if c.closed {
+		c.connMu.Unlock()
+		return
+	}
+	c.curConn = conn
+	c.connMu.Unlock()
+	defer func() {
+		c.connMu.Lock()
+		c.curConn = nil
+		c.connMu.Unlock()
+	}()
 	c.mu.Lock()
 	c.conns++
 	c.mu.Unlock()
