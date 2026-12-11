@@ -54,7 +54,9 @@ as JSON lines on stderr, and the recorder proxy bounds its dial and
 idle time and breaks its circuit against a dead target instead of
 exiting. None of this touches the transcript or the virtual clock: a
 recorded run with a scrape in the middle is byte-identical to one
-without. SIGINT and SIGTERM stop every subcommand cleanly. The rate
+without. SIGINT and SIGTERM stop the station, the single-device
+subcommands and the recorder cleanly (replay has no long-running
+work to interrupt). The rate
 limit is the abuse bound of an unauthenticated plane, not access
 control: keep every listener on the loopback.
 

@@ -54,7 +54,7 @@ formats:
 
 ## Packaging
 
-- Dockerfile: multi-stage build on golang:1.25-bookworm, scratch
+- Dockerfile: multi-stage build on golang:1.27-bookworm, scratch
   runtime
 - compose.yaml: one station, four pumps, three tanks
 - Makefile: container-only targets (test, vet, build, check, clients)

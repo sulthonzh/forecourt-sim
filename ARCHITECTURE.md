@@ -119,11 +119,11 @@ engine reproduces timer order exactly. The recorder proxy bounds
 its own wall-clock exchanges: a five second dial and upstream
 write deadline and a five minute upstream idle deadline
 (`internal/recording/proxy.go`). The Python clients set five
-second deadlines on every exchange (`clients/python`); the
-TypeScript controller socket does too, but the TypeScript control
-client sets no deadline on its fetch calls
-(`clients/typescript/src/control.ts`) - a known gap, stated here
-truthfully until it is fixed.
+second deadlines on every exchange (`clients/python`), and so do
+both TypeScript clients: the controller socket its frame exchange
+and the control client its fetch calls (a five second AbortSignal
+timeout, overridable per request)
+(`clients/typescript/src/control.ts`).
 
 Circuit breakers: the FSC login suspends for thirty virtual minutes
 after six failures, and the suspension lives on the controller so a
