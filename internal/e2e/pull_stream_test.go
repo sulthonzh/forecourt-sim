@@ -18,25 +18,35 @@ func drainPull(image string, r io.Reader) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
+		// Moby omits both error fields on clean frames, so their
+		// PRESENCE is the failure signal: errorDetail is the
+		// canonical descriptor (code and message), the error
+		// string is its deprecated convenience twin, and either
+		// can arrive without a usable message (code only, empty
+		// message, empty object, empty string).
 		var ev struct {
-			Error       string `json:"error"`
-			ErrorDetail struct {
+			Error       *string `json:"error"`
+			ErrorDetail *struct {
 				Message string `json:"message"`
 			} `json:"errorDetail"`
 		}
 		if json.Unmarshal(sc.Bytes(), &ev) != nil {
 			continue
 		}
-		// errorDetail is Moby's canonical error descriptor; the
-		// error string field is its deprecated convenience twin.
-		// Either shape means the pull failed.
-		msg := ev.ErrorDetail.Message
+		if ev.ErrorDetail == nil && ev.Error == nil {
+			continue
+		}
+		msg := ""
+		if ev.ErrorDetail != nil {
+			msg = ev.ErrorDetail.Message
+		}
+		if msg == "" && ev.Error != nil {
+			msg = *ev.Error
+		}
 		if msg == "" {
-			msg = ev.Error
+			msg = "error event without a message"
 		}
-		if msg != "" {
-			return fmt.Errorf("%s: registry error: %s", image, msg)
-		}
+		return fmt.Errorf("%s: registry error: %s", image, msg)
 	}
 	if err := sc.Err(); err != nil {
 		return fmt.Errorf("%s: pull stream: %w", image, err)
@@ -69,6 +79,26 @@ func TestDrainPullFailsOnErrorDetailOnly(t *testing.T) {
 			`{"errorDetail":{"code":"UNKNOWN","message":"registry returned an error"}}` + "\n")
 	if err := drainPull("odoo:20", stream); err == nil {
 		t.Fatal("the drain must fail on an errorDetail event without the error twin")
+	}
+}
+
+// TestDrainPullFailsOnBareErrorDescriptors: Moby omits both error
+// fields on clean frames (omitempty), so the PRESENCE of either is
+// the failure signal - even when the message is empty. The closing
+// gate caught that keying on the message drained code-only and
+// empty descriptors as success.
+func TestDrainPullFailsOnBareErrorDescriptors(t *testing.T) {
+	cases := []string{
+		`{"errorDetail":{"code":1}}`,
+		`{"errorDetail":{"code":401,"message":""}}`,
+		`{"errorDetail":{}}`,
+		`{"error":""}`,
+	}
+	for _, line := range cases {
+		stream := strings.NewReader(`{"status":"Pulling from library/odoo"}` + "\n" + line + "\n")
+		if err := drainPull("odoo:20", stream); err == nil {
+			t.Fatalf("the drain must fail on a bare error descriptor: %s", line)
+		}
 	}
 }
 
