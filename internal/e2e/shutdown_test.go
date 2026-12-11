@@ -1,0 +1,105 @@
+package e2e_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/app"
+)
+
+// TestServeClosesClientConnectionsOnShutdown: a station that stops
+// must close the client connections it accepted, not leave them
+// hanging. Before the fix closeListeners closed the listeners only:
+// an fcc subscriber, a device connection, a printer connection and
+// the one at a time atg and fsc sessions all stayed open until the
+// CLIENT hung up. A SIGTERM stop (docker stop, Ctrl+C) left TCP
+// clients waiting forever, and the determinism test's own teardown
+// raced its reader: under CPU starvation the test's conn.Close
+// discarded frames the reader had not drained yet (18 vs 20 counted
+// events), which is the flake this closure kills at the root.
+func TestServeClosesClientConnectionsOnShutdown(t *testing.T) {
+	rec := t.TempDir()
+	st, err := app.Load("", app.Options{
+		ClockMode: "manual", Seed: 2027, Scenario: "golden",
+		Record: rec + "/t.ndjson",
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0", Payment: "127.0.0.1:0",
+			Printer: "127.0.0.1:0", Control: "127.0.0.1:0",
+			ATG: "127.0.0.1:0", FSC: "127.0.0.1:0",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 7 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	addrs := st.Addresses()
+
+	// the fcc subscriber (registered, so the sink exists)
+	fcc := dialSub(t, st, addrs["fcc"])
+	// a dispenser connection
+	disp := dial(t, addrs["dispenser"])
+	// a printer connection
+	printer, err := net.Dial("tcp", addrs["printer"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the one at a time gauge session
+	atg, err := net.Dial("tcp", addrs["atg"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the one at a time fsc session (its greeting proves the session
+	// is live)
+	fsc, err := net.Dial("tcp", addrs["fsc"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsc.SetReadDeadline(time.Now().Add(3 * time.Second))
+	greet := make([]byte, 9) // "Password: "
+	if _, err := io.ReadFull(fsc, greet); err != nil {
+		t.Fatalf("fsc greeting: %v", err)
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return on cancel")
+	}
+
+	// every accepted connection must reach a clean EOF (after any
+	// pending bytes) within three seconds of the stop.
+	for name, conn := range map[string]net.Conn{
+		"fcc": fcc.conn, "dispenser": disp.conn, "printer": printer,
+		"atg": atg, "fsc": fsc,
+	} {
+		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		buf := make([]byte, 512)
+		for {
+			n, rerr := conn.Read(buf)
+			_ = n
+			if rerr == nil {
+				continue
+			}
+			if rerr == io.EOF {
+				break
+			}
+			t.Fatalf("%s connection must close with EOF on shutdown, got: %v", name, rerr)
+		}
+	}
+}

@@ -83,6 +83,9 @@ func WriteFrame(w io.Writer, env contract.Envelope) error {
 type Conn interface {
 	WriteFrame(env contract.Envelope) error
 	ID() int64
+	// Close ends the connection; the shutdown path uses it so a
+	// station whose Serve returned leaves no client connection open.
+	Close() error
 }
 
 type tcpConn struct {
@@ -98,6 +101,8 @@ func (t *tcpConn) WriteFrame(env contract.Envelope) error {
 }
 
 func (t *tcpConn) ID() int64 { return t.id }
+
+func (t *tcpConn) Close() error { return t.c.Close() }
 
 // Handler processes one envelope with the connection handle and the
 // connection's request-id memory. A nil response with a nil error

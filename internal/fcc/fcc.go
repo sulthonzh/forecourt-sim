@@ -108,6 +108,22 @@ func (s *Service) Muted() bool {
 	return s.mute
 }
 
+// CloseSubscribers closes every subscriber connection. The shutdown
+// path calls it: a station whose Serve returned must have closed
+// every connection it accepted, so an embedder that cancels the
+// context does not inherit open sockets.
+func (s *Service) CloseSubscribers() {
+	s.mu.Lock()
+	sinks := make([]*tcpSink, 0, len(s.sinks))
+	for _, sink := range s.sinks {
+		sinks = append(sinks, sink)
+	}
+	s.mu.Unlock()
+	for _, sink := range sinks {
+		_ = sink.conn.Close()
+	}
+}
+
 // SubscriberCount is the number of registered subscriber connections
 // (tests synchronize on it: a dial returns before Accept registers).
 func (s *Service) SubscriberCount() int {

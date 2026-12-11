@@ -407,9 +407,14 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		s.rec.Header()
 		defer s.rec.Close()
 	}
-	if err := s.startListeners(); err != nil {
-		return 1, err
-	}
+	// the startup completes before any listener binds: the state
+	// capture, the scenario steps and the engine tickers are all in
+	// place when the first port appears, so a caller that observes a
+	// bound address and advances the clock meets a fully armed
+	// station. Binding first left a window where the whole run could
+	// advance before the arming landed: the golden scenario then
+	// fired nothing and the determinism guarantee broke under
+	// scheduler pressure.
 	s.initial = s.captureState()
 	if s.o.Scenario != "" {
 		if err := s.StartScenario(s.o.Scenario); err != nil {
@@ -417,6 +422,9 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 		}
 	}
 	s.ArmEngines()
+	if err := s.startListeners(); err != nil {
+		return 1, err
+	}
 	if s.o.ClockMode == "real" {
 		go s.wallDriver(ctx)
 	}
@@ -441,11 +449,26 @@ func (s *Station) ArmEngines() {
 
 func (s *Station) closeListeners() {
 	s.listenersMu.Lock()
-	defer s.listenersMu.Unlock()
-	for _, l := range s.listeners {
+	listeners := s.listeners
+	s.listeners = map[string]net.Listener{}
+	s.listenersMu.Unlock()
+	for _, l := range listeners {
 		l.Close()
 	}
-	s.listeners = map[string]net.Listener{}
+	// A station whose Serve returned must have closed every
+	// connection it accepted: the fcc subscribers, the device and
+	// printer connections and the one at a time atg and fsc
+	// sessions. An embedder that cancels the context owns those
+	// sockets; leaving them open made a stopped station's clients
+	// hang and raced the determinism test's own teardown (its
+	// conn.Close discarded frames the reader had not drained under
+	// CPU starvation).
+	s.fccSvc.CloseSubscribers()
+	s.dispConns.each(func(c server.Conn) { _ = c.Close() })
+	s.payConns.each(func(c server.Conn) { _ = c.Close() })
+	s.printConns.each(func(c server.Conn) { _ = c.Close() })
+	s.atg.CloseConn()
+	s.fscCtrl.CloseConn()
 }
 
 func (s *Station) startListeners() error {
@@ -661,13 +684,13 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		_ = c.WriteFrame(s.stamp(&stored))
 		s.m.msgOut("dispenser")
+		_ = c.WriteFrame(s.stamp(&stored))
 		return
 	}
 	if env.V != 1 {
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		s.m.msgOut("dispenser")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
@@ -675,8 +698,8 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 		s.m.unknownCmd("dispenser")
 	}
 	mem.Store(env.ID, resp)
-	_ = c.WriteFrame(s.stamp(&resp))
 	s.m.msgOut("dispenser")
+	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
@@ -695,13 +718,13 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		_ = c.WriteFrame(s.stamp(&stored))
 		s.m.msgOut("payment")
+		_ = c.WriteFrame(s.stamp(&stored))
 		return
 	}
 	if env.V != 1 {
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		s.m.msgOut("payment")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchPayment(env)
@@ -709,8 +732,8 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 		s.m.unknownCmd("payment")
 	}
 	mem.Store(env.ID, resp)
-	_ = c.WriteFrame(s.stamp(&resp))
 	s.m.msgOut("payment")
+	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
