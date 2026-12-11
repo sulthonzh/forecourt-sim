@@ -455,6 +455,10 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 	}
 	s.ArmEngines()
 	if err := s.startListeners(); err != nil {
+		// a listener that bound before the failure must not stay
+		// open behind the error return: the cli exits, but an
+		// embedder keeps the sockets (and the control server)
+		s.closeListeners()
 		return 1, err
 	}
 	if s.o.ClockMode == "real" {
@@ -466,11 +470,14 @@ func (s *Station) Serve(ctx context.Context) (int, error) {
 	return 0, nil
 }
 
-// controlReadHeaderTimeout bounds how long a control connection may
-// hold without completing its request headers. The rate limiter only
-// sees completed requests, so a slow-header connection sits outside
-// every bound the plane has; this deadline is what closes it.
-var controlReadHeaderTimeout = 10 * time.Second
+// controlReadTimeout bounds the whole request read of a control
+// connection: the headers first (fail fast with 408) and then the
+// body. The rate limiter only sees completed requests and a handler
+// holds its goroutine until the body ends, so a stalled request
+// would otherwise sit outside every bound the plane has; this
+// deadline is what closes it. It also bounds the idle time of a
+// keep-alive connection between requests.
+var controlReadTimeout = 10 * time.Second
 
 // ArmEngines starts the flow ticker and the gauge sampler without the
 // listeners (the replay engine drives a listener-free station).
@@ -529,7 +536,8 @@ func (s *Station) startListeners() error {
 		s.listeners["control"] = l
 		srv := &http.Server{
 			Handler:           s.ControlRouter(),
-			ReadHeaderTimeout: controlReadHeaderTimeout,
+			ReadHeaderTimeout: controlReadTimeout,
+			ReadTimeout:       controlReadTimeout,
 		}
 		s.controlSrv = srv
 		go srv.Serve(l)

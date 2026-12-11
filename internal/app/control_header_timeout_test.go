@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,9 +17,9 @@ import (
 // is what closes it. The station boots with all five listeners so
 // the test observes Serve exactly as the binary runs it.
 func TestControlReadHeaderTimeout(t *testing.T) {
-	old := controlReadHeaderTimeout
-	controlReadHeaderTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { controlReadHeaderTimeout = old })
+	old := controlReadTimeout
+	controlReadTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { controlReadTimeout = old })
 
 	st, err := Load("", Options{
 		ClockMode: "manual",
@@ -75,7 +76,7 @@ func TestControlReadHeaderTimeout(t *testing.T) {
 	}
 	// The server may answer 408 before closing, or close at once:
 	// both shapes satisfy the deadline. Anything else is a bug.
-	if len(got) > 0 && string(got[:12]) != "HTTP/1.1 408" {
+	if len(got) > 0 && !strings.HasPrefix(string(got), "HTTP/1.1 408") {
 		t.Fatalf("unexpected bytes before close: %q", got)
 	}
 }
