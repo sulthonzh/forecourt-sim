@@ -84,17 +84,24 @@ func runGolden(t *testing.T, seed int64) ([]byte, int) {
 		router.Post("/clock", marshalInput(t, contract.ClockInput{AdvanceMS: &ms}))
 	}
 
-	// stop the station: listeners close, the transcript flushes, the
-	// client reads end-of-file
+	// stop the station: listeners close, the accepted connections
+	// close (the EOF the client reader needs), the transcript
+	// flushes
 	cancel()
 	<-done
-	conn.Close()
 
 	raw, err := os.ReadFile(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return raw, <-clientEvents
+	// the reader drains every buffered frame and ends at the EOF the
+	// shutdown close produced; only then may the test close its own
+	// side. Closing first discards the frames a starved reader has
+	// not drained yet, and the count would report a truncation, not
+	// the station's behaviour.
+	n := <-clientEvents
+	conn.Close()
+	return raw, n
 }
 
 func TestTranscriptDeterminismPerSeed(t *testing.T) {
@@ -110,7 +117,23 @@ func TestTranscriptDeterminismPerSeed(t *testing.T) {
 	}
 	// the header carries the seed; everything after it is byte equal
 	if !bytes.Equal(a[bytes.Index(a, []byte("\n"))+1:], b[bytes.Index(b, []byte("\n"))+1:]) {
-		t.Fatalf("the same seed must produce byte-equal transcripts after the header")
+		// a one-bit failure hides the mechanism: report the first
+		// differing record so a recurrence carries its own evidence
+		for i := range la {
+			if la[i] != lb[i] {
+				x, y := la[i], lb[i]
+				if len(x) > 240 {
+					x = x[:240] + "..."
+				}
+				if len(y) > 240 {
+					y = y[:240] + "..."
+				}
+				t.Fatalf("the same seed must produce byte-equal transcripts after the header; "+
+					"first difference at record %d of %d:\n  run A: %s\n  run B: %s", i+1, len(la), x, y)
+			}
+		}
+		t.Fatalf("the same seed must produce byte-equal transcripts after the header " +
+			"(lengths equal, no single differing line found)")
 	}
 	// a transaction is in there
 	found := false
