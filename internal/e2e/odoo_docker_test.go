@@ -133,7 +133,12 @@ func (d *dockerHost) pull(t *testing.T, image string) {
 		raw, _ := io.ReadAll(resp.Body)
 		t.Fatalf("pull %s: http %d: %.300s", image, resp.StatusCode, raw)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	// a failed pull still answers HTTP 200: the failure is an error
+	// object inside the event stream, and the drain must surface it
+	// instead of logging a broken pull as a present image
+	if err := drainPull(image, resp.Body); err != nil {
+		t.Fatalf("pull %s: %v", image, err)
+	}
 	t.Logf("odoo itest: image %s present", image)
 }
 
