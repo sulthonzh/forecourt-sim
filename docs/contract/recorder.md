@@ -31,6 +31,11 @@ input records (fcc_in, disp_in, pay_in, printer_in, ctl_req) in (ts,
 seq) order, advancing the virtual clock to each record's ts first, and
 compares every collected output with the recorded one by canonical
 JSON equality. The report: {inputs, outputs, matched, mismatched}.
+The transcript must start with the header and close with the end
+record: SIGINT and SIGTERM end the station and the proxy cleanly (the
+listeners close and the end record lands), so a Ctrl+C transcript
+replays; only a kill -9 or a crash leaves the end record out, and
+replay refuses such a file.
 
 Example: contracts/v1/examples/recorder-transcript.json.
 
