@@ -19,10 +19,23 @@ func drainPull(image string, r io.Reader) error {
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		var ev struct {
-			Error string `json:"error"`
+			Error       string `json:"error"`
+			ErrorDetail struct {
+				Message string `json:"message"`
+			} `json:"errorDetail"`
 		}
-		if json.Unmarshal(sc.Bytes(), &ev) == nil && ev.Error != "" {
-			return fmt.Errorf("%s: registry error: %s", image, ev.Error)
+		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+			continue
+		}
+		// errorDetail is Moby's canonical error descriptor; the
+		// error string field is its deprecated convenience twin.
+		// Either shape means the pull failed.
+		msg := ev.ErrorDetail.Message
+		if msg == "" {
+			msg = ev.Error
+		}
+		if msg != "" {
+			return fmt.Errorf("%s: registry error: %s", image, msg)
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -42,6 +55,20 @@ func TestDrainPullFailsOnErrorEvent(t *testing.T) {
 			`{"errorDetail":{"message":"failed to extract layer"},"error":"failed to extract layer"}` + "\n")
 	if err := drainPull("odoo:20", stream); err == nil {
 		t.Fatal("the drain must fail on an error event inside the pull stream")
+	}
+}
+
+// TestDrainPullFailsOnErrorDetailOnly: Moby's canonical error event
+// carries errorDetail (code and message); the error string field is
+// its deprecated convenience twin. A stream whose failure arrives
+// as errorDetail alone must fail the drain too - the closing gate
+// caught that the first fix keyed only on the deprecated field.
+func TestDrainPullFailsOnErrorDetailOnly(t *testing.T) {
+	stream := strings.NewReader(
+		`{"status":"Pulling from library/odoo"}` + "\n" +
+			`{"errorDetail":{"code":"UNKNOWN","message":"registry returned an error"}}` + "\n")
+	if err := drainPull("odoo:20", stream); err == nil {
+		t.Fatal("the drain must fail on an errorDetail event without the error twin")
 	}
 }
 
