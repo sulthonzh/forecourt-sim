@@ -53,6 +53,8 @@ func TestServeClosesClientConnectionsOnShutdown(t *testing.T) {
 	fcc := dialSub(t, st, addrs["fcc"])
 	// a dispenser connection
 	disp := dial(t, addrs["dispenser"])
+	// a payment terminal connection
+	pay := dial(t, addrs["payment"])
 	// a printer connection
 	printer, err := net.Dial("tcp", addrs["printer"])
 	if err != nil {
@@ -85,8 +87,8 @@ func TestServeClosesClientConnectionsOnShutdown(t *testing.T) {
 	// every accepted connection must reach a clean EOF (after any
 	// pending bytes) within three seconds of the stop.
 	for name, conn := range map[string]net.Conn{
-		"fcc": fcc.conn, "dispenser": disp.conn, "printer": printer,
-		"atg": atg, "fsc": fsc,
+		"fcc": fcc.conn, "dispenser": disp.conn, "payment": pay.conn,
+		"printer": printer, "atg": atg, "fsc": fsc,
 	} {
 		conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		buf := make([]byte, 512)

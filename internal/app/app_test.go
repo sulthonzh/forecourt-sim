@@ -552,6 +552,12 @@ func TestMetricsEndpointSeries(t *testing.T) {
 	sendFrame(t, disp, "d1", "request.get_status", map[string]any{"dispenser": "FP1"})
 	readFrames(t, disp, 1)
 
+	// one payment exchange: the payment surface counters were
+	// unpinned, so a mis-ordered increment there would have passed
+	pay := dialDev(t, addrs["payment"])
+	sendFrame(t, pay, "q1", "request.status", map[string]any{"reference": "pay-none"})
+	readFrames(t, pay, 1)
+
 	// one control request over the real HTTP listener
 	resp, err := http.Get("http://" + addrs["control"] + "/healthz")
 	if err != nil {
@@ -583,12 +589,14 @@ func TestMetricsEndpointSeries(t *testing.T) {
 		`forecourt_sim_messages_total{dir="out",surface="fcc"}`:                              4,
 		`forecourt_sim_messages_total{dir="in",surface="dispenser"}`:                         1,
 		`forecourt_sim_messages_total{dir="out",surface="dispenser"}`:                        1,
+		`forecourt_sim_messages_total{dir="in",surface="payment"}`:                           1,
+		`forecourt_sim_messages_total{dir="out",surface="payment"}`:                          1,
 		`forecourt_sim_unknown_commands_total{surface="fcc"}`:                                1,
 		`forecourt_sim_events_broadcast_total{surface="fcc"}`:                                1,
 		`forecourt_sim_control_requests_total{endpoint="healthz",method="GET",status="200"}`: 1,
 		`forecourt_sim_device_connections{listener="fcc"}`:                                   1,
 		`forecourt_sim_device_connections{listener="dispenser"}`:                             1,
-		`forecourt_sim_device_connections{listener="payment"}`:                               0,
+		`forecourt_sim_device_connections{listener="payment"}`:                               1,
 		`forecourt_sim_device_connections{listener="printer"}`:                               0,
 		`forecourt_sim_device_connections{listener="fsc"}`:                                   0,
 		`forecourt_sim_device_connections{listener="atg"}`:                                   0,
