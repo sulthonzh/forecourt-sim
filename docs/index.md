@@ -1,15 +1,26 @@
 # forecourt-sim documentation
 
-Every page is plain Markdown; the contract pages carry the message
-reference for each schema under contracts/v1.
+One line per document, tagged by audience. Every page is plain
+Markdown.
 
-## Getting started
+## The two doors
 
-- README.md: what this is, the honesty table, the docker one-liner.
+- README.md: what this is, the honesty table, the three-command start
+  (every reader).
+- RUNBOOK.md: every task with the exact command and the expected
+  output, plus the troubleshooting list (the human operator and the
+  AI agent with a shell).
+- ARCHITECTURE.md: the system map, the invariants, the ten
+  resilience patterns, the honest approximation list (the integrator
+  and the contributor).
+- AGENTS.md: the hard rules and the publication procedure (any agent
+  working in the repository).
+- NOTICE: the legal disclaimers and the vendor catalogue.
 
 ## Contract reference (v1)
 
-One page per schema in contracts/v1, plus the tank gauge wire:
+One page per schema in contracts/v1, plus the two public wire
+formats:
 
 - common.md: envelope, response and error shapes
 - station.md: the station document (products, tanks, fuelling points)
@@ -17,32 +28,33 @@ One page per schema in contracts/v1, plus the tank gauge wire:
 - dispenser.md: standalone dispenser messages
 - payment.md: semi-integrated card terminal and QRIS messages
 - printer.md: ESC/POS subset and the rendered receipt record
-- control.md: the HTTP control plane (clock, faults, actions, snapshots,
-  reset, oracle, recordings)
-- recorder.md: transcript record kinds and the replay report
-- atg.md: the tank gauge serial wire (the public Veeder-Root format,
-  not a contracts/v1 schema)
-- fsc.md: the FSC3000 command line and computer format retrieval (the
-  public guide surface, not a contracts/v1 schema)
+- control.md: the HTTP control plane (clock, faults, actions,
+  snapshots, reset, oracle, recordings, metrics, rate limit)
+- recorder.md: transcript record kinds, the replay report and the
+  proxy resilience
+- atg.md: the tank gauge serial wire (the public Veeder-Root format)
+- fsc.md: the FSC3000 command line and computer format retrieval
 
 ## Profiles and faithfulness
 
 - profiles.md: the profile file format
-- faithfulness-matrix.md: generated table of every profile, its status
-  and the faithfulness level of each claim
+- faithfulness-matrix.md: generated table of every profile, its
+  status and the faithfulness level of each claim (CI fails when it
+  drifts)
 
-## Tank gauge
+## History
 
-- stage-b-atg.md: the stage B gauge listener, implemented; the wire
+- stage-b-atg.md: the stage B gauge listener status; the wire
   reference is contract/atg.md
 
 ## Clients
 
-- clients/python: standard-library-only Python client
-- clients/typescript: typed TypeScript client (node >= 22)
+- clients/python/README.md: standard-library-only Python client
+- clients/typescript/README.md: typed TypeScript client (node >= 22)
 
 ## Packaging
 
-- Dockerfile: multi-stage build on golang:1.25-bookworm, scratch runtime
+- Dockerfile: multi-stage build on golang:1.25-bookworm, scratch
+  runtime
 - compose.yaml: one station, four pumps, three tanks
 - Makefile: container-only targets (test, vet, build, check, clients)

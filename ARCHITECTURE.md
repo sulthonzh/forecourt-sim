@@ -205,7 +205,9 @@ no-regulated-measurement disclaimers and the vendor catalogue
 derived from the profiles. Every vendor fact in `profiles/` is a
 paraphrase with a citation to a public source; the faithfulness
 matrix in `docs/faithfulness-matrix.md` states what is implemented,
-what is cited data and what is blocked. Conventional commits with
+what is cited data and what is blocked. RUNBOOK.md carries every
+task with commands verified against the tree. Conventional commits
+with
 bodies that state the reason. Test-first: every fix in the history
 has its red test. CI runs the suite, the race detector, both
 clients and the Odoo integration proof on every push; actions are
@@ -217,7 +219,8 @@ visibility flip) is in `AGENTS.md`.
 
 Build and test in containers: `make check` (gofmt, vet, the suite,
 the race suite, the matrix diff, the build). Write the failing test
-first. One commit per fix, pushed green. Read `AGENTS.md` for the
-hard rules: no third-party dependencies, no vendor text, no em dash,
+first. One commit per fix, pushed green. RUNBOOK.md carries every
+task with the verified commands. Read `AGENTS.md` for the hard
+rules: no third-party dependencies, no vendor text, no em dash,
 en dash or section sign anywhere, money in integer minor units,
 volumes in integer milli-litres.

@@ -1,0 +1,392 @@
+# Runbook
+
+Every task: the exact command and the output to expect. Two audiences
+read this file: a human on a fresh clone, and an AI agent with a
+shell. Every command below was executed against this tree; every
+output is a real capture, cut where marked with `...`.
+
+Where the commands run: the make targets pipe the tree through your
+docker engine (set `ENGINE=<context>` when the default context is not
+yours). The station binary the container builds is linux: run it on a
+linux host or inside a container, never expect `./bin/forecourt-sim`
+to execute on a mac. The captures below were taken with the station
+and the probes in one container on the engine; with a local engine
+(Docker Desktop) `make compose-up` publishes every port on your own
+loopback and the probes run from your host shell unchanged.
+
+## Ground rules
+
+- Every listener binds 127.0.0.1 unless a flag says otherwise. The
+  control plane has NO authentication: never expose it beyond the
+  host. The rate limit is an abuse bound, not access control.
+- The station clock: `-clock-mode manual` stands still and advances
+  only through the control plane; `real` (the default) follows wall
+  time at `-clock-speed`.
+- Money is integer IDR minor units; volumes are integer
+  milli-litres. No floats anywhere on the money path.
+- The same seed produces a byte-identical transcript.
+- SIGINT and SIGTERM stop the station and the recorder proxy
+  cleanly; kill -9 or a crash leaves the transcript without its end
+  record and replay refuses the file.
+
+## The default ports
+
+| Port | Listener |
+|---|---|
+| 17001 | controller, NDJSON over TCP |
+| 17010 | dispenser, NDJSON over TCP |
+| 17020 | payment terminal, NDJSON over TCP |
+| 17030 | printer, raw ESC/POS bytes |
+| 17040 | tank gauge, Veeder-Root serial over TCP (8001 with the franklin profile) |
+| 17050 | fleet controller command line, opt-in: `-fsc-addr auto` |
+| 17100 | control plane, HTTP |
+
+## Task 1: build and check
+
+    make build ENGINE=<context>
+    make check ENGINE=<context>
+
+`make build` writes the binary to `bin/forecourt-sim`. `make check`
+runs gofmt, vet, the suite, the race suite, the faithfulness matrix
+diff and the build, and prints `CHECK-OK` on success. The client
+suites run with `make clients` (Python and TypeScript, both in
+containers). Nothing needs a host toolchain.
+
+## Task 2: run the station
+
+Compose (one station, four pumps, three tanks; every port published
+on the engine host's loopback only):
+
+    make compose-up
+    curl -s http://127.0.0.1:17100/healthz
+    {"ok":true}
+    make compose-down
+
+The binary, manual clock, a transcript and receipt files:
+
+    ./bin/forecourt-sim station --clock-mode manual \
+      --record run.ndjson --data rundir -fsc-addr auto
+
+The station writes JSON operation-log lines to stderr (first and
+last of a run):
+
+    {"level":"info","listeners":["atg","control","dispenser","fcc","fsc","payment","printer"],"msg":"station_listening",...}
+    {"level":"info","msg":"station_stopped",...}
+
+Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
+the transcript closes with its end record. One device without the
+rest: `forecourt-sim fcc|dispenser|payment|printer -addr ...`
+(see Task 13).
+
+## Task 3: tour the control plane
+
+    curl -s http://127.0.0.1:17100/healthz
+    {"ok":true}
+    curl -s http://127.0.0.1:17100/clock
+    {"now":"2027-01-01T00:00:00.000Z","nanos":0,"mode":"manual","speed":1,"seed":2027}
+    curl -s http://127.0.0.1:17100/scenarios
+    {"scenarios":["golden"]}
+    curl -s http://127.0.0.1:17100/faults
+    {"faults":{"fcc_mute":false,"gauge_stale":false,"printer_offline":false}}
+    curl -s http://127.0.0.1:17100/metrics | head -6
+    # HELP forecourt_sim_connections_shed_total connections accepted then closed at the per-listener cap, no bytes sent
+    # TYPE forecourt_sim_connections_shed_total counter
+    # HELP forecourt_sim_control_inflight control requests executing endpoint logic
+    # TYPE forecourt_sim_control_inflight gauge
+    forecourt_sim_control_inflight 0
+    # HELP forecourt_sim_control_requests_total answered control plane requests
+
+Advance the manual clock:
+
+    curl -s -X POST http://127.0.0.1:17100/clock -d '{"advance_ms":20000}'
+    {"now":"2027-01-01T00:00:20.000Z","nanos":20000000000,"mode":"manual",...}
+
+The full endpoint table is docs/contract/control.md. A scrape of
+/metrics never appears in a transcript and never consumes a station
+sequence number.
+
+## Task 4: sell fuel (the Python client)
+
+    cd clients/python
+    PYTHONPATH=. python3 - << 'EOF'
+    from forecourt_sim import ControllerClient, ControlClient
+
+    control = ControlClient("http://127.0.0.1:17100")
+    with ControllerClient("127.0.0.1", 17001) as pos:
+        print("station:", pos.get_station()["name"])
+        print("authorise:", pos.authorise("FP1", "cashier-1",
+              preset={"kind": "volume", "volume_ml": 10000}, nozzle="FP1.1"))
+        print("nozzle_up:", control.action(type="nozzle_up", fuelling_point="FP1"))
+        control.advance(20000)
+        while True:
+            ev = pos.next_event()
+            if ev.type == "event.transaction":
+                print(f"transaction: {ev.data['volume_ml']} mL "
+                      f"for {ev.data['amount_minor']} IDR")
+                break
+        print("clear:", pos.clear("FP1"))
+    EOF
+
+    station: Forecourt Sim Station One
+    authorise: {'accepted': True, 'unit_price_minor': 10000}
+    nozzle_up: {'accepted': True}
+    transaction: 10000 mL for 100000 IDR
+    clear: {'accepted': True}
+
+Rules the flow encodes: a second sale on the same fuelling point
+needs the `clear` between them; `next_event()` is the
+synchronisation point (events are delivered asynchronously, so read
+the socket to know the fill finished). A preset of kind `none`
+fills until the preset runs out, the tank runs dry or you stop: for
+quick tests pick a volume preset.
+
+## Task 5: take a card payment
+
+    PYTHONPATH=clients/python python3 - << 'EOF'
+    import json, socket, urllib.request
+
+    def post(path, body):
+        req = urllib.request.Request("http://127.0.0.1:17100" + path,
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r)
+
+    s = socket.create_connection(("127.0.0.1", 17020), timeout=5)
+    f = s.makefile("r")
+    s.sendall((json.dumps({"v": 1, "type": "request.sale", "id": "p1",
+        "ts": "2027-01-01T00:00:00Z", "data": {"reference": "pay-1",
+        "amount_minor": 50000, "currency": "IDR", "method": "card"}}) + "\n").encode())
+    print("sale accepted:", json.loads(f.readline())["data"]["result"]["accepted"])
+    print("card_inserted:", post("/actions",
+          {"type": "card_inserted", "reference": "pay-1"})["accepted"])
+    post("/clock", {"advance_ms": 3100})
+    while True:
+        env = json.loads(f.readline())
+        if env["type"] == "event.payment_result":
+            print("payment_result:", env["data"]["outcome"],
+                  env["data"]["amount_minor"], "IDR")
+            break
+    EOF
+
+    sale accepted: True
+    card_inserted: True
+    payment_result: approved 50000 IDR
+
+The card dialog resolves approved 3000 ms of virtual time after
+`card_inserted`; without it the dialog sits in awaiting_card until
+the 30 s result timeout, then resolves timeout_unknown and a
+`request.reversal` answers reversed. The full message table is
+docs/contract/payment.md.
+
+## Task 6: print a receipt
+
+    bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/17030
+    printf "\x1b@FORECOURT SIM\n\x1ba\x01RECEIPT 0001\n\x1dV\x00" >&3
+    exec 3>&-'
+
+ESC/POS is one-way bytes: there is no response on the wire. The cut
+closes the receipt; with `--data rundir` the files land there:
+
+    cat rundir/receipt-1.txt
+    L FORECOURT SIM
+    C RECEIPT 0001
+    cat rundir/receipt-1.json
+    {"receipt_id":1,"lines":["FORECOURT SIM","RECEIPT 0001"],"cuts":1,"bytes":35}
+
+The L, C, R prefixes record the alignment of each line. The command
+subset is docs/contract/printer.md.
+
+## Task 7: read the tank gauge
+
+    bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/17040
+    printf "\x01i10100\x03" >&3
+    timeout 1 cat <&3 | od -An -tx1
+    exec 3>&-'
+
+     01 69 31 30 31 30 30 32 37 30 31 30 31 30 30 30
+     30 26 26 46 43 36 44 03
+
+Decoded: SOH, `i10100` (the echoed function code, computer format
+because the request letter was lower case), `2701010000` (the date,
+YYMMDDHHmm), no alarm groups, then `&&`, the checksum `FC6D` and
+ETX. The fifteen implemented function codes and the profile flags
+(`-atg-profile tls2|tls-250|franklin|tls-hld`) are
+docs/contract/atg.md. The listener serves one connection at a time.
+
+## Task 8: drive the fleet controller
+
+    bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/17050
+    printf "hello\n" >&3
+    timeout 1 cat <&3
+    printf "SHOW TANK\n" >&3
+    timeout 1 cat <&3
+    exec 3>&-'
+
+    Password: hello
+    l>SHOW TANK
+    TANK #1 GASOLINE 95 QUANTITY: 20000.0 CAPACITY: 30000.0 LOW LEVEL: 0.0
+    TANK #2 GASOLINE 98 QUANTITY: 15000.0 CAPACITY: 25000.0 LOW LEVEL: 0.0
+    TANK #3 DIESEL QUANTITY: 10000.0 CAPACITY: 20000.0 LOW LEVEL: 0.0
+    l>
+
+The ethernet path opens at the `Password:` gate (the factory word
+is `hello`); the prompt `l>` is the normal level. SHOW works there;
+everything else needs HELLO first for the privileged prompt. The
+command set, the 30-minute lockout after six bad passwords and the
+computer format retrieval are docs/contract/fsc.md. One session at a
+time.
+
+## Task 9: one envelope from bash
+
+    bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/17001
+    printf "{\"v\":1,\"type\":\"request.get_station\",\"id\":\"s1\",\"ts\":\"2027-01-01T00:00:00Z\",\"data\":{}}\n" >&3
+    timeout 1 cat <&3 | head -c 120; echo
+    exec 3>&-'
+
+    {"v":1,"type":"response","id":"s1","seq":38,"ts":"2027-01-01T00:00:38.100Z","data":{"ok":true,"result":{"station_id":"stn-01",...
+
+Two traps live here: `/dev/tcp` is bash, not zsh (run it through
+`bash -c` or a script with a bash shebang), and the address form is
+`/dev/tcp/host/port` with a slash, never `host:port`.
+
+## Task 10: snapshot, restore, oracle
+
+    curl -s -X POST http://127.0.0.1:17100/snapshots -d '{"name":"before"}'
+    {"id":"snap-1","name":"before","ts":"2027-01-01T00:00:38.100Z","clock_nanos":38100000000}
+    curl -s http://127.0.0.1:17100/oracle | head -c 260
+    {"tanks":[{"tank_id":"T1","opening_ml":20000000,"delivered_ml":0,"sold_ml":15000,"expected_ml":19985000,"gauge_ml":19985000,"variance_ml":0,"gauge_ts":"2027-01-01T00:00:35.000Z","stale":false},...
+    curl -s -X POST http://127.0.0.1:17100/reset -d '{}'
+    {"clock_nanos":0,"restored":true}
+
+`/reset` without a snapshot_id restores the boot state; with one it
+restores that snapshot. The oracle verifies the ledger against the
+gauge sample: `expected_ml` must equal `gauge_ml` and
+`variance_ml` must be 0, or something is wrong.
+
+## Task 11: record and replay
+
+Record a run (`-record run.ndjson`, Task 2), stop the station
+cleanly, then replay the transcript against a fresh in-process
+station:
+
+    ./bin/forecourt-sim replay -transcript run.ndjson
+    replay: 23 inputs, 57 outputs, 57 matched, 0 mismatched
+
+Zero mismatched is the pass condition; the counts differ per
+transcript. The transcript must start with the header and close with
+the end record: Ctrl+C and SIGTERM both close it, kill -9 does not,
+and replay refuses an unterminated file with `transcript must start
+with a header and end with an end record`.
+
+## Task 12: the recording proxy
+
+The recorder sits between a client and a target and writes the
+exchanges:
+
+    ./bin/forecourt-sim recorder -listen 127.0.0.1:17501 \
+      -target 127.0.0.1:17001 -out proxy.ndjson -endpoint fcc
+
+Send one envelope to the proxy's port and the transcript carries it
+(the proxy's records always use connection ordinal 1):
+
+    head -2 proxy.ndjson
+    {"kind":"header","ts":"2026-12-11T00:13:27.633Z","seq":1}
+    {"kind":"fcc_in","conn":1,"ts":"2026-12-11T00:13:28.133Z","seq":2,"msg":{"v":1,"type":"request.get_station","id":"px1",...}}
+
+A dead target never exits the proxy: the dial deadline (5 s) and the
+idle deadline (5 m) bound every exchange, and the breaker opens
+after five consecutive failures and sheds clients at once
+(`-breaker-threshold`, `-breaker-cooldown`). SIGTERM closes it
+cleanly with an end record.
+
+## Task 13: boot a single device
+
+    ./bin/forecourt-sim dispenser -addr 127.0.0.1:18010 \
+      -control-addr 127.0.0.1:18100
+
+The same shape as the station's dispenser surface, alone with its
+own control plane. The fcc, payment and printer subcommands work the
+same way. A status probe:
+
+    bash -c '
+    exec 3<>/dev/tcp/127.0.0.1/18010
+    printf "{\"v\":1,\"type\":\"request.get_status\",\"id\":\"d1\",\"ts\":\"2027-01-01T00:00:00Z\",\"data\":{\"dispenser\":\"FP1\"}}\n" >&3
+    timeout 1 cat <&3 | head -c 120; echo
+    exec 3>&-'
+
+    {"v":1,"type":"response","id":"d1","seq":1,"ts":"2027-01-01T00:00:00.000Z","data":{"ok":true,"result":{"dispenser":"FP1","state":"IDLE",...
+
+## Task 14: hit the rate limit on purpose
+
+    PYTHONPATH=clients/python python3 - << 'EOF'
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", 17100, timeout=10)
+    codes = {}
+    for _ in range(220):
+        conn.request("GET", "/healthz")
+        r = conn.getresponse(); r.read()
+        codes[r.status] = codes.get(r.status, 0) + 1
+    print("codes:", codes)
+    EOF
+
+    codes: {200: 107, 429: 113}
+
+Past the per-connection bucket (100 requests per second, burst 100)
+the answer is 429 with `Retry-After: 1` and the error body
+`{"error":{"code":"rate_limited",...}}`. This is the abuse bound
+working, not a fault. `-control-rate-limit N` tunes it, 0 disables.
+
+## Task 15: the clients
+
+Python: `clients/python`, standard library only, copy it into your
+project (README there shows the surface). TypeScript:
+`clients/typescript`, node >= 22, `npm ci && npm run build`, the
+README documents both clients and their deadlines (5 s on every
+request by default; `timeoutMs` tunes it). Both suites run in
+containers with `make clients`.
+
+## Task 16: contribute
+
+1. Write the failing test first; watch it fail (a compile failure
+   counts).
+2. Minimal fix; `make check ENGINE=<context>` must print CHECK-OK.
+3. One commit per verified increment, lowercase conventional prefix
+   (`fix:`, `feat:`, `docs:`, `test:`, `chore:`), a body that states
+   the reason, pushed when green.
+4. Hard rules (AGENTS.md): standard library only, no vendor text, no
+   em dash, en dash or section sign anywhere (the style guard in
+   `go test ./...` fails the build on them), money in integer minor
+   units, volumes in integer milli-litres, the device plane and the
+   control plane never share a listener.
+
+## Troubleshooting (every entry below bit someone)
+
+- `/dev/tcp` fails in zsh: it is a bash feature. Run `bash -c '...'`.
+- `/dev/tcp/127.0.0.1:17001` fails with "No such file or directory":
+  the separator is a slash: `/dev/tcp/127.0.0.1/17001`.
+- `authorise` answered but no transaction ever arrives: check that
+  the nozzle went up (`POST /actions {"type":"nozzle_up",...}`) and
+  that the clock advances; in manual mode nothing moves until you
+  advance it.
+- A second sale on the same point is refused or hangs: the previous
+  transaction was never cleared. `request.clear` between sales.
+- The payment dialog never resolves: `card_inserted` was never sent;
+  without it the dialog waits out the 30 s result timeout.
+- `head -c N` hangs on the gauge: frames can be shorter than N
+  bytes. Read with `timeout 1 cat <&3` instead.
+- Replay answers "must start with a header and end with an end
+  record": the station was killed with kill -9 (or crashed). Replay
+  needs the clean end record.
+- 429 answers: the rate limit, by design. Slow down or raise
+  `-control-rate-limit`.
+- A second gauge or FSC client seems stuck: both listeners serve
+  one session at a time; the second client waits in the backlog.
+- `./bin/forecourt-sim` will not execute on your mac: the container
+  built a linux binary. Run it on linux or inside a container.
+- 22 rejected device connections: the NDJSON listeners cap at 64
+  live connections and shed the rest, by design.
