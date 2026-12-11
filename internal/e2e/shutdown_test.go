@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,6 +78,35 @@ func TestServeClosesClientConnectionsOnShutdown(t *testing.T) {
 	if _, err := io.ReadFull(fsc, greet); err != nil {
 		t.Fatalf("fsc greeting: %v", err)
 	}
+
+	// every dialed connection must be accepted and REGISTERED
+	// before the stop: a connection accepted but not yet registered
+	// would meet the listener close as ECONNRESET or a timeout, not
+	// the clean EOF this test asserts. The device connection gauges
+	// are the registration proof (the fcc sink registered above, the
+	// fsc session proved itself with its greeting).
+	waitGauge := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			resp, err := http.Get("http://" + addrs["control"] + "/metrics")
+			if err == nil {
+				body, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if strings.Contains(string(body), want) {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("gauge never reached: %s", want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	waitGauge(`forecourt_sim_device_connections{listener="dispenser"} 1`)
+	waitGauge(`forecourt_sim_device_connections{listener="payment"} 1`)
+	waitGauge(`forecourt_sim_device_connections{listener="printer"} 1`)
+	waitGauge(`forecourt_sim_device_connections{listener="atg"} 1`)
 
 	cancel()
 	select {

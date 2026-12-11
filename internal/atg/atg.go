@@ -35,10 +35,13 @@ type Gauge struct {
 	clk     *clock.Clock
 	profile string
 
-	// connMu guards curConn: the session connection being served
-	// (the port serves one at a time). CloseConn closes it so a
-	// stopped station leaves no console client hanging.
+	// connMu guards curConn and closed: the session connection being
+	// served (the port serves one at a time) and whether the shutdown
+	// already ran. CloseConn closes the session and arms the flag; a
+	// session starting after that returns at once, so no accepted
+	// connection outlives the shutdown.
 	connMu  sync.Mutex
+	closed  bool
 	curConn net.Conn
 
 	doc          contract.StationDocument
@@ -158,11 +161,13 @@ func (g *Gauge) ServeOn(l net.Listener) error {
 	}
 }
 
-// CloseConn closes the session connection being served, if any. The
-// shutdown path calls it: a station whose Serve returned must have
+// CloseConn closes the session connection being served and arms the
+// closed flag: a session starting afterwards returns at once. The
+// shutdown path calls it so a station whose Serve returned has
 // closed every connection it accepted.
 func (g *Gauge) CloseConn() {
 	g.connMu.Lock()
+	g.closed = true
 	c := g.curConn
 	g.connMu.Unlock()
 	if c != nil {
@@ -177,6 +182,10 @@ func (g *Gauge) CloseConn() {
 func (g *Gauge) serveConn(c net.Conn) {
 	defer func() { _ = c.Close() }()
 	g.connMu.Lock()
+	if g.closed {
+		g.connMu.Unlock()
+		return
+	}
 	g.curConn = c
 	g.connMu.Unlock()
 	defer func() {

@@ -133,6 +133,11 @@ type Station struct {
 
 	listenersMu sync.Mutex
 	listeners   map[string]net.Listener
+	// controlSrv is the retained control plane server: closing it
+	// (not just its listener) also closes the accepted HTTP
+	// connections, so a late keep-alive request cannot append
+	// records after the end record.
+	controlSrv *http.Server
 
 	snapshotMu    sync.Mutex
 	snapshots     map[string]snapshotEntry
@@ -156,12 +161,22 @@ type snapshotEntry struct {
 }
 
 type connSet struct {
-	mu sync.Mutex
-	m  map[int64]server.Conn
+	mu     sync.Mutex
+	m      map[int64]server.Conn
+	closed bool
 }
 
+// add registers the connection, or closes it at once when the set is
+// already closed: a connection accepted in the window between the
+// shutdown sweep and its own registration would otherwise be served
+// forever with no owner left to close it.
 func (cs *connSet) add(c server.Conn) {
 	cs.mu.Lock()
+	if cs.closed {
+		cs.mu.Unlock()
+		_ = c.Close()
+		return
+	}
 	cs.m[c.ID()] = c
 	cs.mu.Unlock()
 }
@@ -181,6 +196,23 @@ func (cs *connSet) each(fn func(server.Conn)) {
 	cs.mu.Unlock()
 	for _, c := range all {
 		fn(c)
+	}
+}
+
+// closeAll marks the set closed and closes every registered
+// connection; a connection registering afterwards closes itself in
+// add, so every accepted connection is closed exactly once.
+func (cs *connSet) closeAll() {
+	cs.mu.Lock()
+	cs.closed = true
+	all := make([]server.Conn, 0, len(cs.m))
+	for _, c := range cs.m {
+		all = append(all, c)
+	}
+	cs.m = map[int64]server.Conn{}
+	cs.mu.Unlock()
+	for _, c := range all {
+		_ = c.Close()
 	}
 }
 
@@ -451,9 +483,16 @@ func (s *Station) closeListeners() {
 	s.listenersMu.Lock()
 	listeners := s.listeners
 	s.listeners = map[string]net.Listener{}
+	srv := s.controlSrv
 	s.listenersMu.Unlock()
 	for _, l := range listeners {
 		l.Close()
+	}
+	if srv != nil {
+		// closes the accepted control plane connections too (the
+		// listener above is already closed; srv.Close tolerates
+		// that), so a late request cannot record after the end
+		srv.Close()
 	}
 	// A station whose Serve returned must have closed every
 	// connection it accepted: the fcc subscribers, the device and
@@ -462,11 +501,13 @@ func (s *Station) closeListeners() {
 	// sockets; leaving them open made a stopped station's clients
 	// hang and raced the determinism test's own teardown (its
 	// conn.Close discarded frames the reader had not drained under
-	// CPU starvation).
+	// CPU starvation). The sets sweep under their own lock and arm
+	// their closed flag, so a connection accepted in the window
+	// between this sweep and its registration closes itself.
 	s.fccSvc.CloseSubscribers()
-	s.dispConns.each(func(c server.Conn) { _ = c.Close() })
-	s.payConns.each(func(c server.Conn) { _ = c.Close() })
-	s.printConns.each(func(c server.Conn) { _ = c.Close() })
+	s.dispConns.closeAll()
+	s.payConns.closeAll()
+	s.printConns.closeAll()
 	s.atg.CloseConn()
 	s.fscCtrl.CloseConn()
 }
@@ -490,6 +531,7 @@ func (s *Station) startListeners() error {
 			Handler:           s.ControlRouter(),
 			ReadHeaderTimeout: controlReadHeaderTimeout,
 		}
+		s.controlSrv = srv
 		go srv.Serve(l)
 	}
 	start := func(name, addr string, fn func(net.Listener)) error {
