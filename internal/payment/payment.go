@@ -338,6 +338,3 @@ func (e *cardError) Error() string {
 	}
 	return e.code + ": " + e.msg
 }
-
-// Code is the wire error code.
-func (e *cardError) Code() string { return e.code }

@@ -411,14 +411,8 @@ func (s *Station) FCC() *fcc.Service { return s.fccSvc }
 // Dispenser exposes one dispenser surface (tests, replay).
 func (s *Station) Dispenser(id string) *dispenser.Dispenser { return s.dispenser[id] }
 
-// Terminal exposes the payment terminal.
-func (s *Station) Terminal() *payment.Terminal { return s.term }
-
 // Printer exposes the printer parser.
 func (s *Station) Printer() *printer.Printer { return s.printer }
-
-// ATG exposes the tank gauge.
-func (s *Station) ATG() *atg.Gauge { return s.atg }
 
 // FSC exposes the fleet controller command line simulator.
 func (s *Station) FSC() *fsc.Controller { return s.fscCtrl }

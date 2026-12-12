@@ -52,12 +52,6 @@ func Wrap(id string, machine *fp.Machine, station *core.Station, clk *clock.Cloc
 	return d
 }
 
-// ID is the dispenser id.
-func (d *Dispenser) ID() string { return d.id }
-
-// NozzleID is the nozzle the dispenser serves.
-func (d *Dispenser) NozzleID() string { return d.nozzleID }
-
 // State is the device level state (same four states as the point).
 func (d *Dispenser) State() string { return d.fp.State() }
 
