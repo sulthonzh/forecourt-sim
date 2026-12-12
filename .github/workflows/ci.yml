@@ -29,7 +29,7 @@ jobs:
         run: |
           go test ./... -coverprofile=/tmp/cover.out
           go tool cover -func=/tmp/cover.out | tail -1
-          sh tools/check-cover.sh /tmp/cover.out 0
+          sh tools/check-cover.sh /tmp/cover.out 78
           go test -race ./...
       - name: Build
         run: CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/forecourt-sim ./cmd/forecourt-sim

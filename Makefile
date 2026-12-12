@@ -5,7 +5,7 @@ ENGINE ?= default
 GOIMG ?= golang:1.27-bookworm
 PYIMG ?= python:3.15-bookworm
 NODEIMG ?= node:26-bookworm
-COVFLOOR ?= 0
+COVFLOOR ?= 78
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 
 .PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
