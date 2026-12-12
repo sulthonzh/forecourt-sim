@@ -530,62 +530,75 @@ func transcriptRecords(t *testing.T, path string) []map[string]any {
 	return out
 }
 
-// TestServeStopsCleanlyOnInterrupt: SIGINT must end the station the
-// way a cancelled context does, with the transcript closed by its
-// end record. Before the fix the default disposition killed the
-// process mid-flight: the transcript lost its end record and replay
-// refused the file, so no transcript a user could produce was ever
-// replayable. The protect channel catches the signal in the test
-// process so the unfixed state fails the test instead of killing
-// the test binary.
-func TestServeStopsCleanlyOnInterrupt(t *testing.T) {
-	dir := t.TempDir()
-	rec := filepath.Join(dir, "t.ndjson")
-	protect := make(chan os.Signal, 1)
-	signal.Notify(protect, syscall.SIGINT)
-	t.Cleanup(func() { signal.Stop(protect) })
+// TestServeStopsCleanlyOnSignals: SIGINT and SIGTERM must end the
+// station the way a cancelled context does, with the transcript
+// closed by its end record. Before the fix the default disposition
+// killed the process mid-flight: the transcript lost its end record
+// and replay refused the file, so no transcript a user could produce
+// was ever replayable. The protect channel catches the signal in the
+// test process so the unfixed state fails the test instead of killing
+// the test binary; it notifies on the same signal the subtest sends.
+func TestServeStopsCleanlyOnSignals(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		sig := sig
+		t.Run(sigName(sig), func(t *testing.T) {
+			dir := t.TempDir()
+			rec := filepath.Join(dir, "t.ndjson")
+			protect := make(chan os.Signal, 1)
+			signal.Notify(protect, sig)
+			t.Cleanup(func() { signal.Stop(protect) })
 
-	capture := &opCapture{ch: make(chan string, 64)}
-	orig := stderrWriter
-	setStderr(capture)
-	t.Cleanup(func() { setStderr(orig) })
+			capture := &opCapture{ch: make(chan string, 64)}
+			orig := stderrWriter
+			setStderr(capture)
+			t.Cleanup(func() { setStderr(orig) })
 
-	type outcome struct {
-		code int
-		err  error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		code, err := runStation([]string{
-			"-clock-mode", "manual",
-			"-fcc-addr", "127.0.0.1:0",
-			"-dispenser-addr", "127.0.0.1:0",
-			"-payment-addr", "127.0.0.1:0",
-			"-printer-addr", "127.0.0.1:0",
-			"-control-addr", "127.0.0.1:0",
-			"-atg-addr", "",
-			"-record", rec,
+			type outcome struct {
+				code int
+				err  error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				code, err := runStation([]string{
+					"-clock-mode", "manual",
+					"-fcc-addr", "127.0.0.1:0",
+					"-dispenser-addr", "127.0.0.1:0",
+					"-payment-addr", "127.0.0.1:0",
+					"-printer-addr", "127.0.0.1:0",
+					"-control-addr", "127.0.0.1:0",
+					"-atg-addr", "",
+					"-record", rec,
+				})
+				done <- outcome{code, err}
+			}()
+			line := opLine(t, capture.ch)
+			requireOpEvent(t, line, "station_listening")
+
+			syscall.Kill(syscall.Getpid(), sig)
+			select {
+			case got := <-done:
+				if got.code != 0 || got.err != nil {
+					t.Fatalf("%s: serve: code %d, err %v", t.Name(), got.code, got.err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: runStation did not return (the signal must end Serve, not the process)", t.Name())
+			}
+			records := transcriptRecords(t, rec)
+			if len(records) < 2 {
+				t.Fatalf("transcript must carry the header and the end record, got %d records", len(records))
+			}
+			if kind, _ := records[len(records)-1]["kind"].(string); kind != "end" {
+				t.Fatalf("transcript must close with the end record, got %v", records[len(records)-1])
+			}
+			requireOpEvent(t, opLine(t, capture.ch), "station_stopped")
 		})
-		done <- outcome{code, err}
-	}()
-	line := opLine(t, capture.ch)
-	requireOpEvent(t, line, "station_listening")
+	}
+}
 
-	syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-	select {
-	case got := <-done:
-		if got.code != 0 || got.err != nil {
-			t.Fatalf("serve on interrupt: code %d, err %v", got.code, got.err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("runStation did not return on SIGINT (the signal must end Serve, not the process)")
+// sigName names a signal for a subtest.
+func sigName(s syscall.Signal) string {
+	if s == syscall.SIGINT {
+		return "SIGINT"
 	}
-	records := transcriptRecords(t, rec)
-	if len(records) < 2 {
-		t.Fatalf("transcript must carry the header and the end record, got %d records", len(records))
-	}
-	if kind, _ := records[len(records)-1]["kind"].(string); kind != "end" {
-		t.Fatalf("transcript must close with the end record, got %v", records[len(records)-1])
-	}
-	requireOpEvent(t, opLine(t, capture.ch), "station_stopped")
+	return "SIGTERM"
 }
