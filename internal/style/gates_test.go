@@ -76,12 +76,13 @@ func TestCIGateParity(t *testing.T) {
 	check := targetRecipe(t, mk, "check") + "\n"
 	goJob := jobBlock(t, ci, "go") + "\n"
 
+	// the lists differ only in the coverage floor form ($(COVFLOOR) in the recipe, the literal in CI), which the floor boundary check below covers
 	for _, gate := range []string{
 		"gofmt -l .", "go vet ./...",
 		"go test ./... -coverprofile=/tmp/cover.out",
 		"sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR)",
 		"go test -race ./...", "genmatrix",
-		"diff /tmp/m.md docs/faithfulness-matrix.md",
+		"diff /tmp/matrix.md docs/faithfulness-matrix.md",
 		"go build",
 	} {
 		if !strings.Contains(check, gate) {
