@@ -57,4 +57,5 @@ formats:
 - Dockerfile: multi-stage build on golang:1.27-bookworm, scratch
   runtime
 - compose.yaml: one station, four pumps, three tanks
-- Makefile: container-only targets (test, vet, build, check, clients)
+- Makefile: container-only targets (test, vet, fmt, build, matrix,
+  check, clients, compose-up, compose-down, odoo-integration)
