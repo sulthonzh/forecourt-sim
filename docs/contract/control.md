@@ -85,3 +85,11 @@ sequence number, and a scrape during a recorded run leaves the
 transcript byte-identical to a run without one. POST /metrics
 answers 404. The scrape itself passes through the rate limit like
 any other request.
+
+The out counters count hand-off, not delivery:
+`forecourt_sim_messages_total{dir="out"}` increments when a frame is
+handed to the send path, before the socket write. Muted (queued) frames
+and frames whose write fails or is discarded still count, and the count
+is taken before the write on purpose: it keeps the value deterministic
+under load. Counting after a checked write would depend on write
+scheduling.

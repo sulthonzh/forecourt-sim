@@ -199,6 +199,8 @@ func (s *Service) writeTo(conn server.Conn, env contract.Envelope) {
 	s.mu.Lock()
 	hooks := s.hooks
 	s.mu.Unlock()
+	// OnOut (and the station's out counter) fires at hand-off, before
+	// the mute queue and the write; see docs/contract/control.md.
 	if hooks.OnOut != nil {
 		hooks.OnOut(conn.ID(), env)
 	}
