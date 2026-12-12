@@ -87,6 +87,10 @@ jobs:
     concurrency:
       group: odoo-itest
       cancel-in-progress: false
+    # The test talks to the engine through /var/run/docker.sock
+    # (internal/e2e/odoo_docker_test.go). The runner mounts the socket
+    # into job containers; the Makefile target mounts it explicitly
+    # (Makefile odoo-integration).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Odoo sale reconciliation
