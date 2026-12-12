@@ -572,6 +572,7 @@ func TestMetricsEndpointSeries(t *testing.T) {
 		{"forecourt_sim_oversized_dropped_total", "counter"},
 		{"forecourt_sim_events_broadcast_total", "counter"},
 		{"forecourt_sim_connections_shed_total", "counter"},
+		{"forecourt_sim_write_timeouts_total", "counter"},
 		{"forecourt_sim_control_requests_total", "counter"},
 		{"forecourt_sim_device_connections", "gauge"},
 		{"forecourt_sim_control_inflight", "gauge"},

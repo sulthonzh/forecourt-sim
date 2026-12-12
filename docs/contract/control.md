@@ -76,7 +76,8 @@ GET /metrics answers the Prometheus text format (Content-Type
 text/plain) with the `forecourt_sim_*` families: messages_total
 (surface, dir), unknown_commands_total (surface),
 oversized_dropped_total (surface), events_broadcast_total
-(surface), connections_shed_total (listener), control_requests_total
+(surface), connections_shed_total (listener), write_timeouts_total
+(listener), control_requests_total
 (endpoint, method, status), device_connections (listener),
 control_inflight, fcc_mute_queue_depth, fcc_muted and
 printer_unknown_commands. The scrape is answered before the router's

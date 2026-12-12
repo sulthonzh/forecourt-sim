@@ -581,6 +581,9 @@ func (s *Station) startListeners() error {
 					s.m.oversized("fcc")
 				}
 			},
+			OnWriteErr: func(conn server.Conn, err error) {
+				s.m.writeDrop("fcc")
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("fcc: %w", err)
@@ -685,7 +688,7 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 			s.log.Log("warn", "connection_shed", map[string]any{"listener": listener})
 			continue
 		}
-		c := newDevConn(conn)
+		c := newDevConn(conn, func(error) { s.m.writeDrop(listener) })
 		set.add(c)
 		go func() {
 			defer func() {
@@ -709,26 +712,37 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 }
 
 type devConn struct {
-	c  net.Conn
-	mu sync.Mutex
-	id int64
+	c          net.Conn
+	mu         sync.Mutex
+	id         int64
+	onWriteErr func(error)
 }
 
 var devSeq int64
 var devSeqMu sync.Mutex
 
-func newDevConn(c net.Conn) *devConn {
+func newDevConn(c net.Conn, onWriteErr func(error)) *devConn {
 	devSeqMu.Lock()
 	devSeq++
 	id := devSeq
 	devSeqMu.Unlock()
-	return &devConn{c: c, id: id}
+	return &devConn{c: c, id: id, onWriteErr: onWriteErr}
 }
 
 func (d *devConn) WriteFrame(env contract.Envelope) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return server.WriteFrame(d.c, env)
+	_ = d.c.SetWriteDeadline(time.Now().Add(server.WriteTimeout))
+	err := server.WriteFrame(d.c, env)
+	if err != nil {
+		// drop the client: closing unblocks the read loop, whose
+		// cleanup removes the connection from the set
+		_ = d.c.Close()
+		if d.onWriteErr != nil {
+			d.onWriteErr(err)
+		}
+	}
+	return err
 }
 
 func (d *devConn) Close() error { return d.c.Close() }
@@ -1069,7 +1083,7 @@ func (s *Station) acceptPrinter(l net.Listener) {
 			s.log.Log("warn", "connection_shed", map[string]any{"listener": "printer"})
 			continue
 		}
-		c := newDevConn(conn)
+		c := newDevConn(conn, nil)
 		s.printConns.add(c)
 		go func() {
 			defer func() {
