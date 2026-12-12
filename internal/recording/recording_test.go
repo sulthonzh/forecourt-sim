@@ -902,3 +902,18 @@ func TestProxyDialDeadlineFiresAgainstBlackhole(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// TestReplayRejectsCorruptLine pins the documented refusal: a
+// transcript line that is not JSON is an error, not a skip (audit
+// round 3, finding 2: the error path had no test).
+func TestReplayRejectsCorruptLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "corrupt.ndjson")
+	lines := "{\"kind\":\"header\",\"seed\":2027}\nnot json at all\n"
+	if err := os.WriteFile(path, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := recording.ReplayFile(path)
+	if err == nil || !strings.Contains(err.Error(), "transcript line") {
+		t.Fatalf("want a transcript line error, got %v", err)
+	}
+}
