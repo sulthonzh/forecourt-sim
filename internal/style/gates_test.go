@@ -24,16 +24,34 @@ func TestToolchainTagsPinned(t *testing.T) {
 	pyImg := mustFind(t, mk, `PYIMG \?= (\S+)`)
 	nodeImg := mustFind(t, mk, `NODEIMG \?= (\S+)`)
 
-	if strings.Count(ci, "container: "+goImg) != 2 {
+	// full-line matches: a shorter prefix tag must not satisfy a
+	// longer one (round 3, hardening note a: golang:1.27 used to
+	// satisfy golang:1.27-bookworm)
+	containerLines := func(img string) int {
+		n := 0
+		for _, line := range strings.Split(ci, "\n") {
+			if strings.TrimSpace(line) == "container: "+img {
+				n++
+			}
+		}
+		return n
+	}
+	if containerLines(goImg) != 2 {
 		t.Fatalf("both golang CI jobs must run %s (go and odoo-integration)", goImg)
 	}
-	if !strings.Contains(ci, "container: "+pyImg) {
+	if containerLines(pyImg) != 1 {
 		t.Fatalf("the python CI job must run %s", pyImg)
 	}
-	if !strings.Contains(ci, "container: "+nodeImg) {
+	if containerLines(nodeImg) != 1 {
 		t.Fatalf("the typescript CI job must run %s", nodeImg)
 	}
-	if !strings.Contains(df, "FROM "+goImg) {
+	fromOK := false
+	for _, line := range strings.Split(df, "\n") {
+		if line == "FROM "+goImg || strings.HasPrefix(line, "FROM "+goImg+" ") {
+			fromOK = true
+		}
+	}
+	if !fromOK {
 		t.Fatalf("the Dockerfile build stage must run %s", goImg)
 	}
 	// The go tarball the python job pulls for the live exchange must
