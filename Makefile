@@ -49,8 +49,6 @@ clients:
 	  docker --context $(ENGINE) run -i --rm $(NODEIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/typescript && npm ci && npm run build && npm test'
 
 compose-up:
-	docker --context $(ENGINE) volume create forecourt-sim_sim-data >/dev/null 2>&1 || true
-	docker --context $(ENGINE) run --rm -v forecourt-sim_sim-data:/d busybox chown 65534:65534 /d
 	docker --context $(ENGINE) compose -p forecourt-sim up -d --build
 
 compose-down:
