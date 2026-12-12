@@ -170,14 +170,19 @@ func TestNoOutboundDialPatterns(t *testing.T) {
 }
 
 // TestForbiddenRunes walks the repository and fails on em dash, en dash
-// or section sign in any source, doc or config file. A hit in LICENSE
-// means a wrong licence text was fetched.
+// or section sign in any source, doc or config file, including the
+// extensionless ones (Makefile, Dockerfile, NOTICE, dotfiles, go.mod).
+// A hit in LICENSE means a wrong licence text was fetched.
 func TestForbiddenRunes(t *testing.T) {
 	root := repoRoot(t)
 	skipDirs := map[string]bool{".git": true, "bin": true, "node_modules": true, "dist": true}
 	exts := map[string]bool{
 		".go": true, ".md": true, ".json": true, ".yaml": true, ".yml": true,
 		".mjs": true, ".py": true, ".ts": true, ".sh": true,
+	}
+	extless := map[string]bool{
+		"Makefile": true, "Dockerfile": true, "NOTICE": true,
+		".gitignore": true, ".dockerignore": true, "go.mod": true,
 	}
 	bad := map[rune]string{'\u2014': "em dash", '\u2013': "en dash", '\u00A7': "section sign"}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
@@ -190,7 +195,7 @@ func TestForbiddenRunes(t *testing.T) {
 			}
 			return nil
 		}
-		if !exts[filepath.Ext(p)] && filepath.Base(p) != "LICENSE" {
+		if !exts[filepath.Ext(p)] && !extless[filepath.Base(p)] && filepath.Base(p) != "LICENSE" {
 			return nil
 		}
 		data, err := os.ReadFile(p)
