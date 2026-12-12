@@ -838,13 +838,14 @@ func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Env
 	})
 }
 
-// dispOf resolves the dispenser a request names (fuelling_point or
-// dispenser field; only a single-dispenser station answers for any
-// id, a multi-dispenser station requires a known id).
+// dispOf resolves the dispenser a request names (fuelling_point,
+// dispenser or nozzle field; only a single-dispenser station answers
+// for any id, a multi-dispenser station requires a known id).
 func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
 		Dispenser     string `json:"dispenser"`
+		Nozzle        string `json:"nozzle"`
 	}
 	_ = json.Unmarshal(env.Data, &probe)
 	id := probe.FuellingPoint
@@ -853,6 +854,15 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	}
 	if d := s.dispenser[id]; d != nil {
 		return d
+	}
+	// a nozzle names its fuelling point (get_price and
+	// get_totals payloads carry only the nozzle)
+	if probe.Nozzle != "" {
+		for _, m := range s.fps {
+			if m.NozzleID() == probe.Nozzle {
+				return s.dispenser[m.ID()]
+			}
+		}
 	}
 	if len(s.fps) == 1 {
 		return s.dispenser[s.fps[0].ID()]
@@ -875,6 +885,18 @@ func dispenserTypeKnown(t string) bool {
 }
 
 func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, []contract.Envelope) {
+	// set_price targets the station's product: PriceData carries
+	// no fuelling point, so it must not need one
+	if env.Type == "request.set_price" {
+		var r contract.PriceData
+		if json.Unmarshal(env.Data, &r) != nil {
+			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+		}
+		if err := s.core.SetPrice(r.ProductID, r.UnitPriceMinor); err != nil {
+			return s.wireErrFrame(env.ID, err), nil
+		}
+		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
+	}
 	d := s.dispOf(env)
 	if d == nil && dispenserTypeKnown(env.Type) {
 		return s.wireErrFrame(env.ID, &core.Error{Code: "not_found", Message: "unknown fuelling point or dispenser"}), nil
@@ -925,15 +947,6 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 			d.NozzleDown()
 			return contract.AcceptedResult{Accepted: true}, nil
 		})
-	case "request.set_price":
-		var r contract.PriceData
-		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
-		}
-		if err := d.SetPrice(r); err != nil {
-			return s.wireErrFrame(env.ID, err), nil
-		}
-		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
 	case "request.get_price":
 		var r contract.NozzleRef
 		if !decode(&r) {
