@@ -120,3 +120,13 @@ test("the control client fails fast when the plane never answers", async () => {
   assert.ok(failure instanceof Error, "health() must reject when the plane never answers");
   assert.match(failure.message, /timed out after 150 ms/);
 });
+
+test("controller client default deadline is 5000 ms", () => {
+  const c = new ControllerClient("127.0.0.1", 1);
+  assert.equal(c.timeoutMs, 5000);
+});
+
+test("control client default deadline is 5000 ms", () => {
+  const c = new ControlClient("http://127.0.0.1:1");
+  assert.equal(c.timeoutMs, 5000);
+});
