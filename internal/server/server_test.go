@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -294,5 +295,39 @@ func TestConnMemoryEvictsOldest(t *testing.T) {
 	mem.Store("new", sampleEnvelope("new"))
 	if _, ok := mem.Lookup("id1"); ok {
 		t.Fatal("storing one more must evict the next oldest")
+	}
+}
+
+// TestWriteFrameDropsStalledClient: a write that cannot complete
+// within WriteTimeout must fail and close the connection, so a
+// client that stopped reading is dropped instead of stalling the
+// broadcaster (audit round 3, finding 3).
+func TestWriteFrameDropsStalledClient(t *testing.T) {
+	orig := WriteTimeout
+	WriteTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { WriteTimeout = orig })
+
+	a, b := net.Pipe() // b never reads: the write on a cannot complete
+	defer a.Close()
+	defer b.Close()
+	var drops int32
+	c := &tcpConn{c: a, onWriteErr: func(Conn, error) { atomic.AddInt32(&drops, 1) }}
+	done := make(chan error, 1)
+	go func() { done <- c.WriteFrame(contract.Envelope{V: 1, Type: "response", ID: "x"}) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("the write to a stalled client must fail")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the write did not return: a stalled client stalls the broadcaster")
+	}
+	if atomic.LoadInt32(&drops) != 1 {
+		t.Fatalf("the write error must fire OnWriteErr once, got %d", drops)
+	}
+	_ = b.SetReadDeadline(time.Now().Add(time.Second))
+	buf := make([]byte, 1)
+	if _, err := b.Read(buf); err == nil {
+		t.Fatal("the stalled connection must be closed after the write deadline")
 	}
 }

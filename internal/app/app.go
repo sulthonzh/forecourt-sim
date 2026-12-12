@@ -411,14 +411,8 @@ func (s *Station) FCC() *fcc.Service { return s.fccSvc }
 // Dispenser exposes one dispenser surface (tests, replay).
 func (s *Station) Dispenser(id string) *dispenser.Dispenser { return s.dispenser[id] }
 
-// Terminal exposes the payment terminal.
-func (s *Station) Terminal() *payment.Terminal { return s.term }
-
 // Printer exposes the printer parser.
 func (s *Station) Printer() *printer.Printer { return s.printer }
-
-// ATG exposes the tank gauge.
-func (s *Station) ATG() *atg.Gauge { return s.atg }
 
 // FSC exposes the fleet controller command line simulator.
 func (s *Station) FSC() *fsc.Controller { return s.fscCtrl }
@@ -581,6 +575,9 @@ func (s *Station) startListeners() error {
 					s.m.oversized("fcc")
 				}
 			},
+			OnWriteErr: func(conn server.Conn, err error) {
+				s.m.writeDrop("fcc")
+			},
 		})
 		if err != nil {
 			return fmt.Errorf("fcc: %w", err)
@@ -685,7 +682,7 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 			s.log.Log("warn", "connection_shed", map[string]any{"listener": listener})
 			continue
 		}
-		c := newDevConn(conn)
+		c := newDevConn(conn, func(error) { s.m.writeDrop(listener) })
 		set.add(c)
 		go func() {
 			defer func() {
@@ -709,26 +706,37 @@ func (s *Station) acceptDevice(l net.Listener, listener string, set *connSet, fr
 }
 
 type devConn struct {
-	c  net.Conn
-	mu sync.Mutex
-	id int64
+	c          net.Conn
+	mu         sync.Mutex
+	id         int64
+	onWriteErr func(error)
 }
 
 var devSeq int64
 var devSeqMu sync.Mutex
 
-func newDevConn(c net.Conn) *devConn {
+func newDevConn(c net.Conn, onWriteErr func(error)) *devConn {
 	devSeqMu.Lock()
 	devSeq++
 	id := devSeq
 	devSeqMu.Unlock()
-	return &devConn{c: c, id: id}
+	return &devConn{c: c, id: id, onWriteErr: onWriteErr}
 }
 
 func (d *devConn) WriteFrame(env contract.Envelope) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return server.WriteFrame(d.c, env)
+	_ = d.c.SetWriteDeadline(time.Now().Add(server.WriteTimeout))
+	err := server.WriteFrame(d.c, env)
+	if err != nil {
+		// drop the client: closing unblocks the read loop, whose
+		// cleanup removes the connection from the set
+		_ = d.c.Close()
+		if d.onWriteErr != nil {
+			d.onWriteErr(err)
+		}
+	}
+	return err
 }
 
 func (d *devConn) Close() error { return d.c.Close() }
@@ -838,13 +846,15 @@ func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Env
 	})
 }
 
-// dispOf resolves the dispenser a request names (fuelling_point or
-// dispenser field; only a single-dispenser station answers for any
-// id, a multi-dispenser station requires a known id).
+// dispOf resolves the dispenser a request names (fuelling_point,
+// dispenser, or nozzle field when no id was given; only a
+// single-dispenser station answers for any id, a multi-dispenser
+// station requires a known id).
 func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
 		Dispenser     string `json:"dispenser"`
+		Nozzle        string `json:"nozzle"`
 	}
 	_ = json.Unmarshal(env.Data, &probe)
 	id := probe.FuellingPoint
@@ -853,6 +863,16 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	}
 	if d := s.dispenser[id]; d != nil {
 		return d
+	}
+	// a nozzle names its fuelling point only when no id was given
+	// (get_price and get_totals payloads carry only the nozzle); an
+	// explicit but unknown id stays not_found
+	if id == "" && probe.Nozzle != "" {
+		for _, m := range s.fps {
+			if m.NozzleID() == probe.Nozzle {
+				return s.dispenser[m.ID()]
+			}
+		}
 	}
 	if len(s.fps) == 1 {
 		return s.dispenser[s.fps[0].ID()]
@@ -875,6 +895,18 @@ func dispenserTypeKnown(t string) bool {
 }
 
 func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, []contract.Envelope) {
+	// set_price targets the station's product: PriceData carries
+	// no fuelling point, so it must not need one
+	if env.Type == "request.set_price" {
+		var r contract.PriceData
+		if json.Unmarshal(env.Data, &r) != nil {
+			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+		}
+		if err := s.core.SetPrice(r.ProductID, r.UnitPriceMinor); err != nil {
+			return s.wireErrFrame(env.ID, err), nil
+		}
+		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
+	}
 	d := s.dispOf(env)
 	if d == nil && dispenserTypeKnown(env.Type) {
 		return s.wireErrFrame(env.ID, &core.Error{Code: "not_found", Message: "unknown fuelling point or dispenser"}), nil
@@ -925,15 +957,6 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 			d.NozzleDown()
 			return contract.AcceptedResult{Accepted: true}, nil
 		})
-	case "request.set_price":
-		var r contract.PriceData
-		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
-		}
-		if err := d.SetPrice(r); err != nil {
-			return s.wireErrFrame(env.ID, err), nil
-		}
-		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
 	case "request.get_price":
 		var r contract.NozzleRef
 		if !decode(&r) {
@@ -1056,7 +1079,7 @@ func (s *Station) acceptPrinter(l net.Listener) {
 			s.log.Log("warn", "connection_shed", map[string]any{"listener": "printer"})
 			continue
 		}
-		c := newDevConn(conn)
+		c := newDevConn(conn, nil)
 		s.printConns.add(c)
 		go func() {
 			defer func() {

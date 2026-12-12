@@ -24,16 +24,34 @@ func TestToolchainTagsPinned(t *testing.T) {
 	pyImg := mustFind(t, mk, `PYIMG \?= (\S+)`)
 	nodeImg := mustFind(t, mk, `NODEIMG \?= (\S+)`)
 
-	if strings.Count(ci, "container: "+goImg) != 2 {
+	// full-line matches: a shorter prefix tag must not satisfy a
+	// longer one (round 3, hardening note a: golang:1.27 used to
+	// satisfy golang:1.27-bookworm)
+	containerLines := func(img string) int {
+		n := 0
+		for _, line := range strings.Split(ci, "\n") {
+			if strings.TrimSpace(line) == "container: "+img {
+				n++
+			}
+		}
+		return n
+	}
+	if containerLines(goImg) != 2 {
 		t.Fatalf("both golang CI jobs must run %s (go and odoo-integration)", goImg)
 	}
-	if !strings.Contains(ci, "container: "+pyImg) {
+	if containerLines(pyImg) != 1 {
 		t.Fatalf("the python CI job must run %s", pyImg)
 	}
-	if !strings.Contains(ci, "container: "+nodeImg) {
+	if containerLines(nodeImg) != 1 {
 		t.Fatalf("the typescript CI job must run %s", nodeImg)
 	}
-	if !strings.Contains(df, "FROM "+goImg) {
+	fromOK := false
+	for _, line := range strings.Split(df, "\n") {
+		if line == "FROM "+goImg || strings.HasPrefix(line, "FROM "+goImg+" ") {
+			fromOK = true
+		}
+	}
+	if !fromOK {
 		t.Fatalf("the Dockerfile build stage must run %s", goImg)
 	}
 	// The go tarball the python job pulls for the live exchange must
@@ -58,12 +76,13 @@ func TestCIGateParity(t *testing.T) {
 	check := targetRecipe(t, mk, "check") + "\n"
 	goJob := jobBlock(t, ci, "go") + "\n"
 
+	// the lists differ only in the coverage floor form ($(COVFLOOR) in the recipe, the literal in CI), which the floor boundary check below covers
 	for _, gate := range []string{
 		"gofmt -l .", "go vet ./...",
 		"go test ./... -coverprofile=/tmp/cover.out",
 		"sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR)",
 		"go test -race ./...", "genmatrix",
-		"diff /tmp/m.md docs/faithfulness-matrix.md",
+		"diff /tmp/matrix.md docs/faithfulness-matrix.md",
 		"go build",
 	} {
 		if !strings.Contains(check, gate) {
@@ -171,4 +190,20 @@ func jobBlock(t *testing.T, ci, job string) string {
 		t.Fatalf("job %s not found in ci.yml", job)
 	}
 	return activeLines(strings.Join(out, "\n"))
+}
+
+// TestGoTarballChecksummed holds the CI go tarball download to a
+// published checksum (audit round 3, finding 7: the download was
+// version-pinned but integrity-free). The python job must verify
+// the tarball with sha256sum before extracting it.
+func TestGoTarballChecksummed(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	py := jobBlock(t, ci, "python-client") + "\n"
+	tarball := mustFind(t, py, `go(1\.[0-9]+\.[0-9]+)\.linux-amd64\.tar\.gz`)
+	if !strings.Contains(py, "sha256sum -c") {
+		t.Fatalf("the python job must verify the %s tarball with sha256sum -c", tarball)
+	}
+	if !regexp.MustCompile(`[0-9a-f]{64}  /tmp/go\.tgz`).MatchString(py) {
+		t.Fatalf("the python job must pin the %s checksum: 64 hex digits, two spaces, the filename", tarball)
+	}
 }

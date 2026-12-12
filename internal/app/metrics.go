@@ -28,6 +28,9 @@ type stationMetrics struct {
 	broadcasts *metrics.CounterVec
 	// shed counts the connections closed at the per-listener cap.
 	shed *metrics.CounterVec
+	// writeDrops counts connections closed because a device write
+	// failed: a stalled reader past the write deadline.
+	writeDrops *metrics.CounterVec
 	// controlRequests counts answered control plane requests.
 	controlRequests *metrics.CounterVec
 
@@ -61,6 +64,8 @@ func newStationMetrics() *stationMetrics {
 			"event deliveries to subscribers per surface", "surface"),
 		shed: metrics.NewCounterVec("forecourt_sim_connections_shed_total",
 			"connections accepted then closed at the per-listener cap, no bytes sent", "listener"),
+		writeDrops: metrics.NewCounterVec("forecourt_sim_write_timeouts_total",
+			"connections closed after a device write timed out, per listener", "listener"),
 		controlRequests: metrics.NewCounterVec("forecourt_sim_control_requests_total",
 			"answered control plane requests", "endpoint", "method", "status"),
 		deviceConnections: metrics.NewGaugeFamily("forecourt_sim_device_connections",
@@ -120,6 +125,7 @@ func (s *Station) metricsText() []byte {
 		s.m.oversizedDropped.Family(),
 		s.m.broadcasts.Family(),
 		s.m.shed.Family(),
+		s.m.writeDrops.Family(),
 		s.m.controlRequests.Family(),
 		s.m.deviceConnections.Family(),
 		s.m.controlInflight.Family(),
@@ -139,6 +145,11 @@ func (m *stationMetrics) broadcast(surface string)  { m.broadcasts.With(surface)
 // shedConn counts one shed connection of a listener.
 func (m *stationMetrics) shedConn(listener string) {
 	m.shed.With(listener).Inc()
+}
+
+// writeDrop counts one connection dropped for a failed write.
+func (m *stationMetrics) writeDrop(listener string) {
+	m.writeDrops.With(listener).Inc()
 }
 
 // shedCount is the shed count of one listener (the tests).

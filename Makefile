@@ -29,7 +29,7 @@ build:
 
 matrix:
 	tar -c --exclude .git --exclude .DS_Store . | \
-	  docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go run ./tools/genmatrix -out /tmp/m.md && cat /tmp/m.md' \
+	  docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go run ./tools/genmatrix -out /tmp/matrix.md && cat /tmp/matrix.md' \
 	  > docs/faithfulness-matrix.md
 
 check:
@@ -39,7 +39,7 @@ check:
 	   go tool cover -func=/tmp/cover.out | tail -1 && \
 	   sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR) && \
 	   go test -race ./... && \
-	   go run ./tools/genmatrix -out /tmp/m.md && diff /tmp/m.md docs/faithfulness-matrix.md && \
+	   go run ./tools/genmatrix -out /tmp/matrix.md && diff /tmp/matrix.md docs/faithfulness-matrix.md && \
 	   CGO_ENABLED=0 go build -o /tmp/fs ./cmd/forecourt-sim && echo CHECK-OK'
 
 clients:

@@ -20,10 +20,6 @@ var allowed = map[string]bool{
 	"description": true, "$schema": true, "$id": true,
 }
 
-// Compile checks that schema uses only supported keywords with
-// well-formed values. It walks $defs, properties and items recursively.
-func Compile(schema map[string]any) error { return compile(schema) }
-
 func compile(schema map[string]any) error {
 	for k, val := range schema {
 		if !allowed[k] {

@@ -157,14 +157,6 @@ func Jitter(r *clock.Rng) int64 { return 666 + int64(r.Intn(41)) - 20 }
 // NozzleID is the machine's nozzle id.
 func (m *Machine) NozzleID() string { return m.nozzleID }
 
-// AuthDue is the absolute due time of the authorisation expiry timer,
-// or -1 when disarmed (snapshot support).
-func (m *Machine) AuthDue() int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.authDue
-}
-
 // State is the current machine state.
 func (m *Machine) State() string {
 	m.mu.Lock()

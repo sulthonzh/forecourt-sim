@@ -102,9 +102,11 @@ a client that misbehaves against the printer cannot touch the
 controller or the control plane; the gauge and fleet controller
 listeners serve one session at a time, and the fcc, dispenser,
 payment and printer listeners cap their live connections at 64, so
-one wedged client cannot starve another
+excess connections are shed at once, and every device-facing
+write carries a five second deadline, so a client that stops
+reading is dropped instead of stalling the event drain
 (`internal/fsc/fsc.go`, `internal/atg/atg.go`,
-`internal/server/server.go`). The plane
+`internal/server/server.go`, `internal/app/app.go`). The plane
 separation is pinned twice: an import guard holds that the device
 and codec packages never import the control plane, the app, the
 metrics or the oplog (`internal/style/style_test.go`), and e2e

@@ -41,7 +41,11 @@ class ControllerClient:
         # broadcasts (every event reaches every connection); queue them
         # and keep waiting for the id that matches the pending request
         while True:
-            line = self._rfile.readline()
+            try:
+                line = self._rfile.readline()
+            except socket.timeout:
+                raise ForecourtError(
+                    "timeout", "no answer within the socket timeout") from None
             if not line:
                 raise ForecourtError("closed", "controller closed the connection")
             resp = Envelope.decode(line)
@@ -66,7 +70,11 @@ class ControllerClient:
         while a request was pending answer first."""
         if self._events:
             return self._events.popleft()
-        line = self._rfile.readline()
+        try:
+            line = self._rfile.readline()
+        except socket.timeout:
+            raise ForecourtError(
+                "timeout", "no answer within the socket timeout") from None
         if not line:
             raise ForecourtError("closed", "controller closed the connection")
         return Envelope.decode(line)

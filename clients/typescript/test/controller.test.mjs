@@ -121,6 +121,33 @@ test("the control client fails fast when the plane never answers", async () => {
   assert.match(failure.message, /timed out after 150 ms/);
 });
 
+test("the controller client applies its deadline to a silent station", async () => {
+  // a station that accepts the connection and then never answers
+  const silent = net.createServer((conn) => {
+    conn.resume();
+  });
+  await new Promise((resolve) => silent.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", silent.address().port, 150);
+  let watchdog;
+  const failure = await Promise.race([
+    client.connect().then(() => client.getStation()).then(
+      () => null,
+      (err) => err,
+    ),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: it applied no deadline")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  client.close();
+  silent.close();
+  assert.ok(failure instanceof ForecourtError, "getStation() must reject when the station never answers");
+  assert.equal(failure.code, "timeout");
+});
+
 test("controller client default deadline is 5000 ms", () => {
   const c = new ControllerClient("127.0.0.1", 1);
   assert.equal(c.timeoutMs, 5000);

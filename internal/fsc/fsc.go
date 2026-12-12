@@ -297,15 +297,6 @@ func (c *Controller) notify(event string) {
 	}
 }
 
-// Serve listens on addr and serves the command line.
-func (c *Controller) Serve(addr string) error {
-	l, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-	return c.ServeOn(l)
-}
-
 // ServeOn accepts connections on l and serves them one at a time: the
 // next connection is handled after the current one closes. It returns
 // when the listener closes.

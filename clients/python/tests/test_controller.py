@@ -79,6 +79,50 @@ class InterleavedServer:
         self.sock.close()
 
 
+class SilentServer:
+    """Accepts the connection and never answers: the deadline must
+    surface as ForecourtError, not a raw socket.timeout."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.conn = None
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        self.conn = conn  # held open, never answered
+
+    def close(self):
+        if self.conn:
+            self.conn.close()
+        self.sock.close()
+
+
+class ClosingServer:
+    """Accepts the connection and closes it at once."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        try:
+            # drain the client's request first: closing a socket
+            # with unread data sends a reset, not a clean end
+            conn.recv(4096)
+        except OSError:
+            pass
+        conn.close()
+        self.sock.close()
+
+
 class TestControllerClient(unittest.TestCase):
     def test_interleaved_event_before_response(self):
         stub = InterleavedServer()
@@ -118,6 +162,21 @@ class TestControllerClient(unittest.TestCase):
             with self.assertRaises(ForecourtError) as ctx:
                 client.request("bogus_thing", {})
             self.assertEqual(ctx.exception.code, "unknown_type")
+
+    def test_timeout_raises_forecourt_error(self):
+        server = SilentServer()
+        self.addCleanup(server.close)
+        with ControllerClient("127.0.0.1", server.port, timeout=0.3) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "timeout")
+
+    def test_closed_connection_raises_forecourt_error(self):
+        server = ClosingServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=1.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "closed")
 
 
 class AuthoriseStubServer:
