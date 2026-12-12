@@ -6,30 +6,50 @@ shell. Every command below was executed against this tree; every
 output is a real capture, cut where marked with `...`.
 
 Where the commands run: the make targets pipe the tree through your
-docker engine (set `ENGINE=<context>` when the default context is not
-yours). The station binary the container builds is linux: run it on a
+docker engine (ENGINE is optional: unset, the targets use your
+current docker context; set `ENGINE=<context>` to pin a different
+one). The station binary the container builds is linux: run it on a
 linux host or inside a container, never expect `./bin/forecourt-sim`
 to execute on a mac. The captures below were taken with the station
-and the probes in one container on the engine; with a local engine
-(Docker Desktop) `make compose-up` publishes every port on your own
-loopback and the probes run from your host shell unchanged.
+and the probes in one container on the engine. `make compose-up`
+publishes five of the seven listeners (controller 17001, dispensers
+17010, payment 17020, printer 17030, control 17100) on the engine
+host's loopback and runs the REAL clock: the manual-clock tasks
+(advance_ms, Tasks 3-5) and the gauge and FSC ports (17040/17050,
+Tasks 7-8) run on the one-container station from the one-container
+pattern below, not the compose station.
 
 The one-container pattern, spelled out (a remote engine needs
 exactly this, because compose publishes on the engine host's
 loopback, not yours):
 
+The bare `docker` commands below run on your CURRENT docker
+context while `make build ENGINE=<context>` runs on the ENGINE
+context: when those differ, the build lands on one engine and the
+copy and exec lines hit another. Keep one engine: pass
+`--context <context>` on every bare docker line here too, or make
+the engine your current context.
+
     docker run -d --name fssim python:3.15-bookworm sleep 3600
     make build ENGINE=<context>
     docker cp bin/forecourt-sim fssim:/bin/forecourt-sim
     docker cp clients/python fssim:/clients
-    docker exec fssim /bin/forecourt-sim station --clock-mode manual \
-      --record /tmp/t.ndjson -fsc-addr auto > /tmp/station.log 2>&1 &
+    docker exec -d fssim sh -c '/bin/forecourt-sim station \
+      --clock-mode manual --record /tmp/t.ndjson -fsc-addr auto \
+      > /tmp/station.log 2>&1'
     docker exec fssim curl -s http://127.0.0.1:17100/healthz
     {"ok":true}
     docker rm -f fssim
 
 Every probe below then runs through `docker exec fssim ...` with the
-paths adjusted (/bin/forecourt-sim, /clients). Stop the station with
+paths adjusted (/bin/forecourt-sim, /clients), and the quoting
+reworked: a single-quoted heredoc script wrapped in
+`docker exec fssim bash -c '...'` breaks on the script's own single
+quotes and the failure reads like a Python NameError. Pipe the
+heredoc into a fixed command instead:
+`docker exec -i fssim bash -c 'cd /clients && PYTHONPATH=. python3 -'`.
+The detached station start above writes its log inside the
+container: `docker exec fssim cat /tmp/station.log`. Stop the station with
 `docker exec fssim pkill -TERM -x forecourt-sim`: the exact-name
 match matters, `pkill -f` would match the exec shell's own command
 line. To observe the station's exit code, supervise it: `docker
@@ -85,8 +105,8 @@ commit it first, or use `make test` for the tree as it stands.
 
 ## Task 2: run the station
 
-Compose (one station, four pumps, three tanks; every port published
-on the engine host's loopback only):
+Compose (one station, four pumps, three tanks; five of the seven
+listeners published on the engine host's loopback only):
 
     make compose-up
     curl -s http://127.0.0.1:17100/healthz
@@ -168,9 +188,16 @@ sequence number.
 Rules the flow encodes: a second sale on the same fuelling point
 needs the `clear` between them; `next_event()` is the
 synchronisation point (events are delivered asynchronously, so read
-the socket to know the fill finished). A preset of kind `none`
+the socket to know the fill finished). Between the authorise and
+the transaction the client also receives `event.fp_state`
+envelopes (every state change reaches every connection); the loop
+above consumes them silently, so they do not appear in the printed
+output. A preset of kind `none`
 fills until the preset runs out, the tank runs dry or you stop: for
-quick tests pick a volume preset.
+quick tests pick a volume preset. The full wire shape of this
+exchange, envelope by envelope including the fp_state broadcasts
+and the transaction record, is
+`contracts/v1/examples/controller-messages.json`.
 
 ## Task 5: take a card payment
 
@@ -382,9 +409,11 @@ Retry-After appear. This is the abuse bound working, not a fault.
 ## Task 15: the clients
 
 Python: `clients/python`, standard library only, copy it into your
-project (README there shows the surface). TypeScript:
+project (README there shows the surface; its 5 s socket
+timeout is the ControllerClient timeout argument).
+TypeScript:
 `clients/typescript`, node >= 22, `npm ci && npm run build`, the
-README documents both clients and their deadlines (5 s on every
+README documents the TypeScript deadlines (5 s on every
 request by default; `timeoutMs` tunes it). Both suites run in
 containers with `make clients`.
 
@@ -423,8 +452,13 @@ to two output files.
   the nozzle went up (`POST /actions {"type":"nozzle_up",...}`) and
   that the clock advances; in manual mode nothing moves until you
   advance it.
-- A second sale on the same point is refused or hangs: the previous
-  transaction was never cleared. `request.clear` between sales.
+- A second sale on the same point never fills: the second authorise
+  is accepted (a mid-fill re-authorise is intended behavior), the
+  fill after the second nozzle_up silently never starts, and the
+  Python client surfaces it as
+  `ForecourtError: timeout: no answer within the socket timeout`
+  after 5 s. The previous transaction was never cleared.
+  `request.clear` between sales.
 - The payment dialog never resolves: `card_inserted` was never sent;
   without it the dialog waits out the 30 s result timeout.
 - `head -c N` hangs on the gauge: frames can be shorter than N
