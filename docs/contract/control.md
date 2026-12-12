@@ -18,7 +18,7 @@ otherwise sits outside every bound) is closed by the read deadline.
 | /healthz | GET | none | {"ok":true} |
 | /station | GET | none | the station document (station.json) |
 | /clock | GET | none | clockState |
-| /clock | POST | clockInput (advance_ms and/or speed) | clockState after the change |
+| /clock | POST | clockInput (advance_ms and/or speed; advance_ms is rejected outside manual clock mode) | clockState after the change |
 | /devices | GET | none | device states: fuelling-point statuses, dispenser status, payment references, printer counters |
 | /actions | POST | action | {"accepted":true} or an error body |
 | /faults | GET | none | the list of faults and their on/off state |

@@ -44,7 +44,8 @@ exit code observable.
   host. The rate limit is an abuse bound, not access control.
 - The station clock: `-clock-mode manual` stands still and advances
   only through the control plane; `real` (the default) follows wall
-  time at `-clock-speed`.
+  time at `-clock-speed` and answers `advance_ms` with 400
+  bad_request (only `speed` is accepted in real mode).
 - Money is integer IDR minor units; volumes are integer
   milli-litres. No floats anywhere on the money path.
 - The same seed produces a byte-identical transcript on the same

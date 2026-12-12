@@ -328,6 +328,75 @@ func TestSpeedUpdateIsRaceFreeAgainstTheWallDriver(t *testing.T) {
 	<-done
 }
 
+// TestClockAdvanceIsRejectedInRealClockMode pins the front-door
+// collision gate: in real clock mode the wall driver owns the clock,
+// so a control-plane advance must be answered with 400 bad_request
+// instead of silently jumping the virtual time (the compose front
+// door runs in real mode; an un-gated advance collides with a
+// running scenario and completes fills mid-tutorial). Speed changes
+// in real mode stay accepted; manual mode keeps advancing.
+func TestClockAdvanceIsRejectedInRealClockMode(t *testing.T) {
+	opts := app.Options{ClockMode: "real", Speed: 1.0, Seed: 2027}
+	opts.Listen = app.Listen{
+		FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+		Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+		Control: "127.0.0.1:0",
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r := st.ControlRouter()
+	_, before := r.Get("/clock")
+	ms := int64(20000)
+	b, err := json.Marshal(contract.ClockInput{AdvanceMS: &ms})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, out := r.Post("/clock", b)
+	if status != 400 {
+		t.Fatalf("advance in real mode: want 400, got %d %v", status, out)
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Error.Code != "bad_request" {
+		t.Fatalf("advance in real mode: want error code bad_request, got %q (%s)", e.Error.Code, body)
+	}
+	_, after := r.Get("/clock")
+	nb := before.(contract.ClockState).Nanos
+	na := after.(contract.ClockState).Nanos
+	if na-nb >= 20*int64(time.Second) {
+		t.Fatalf("the rejected advance must not move the clock: nanos before %d after %d", nb, na)
+	}
+}
+
 // TestTankLowAlarmReachesTheWire drives a sale that drops a tank
 // below 10 percent of capacity and expects one event.alarm with code
 // tank_low on both the dispenser surface and the controller (fcc)
