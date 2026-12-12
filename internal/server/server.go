@@ -18,6 +18,12 @@ import (
 // maxFrame is the frame size cap (1 MiB).
 const maxFrame = 1 << 20
 
+// WriteTimeout bounds every device-facing write: a client that
+// stops reading is dropped (the write fails, the connection
+// closes and the listener's cleanup runs) instead of stalling the
+// broadcaster. Package-level so tests can shorten it.
+var WriteTimeout = 5 * time.Second
+
 // Now stamps the last-resort internal_error frames; the app can leave
 // the default because a deterministic run never produces one.
 var Now = func() string { return time.Now().UTC().Format(contract.TsLayout) }
@@ -89,15 +95,26 @@ type Conn interface {
 }
 
 type tcpConn struct {
-	c  net.Conn
-	mu sync.Mutex
-	id int64
+	c          net.Conn
+	mu         sync.Mutex
+	id         int64
+	onWriteErr func(Conn, error)
 }
 
 func (t *tcpConn) WriteFrame(env contract.Envelope) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return WriteFrame(t.c, env)
+	_ = t.c.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	err := WriteFrame(t.c, env)
+	if err != nil {
+		// drop the client: closing unblocks the read loop, whose
+		// cleanup removes the connection from the listener's set
+		_ = t.c.Close()
+		if t.onWriteErr != nil {
+			t.onWriteErr(t, err)
+		}
+	}
+	return err
 }
 
 func (t *tcpConn) ID() int64 { return t.id }
@@ -168,6 +185,10 @@ const MaxConns = 64
 type Observer struct {
 	OnEnd  func(c Conn, err error)
 	OnShed func(c Conn)
+	// OnWriteErr fires when a write to the connection failed and
+	// the connection was closed for it (a stalled reader past the
+	// write deadline). May be nil.
+	OnWriteErr func(c Conn, err error)
 }
 
 // ServeObserved is Serve with the connection cap and an observer; a
@@ -191,7 +212,7 @@ func ServeObserved(addr string, handler Handler, onConn func(Conn), onDrop func(
 			nextID++
 			id := nextID
 			idMu.Unlock()
-			c := &tcpConn{c: conn, id: id}
+			c := &tcpConn{c: conn, id: id, onWriteErr: o.OnWriteErr}
 			activeMu.Lock()
 			if active >= MaxConns {
 				activeMu.Unlock()
