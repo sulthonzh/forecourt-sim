@@ -47,7 +47,8 @@ exit code observable.
   time at `-clock-speed`.
 - Money is integer IDR minor units; volumes are integer
   milli-litres. No floats anywhere on the money path.
-- The same seed produces a byte-identical transcript.
+- The same seed produces a byte-identical transcript on the same
+  binary; across binaries, prove it with Task 17.
 - SIGINT and SIGTERM stop the station and the recorder proxy
   cleanly; kill -9 or a crash leaves the transcript without its end
   record and replay refuses the file.
@@ -399,6 +400,18 @@ containers with `make clients`.
    `go test ./...` fails the build on them), money in integer minor
    units, volumes in integer milli-litres, the device plane and the
    control plane never share a listener.
+
+## Task 17: prove a binary change kept transcript identity
+
+The same-seed identity holds per binary. When a change touches
+recording or the transcript format, prove the old and new binaries
+agree before shipping it: build both, run each with the same seed and
+the same graceful stop (SIGTERM; it keeps the end record and the
+transcript replayable - the docs wave proved the seed-2027 case with
+kill -9 on both, whose symmetric truncation also matched, but the
+graceful stop is the procedure to teach), and diff the transcripts
+byte for byte. Use the Task 2 station command shape with `-record`
+to two output files.
 
 ## Troubleshooting (every entry below bit someone)
 
