@@ -847,8 +847,9 @@ func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Env
 }
 
 // dispOf resolves the dispenser a request names (fuelling_point,
-// dispenser or nozzle field; only a single-dispenser station answers
-// for any id, a multi-dispenser station requires a known id).
+// dispenser, or nozzle field when no id was given; only a
+// single-dispenser station answers for any id, a multi-dispenser
+// station requires a known id).
 func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
@@ -863,9 +864,10 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	if d := s.dispenser[id]; d != nil {
 		return d
 	}
-	// a nozzle names its fuelling point (get_price and
-	// get_totals payloads carry only the nozzle)
-	if probe.Nozzle != "" {
+	// a nozzle names its fuelling point only when no id was given
+	// (get_price and get_totals payloads carry only the nozzle); an
+	// explicit but unknown id stays not_found
+	if id == "" && probe.Nozzle != "" {
 		for _, m := range s.fps {
 			if m.NozzleID() == probe.Nozzle {
 				return s.dispenser[m.ID()]

@@ -165,4 +165,12 @@ func TestDispenserContractWire(t *testing.T) {
 	if rde.OK || rde.Error == nil || rde.Error.Code != "not_found" {
 		t.Fatalf("unknown dispenser: %+v", rde)
 	}
+
+	// 16. an explicit unknown dispenser id is not overridden by a
+	// valid nozzle field: still not_found (gate round 2 finding 2)
+	resp = disp.request("d16", "request.get_price", map[string]string{"dispenser": "FP9", "nozzle": "FP1.1"})
+	decodeData(t, resp, &rde)
+	if rde.OK || rde.Error == nil || rde.Error.Code != "not_found" {
+		t.Fatalf("unknown dispenser with nozzle: %+v", rde)
+	}
 }
