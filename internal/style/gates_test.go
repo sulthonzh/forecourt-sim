@@ -13,11 +13,12 @@ import (
 // pins drifted to older minors that Renovate never sees, so the local
 // gate and CI tested different Go lines). The test asserts agreement
 // across the sources, not specific versions: a bump must touch every
-// copy at once.
+// copy at once. Comment text is stripped, so a commented-out tag
+// counts as absent.
 func TestToolchainTagsPinned(t *testing.T) {
-	mk := activeLines(readRepoFile(t, "Makefile"))
+	mk := readRepoFile(t, "Makefile")
 	ci := activeLines(readRepoFile(t, ".github/workflows/ci.yml"))
-	df := readRepoFile(t, "Dockerfile")
+	df := activeLines(readRepoFile(t, "Dockerfile"))
 
 	goImg := mustFind(t, mk, `GOIMG \?= (\S+)`)
 	pyImg := mustFind(t, mk, `PYIMG \?= (\S+)`)
@@ -43,29 +44,49 @@ func TestToolchainTagsPinned(t *testing.T) {
 	if tarball != minor {
 		t.Fatalf("ci go tarball 1.x line %s != make go image line %s", tarball, minor)
 	}
-	// The coverage floor must be the same number in both gates.
-	floor := mustFind(t, mk, `COVFLOOR \?= (\S+)`)
-	if !strings.Contains(ci, "check-cover.sh /tmp/cover.out "+floor) {
-		t.Fatalf("the ci.yml coverage floor does not match the Makefile COVFLOOR %s", floor)
-	}
 }
 
-// TestCIGateParity holds the CI go job and make check to the same gate
-// set (audit round 2, finding 9: the job re-implements the recipe
-// inline, so a new gate on one side silently stays off the other).
-// Comment text is stripped before matching, so a step that is
-// commented out counts as absent.
+// TestCIGateParity holds the make check recipe and the CI go job to
+// the same gate set (audit round 2, finding 9: the job re-implements
+// the recipe inline, so a new gate on one side silently stays off the
+// other). Matches are scoped to the check recipe and the go job's
+// steps, never the whole files: the standalone vet, matrix and build
+// targets must not satisfy the parity (gate-review round 1, S1).
 func TestCIGateParity(t *testing.T) {
-	mk := activeLines(readRepoFile(t, "Makefile"))
-	ci := activeLines(readRepoFile(t, ".github/workflows/ci.yml"))
+	mk := readRepoFile(t, "Makefile")
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	check := targetRecipe(t, mk, "check") + "\n"
+	goJob := jobBlock(t, ci, "go") + "\n"
+
 	for _, gate := range []string{
 		"gofmt -l .", "go vet ./...",
 		"go test ./... -coverprofile=/tmp/cover.out",
-		"go test -race ./...", "genmatrix", "go build",
+		"sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR)",
+		"go test -race ./...", "genmatrix",
+		"diff /tmp/m.md docs/faithfulness-matrix.md",
+		"go build",
 	} {
-		if !strings.Contains(mk, gate) || !strings.Contains(ci, gate) {
-			t.Fatalf("gate %q must run in both make check and the CI go job", gate)
+		if !strings.Contains(check, gate) {
+			t.Fatalf("gate %q must run in the make check recipe", gate)
 		}
+	}
+	for _, gate := range []string{
+		"gofmt -l .", "go vet ./...",
+		"go test ./... -coverprofile=/tmp/cover.out",
+		"sh tools/check-cover.sh /tmp/cover.out",
+		"go test -race ./...", "genmatrix",
+		"diff /tmp/matrix.md docs/faithfulness-matrix.md",
+		"go build",
+	} {
+		if !strings.Contains(goJob, gate) {
+			t.Fatalf("gate %q must run in the CI go job", gate)
+		}
+	}
+	// The coverage floor must be the same number in both gates, with
+	// a trailing line boundary so 7 cannot satisfy 78.
+	floor := mustFind(t, mk, `COVFLOOR \?= (\S+)`)
+	if !strings.Contains(goJob, "check-cover.sh /tmp/cover.out "+floor+"\n") {
+		t.Fatalf("the ci go job coverage floor does not match the Makefile COVFLOOR %s", floor)
 	}
 }
 
@@ -99,4 +120,55 @@ func mustFind(t *testing.T, text, pattern string) string {
 		t.Fatalf("pattern %q not found", pattern)
 	}
 	return m[1]
+}
+
+// targetRecipe returns one Makefile target's recipe block: the
+// target line plus the indented lines that follow it, comments
+// stripped. A line at column zero ends the block.
+func targetRecipe(t *testing.T, mk, target string) string {
+	t.Helper()
+	var out []string
+	inTarget := false
+	for _, line := range strings.Split(mk, "\n") {
+		switch {
+		case strings.HasPrefix(line, target+":"):
+			inTarget = true
+			out = append(out, line)
+		case inTarget && (strings.HasPrefix(line, "\t") || strings.HasPrefix(line, " ")):
+			out = append(out, line)
+		case inTarget:
+			inTarget = false
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("target %s not found in the Makefile", target)
+	}
+	return activeLines(strings.Join(out, "\n"))
+}
+
+var jobHeader = regexp.MustCompile(`^  [A-Za-z][A-Za-z0-9_-]*:$`)
+
+// jobBlock returns one CI job's block: from its two-space-indented
+// header line to the next job header, comments stripped.
+func jobBlock(t *testing.T, ci, job string) string {
+	t.Helper()
+	var out []string
+	inJob := false
+	for _, line := range strings.Split(ci, "\n") {
+		if line == "  "+job+":" {
+			inJob = true
+			out = append(out, line)
+			continue
+		}
+		if inJob && jobHeader.MatchString(line) {
+			break
+		}
+		if inJob {
+			out = append(out, line)
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("job %s not found in ci.yml", job)
+	}
+	return activeLines(strings.Join(out, "\n"))
 }
