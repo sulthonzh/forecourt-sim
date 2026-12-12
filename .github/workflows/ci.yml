@@ -100,3 +100,29 @@ jobs:
         env:
           FORECOURT_SIM_ODOO_TEST: "1"
         run: go test -tags integration -run TestOdoo -count=1 -timeout 25m -v ./internal/e2e/
+
+  compose-e2e:
+    # the fork guard skips fork pull requests; the durable control is the
+    # publication procedure in AGENTS.md: the runner registration is
+    # retired before the repository becomes public
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # host-level job: no container stanza on purpose, the legs drive
+    # the engine's own docker (the runner user is in the docker group)
+    runs-on: [self-hosted, Linux, X64, svr1]
+    timeout-minutes: 20
+    # one at a time: the legs claim the default compose ports and the
+    # forecourt-sim project name on the shared engine (the group
+    # serializes CI against CI only; nothing else may run a manual
+    # compose session on the engine while this job runs)
+    concurrency:
+      group: forecourt-compose-e2e
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # the container jobs check out as root into the shared
+          # workspace; a host-level job cannot clean that. Scope this
+          # checkout to a path only this job uses.
+          path: compose-e2e-src
+      - name: Compose front door end-to-end
+        run: sh compose-e2e-src/tools/compose-e2e/run.sh

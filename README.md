@@ -12,13 +12,57 @@ through software that speaks the same contract.
 
 ## Start here
 
-Three commands to a running station (every port publishes on the
-loopback of the engine host only, because the control plane has no
-authentication):
+Prerequisites: docker with the compose plugin, and make. Nothing
+else: no Go, no Python, no Node on the host, the containers carry
+every toolchain. The engine can be local or remote: a remote engine
+is a docker context (below).
+
+Three commands to a running station:
 
     make compose-up
     curl -s http://127.0.0.1:17100/healthz
     make compose-down
+
+`compose-up` builds the image and starts the station. `up -d`
+returns before the station answers (and a cold engine builds the
+image first, which takes minutes): treat healthz as the gate and
+retry it for up to 30 seconds.
+
+    for i in $(seq 30); do curl -sf http://127.0.0.1:17100/healthz && break; sleep 1; done
+
+Where to curl from: every port publishes on the loopback of the
+ENGINE HOST only, because the control plane has no authentication.
+On a local engine that is your loopback. On a remote engine, curl
+on the engine host itself (ssh in and curl, or forward the port);
+the image is built FROM scratch, so there is no shell or curl
+inside the container to exec.
+
+Every make target runs its containers on the docker context named
+by ENGINE. ENGINE is optional: unset, the targets use your current
+docker context. Point it at your engine when the current context is
+something else:
+
+    make compose-up ENGINE=<context>
+
+The station starts scenario-free. The built-in golden scenario arms
+only when you opt in:
+
+    FORECOURT_SIM_SCENARIO=golden make compose-up
+
+Ports: compose publishes five of the seven documented listeners
+(controller 17001, dispensers 17010, payment 17020, printer 17030,
+control 17100), all on the engine host's loopback. The tank gauge
+(17040) and the fleet controller command line (17050) are not part
+of the compose front door: the gauge stays inside the container and
+the FSC listener is off in the compose command. Drive those
+surfaces with the RUNBOOK's one-container pattern.
+
+A stale volume from an older setup: `compose-down` removes the
+volume compose created, but a volume it only adopted (an unlabeled
+leftover) survives it. Remove it once by hand, with the same
+context rule as every docker command:
+
+    docker volume rm forecourt-sim_sim-data
 
 Then follow RUNBOOK.md: every task, the exact command, the output to
 expect, and the troubleshooting list. The map of the system is

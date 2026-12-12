@@ -108,6 +108,9 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed clock input")
 		}
 		if in.AdvanceMS != nil {
+			if s.o.ClockMode != "manual" {
+				return control.StatusBadRequest, control.ErrorBody("bad_request", "advance_ms is only for the manual clock; the real clock follows wall time and only accepts speed changes")
+			}
 			if err := s.clk.Advance(msDuration(*in.AdvanceMS)); err != nil {
 				return s.errBody(err)
 			}

@@ -18,8 +18,10 @@ controller command line (docs/contract/fsc.md).
 - Go 1.23+, standard library only. No third-party imports, no CGO, no
   native dependencies. Adding a dependency means reverting it.
 - Builds and tests run ONLY in containers (docker), never with a host
-  toolchain. The Makefile ENGINE variable selects the docker context;
-  the default is the local context. Pipe the tree in:
+  toolchain. The Makefile ENGINE variable is optional: unset, the
+  targets use the current docker context; set ENGINE=<context> to pin
+  an engine when the current context is not the one you want. Pipe
+  the tree in:
   tar -c --exclude .git . | docker run -i --rm
   golang:1.27-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
   go test ./...'. Use git archive HEAD to verify committed state.
