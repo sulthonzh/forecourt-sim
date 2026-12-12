@@ -119,5 +119,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # the container jobs check out as root into the shared
+          # workspace; a host-level job cannot clean that. Scope this
+          # checkout to a path only this job uses.
+          path: compose-e2e-src
       - name: Compose front door end-to-end
-        run: sh tools/compose-e2e/run.sh
+        run: sh compose-e2e-src/tools/compose-e2e/run.sh
