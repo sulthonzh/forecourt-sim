@@ -172,3 +172,19 @@ func jobBlock(t *testing.T, ci, job string) string {
 	}
 	return activeLines(strings.Join(out, "\n"))
 }
+
+// TestGoTarballChecksummed holds the CI go tarball download to a
+// published checksum (audit round 3, finding 7: the download was
+// version-pinned but integrity-free). The python job must verify
+// the tarball with sha256sum before extracting it.
+func TestGoTarballChecksummed(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	py := jobBlock(t, ci, "python-client") + "\n"
+	tarball := mustFind(t, py, `go(1\.[0-9]+\.[0-9]+)\.linux-amd64\.tar\.gz`)
+	if !strings.Contains(py, "sha256sum -c") {
+		t.Fatalf("the python job must verify the %s tarball with sha256sum -c", tarball)
+	}
+	if !regexp.MustCompile(`[0-9a-f]{64}  /tmp/go\.tgz`).MatchString(py) {
+		t.Fatalf("the python job must pin the %s checksum: 64 hex digits, two spaces, the filename", tarball)
+	}
+}
