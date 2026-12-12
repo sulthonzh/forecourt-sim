@@ -26,7 +26,11 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Unit, style and end-to-end tests
-        run: go test ./... && go test -race ./...
+        run: |
+          go test ./... -coverprofile=/tmp/cover.out
+          go tool cover -func=/tmp/cover.out | tail -1
+          sh tools/check-cover.sh /tmp/cover.out 78
+          go test -race ./...
       - name: Build
         run: CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/forecourt-sim ./cmd/forecourt-sim
       - name: Faithfulness matrix is up to date
@@ -49,7 +53,7 @@ jobs:
       # build the binary and talk to it over loopback
       - name: Live exchange against a real station
         run: |
-          curl -fsSL https://go.dev/dl/go1.25.0.linux-amd64.tar.gz -o /tmp/go.tgz
+          curl -fsSL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
           tar -C /usr/local -xzf /tmp/go.tgz
           export PATH=/usr/local/go/bin:$PATH
           go build -buildvcs=false -o /tmp/forecourt-sim ./cmd/forecourt-sim
@@ -83,6 +87,10 @@ jobs:
     concurrency:
       group: odoo-itest
       cancel-in-progress: false
+    # The test talks to the engine through /var/run/docker.sock
+    # (internal/e2e/odoo_docker_test.go). The runner mounts the socket
+    # into job containers; the Makefile target mounts it explicitly
+    # (Makefile odoo-integration).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Odoo sale reconciliation

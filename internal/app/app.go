@@ -358,6 +358,9 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 				s.rec.frameIn("fcc_in", "fcc", connID, env)
 			}
 		},
+		// OnOut fires at hand-off: before the mute check and the socket
+		// write, so the out counter and the broadcast stay deterministic
+		// (the contract: docs/contract/control.md).
 		OnOut: func(connID int64, env contract.Envelope) {
 			s.fscCtrl.Observe(env)
 			s.m.msgOut("fcc")
@@ -826,7 +829,7 @@ func (s *Station) machineEvent(msgType string, data any) contract.Envelope {
 }
 
 // broadcastDevice delivers one event to every connection of a
-// surface, counting one broadcast per delivery.
+// surface, counting one broadcast per hand-off (before the write).
 func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Envelope) {
 	set.each(func(c server.Conn) {
 		s.m.broadcast(surface)

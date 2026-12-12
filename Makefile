@@ -2,9 +2,10 @@
 # on. The default context is the local engine; set ENGINE=<context>
 # when your docker context is not the default.
 ENGINE ?= default
-GOIMG ?= golang:1.25-bookworm
-PYIMG ?= python:3.12-bookworm
-NODEIMG ?= node:22-bookworm
+GOIMG ?= golang:1.27-bookworm
+PYIMG ?= python:3.15-bookworm
+NODEIMG ?= node:26-bookworm
+COVFLOOR ?= 78
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 
 .PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
@@ -33,7 +34,11 @@ matrix:
 
 check:
 	git archive --format=tar HEAD | docker --context $(ENGINE) run -i --rm $(GOIMG) sh -c \
-	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && go test ./... && go test -race ./... && \
+	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && \
+	   go test ./... -coverprofile=/tmp/cover.out && \
+	   go tool cover -func=/tmp/cover.out | tail -1 && \
+	   sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR) && \
+	   go test -race ./... && \
 	   go run ./tools/genmatrix -out /tmp/m.md && diff /tmp/m.md docs/faithfulness-matrix.md && \
 	   CGO_ENABLED=0 go build -o /tmp/fs ./cmd/forecourt-sim && echo CHECK-OK'
 

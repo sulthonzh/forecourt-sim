@@ -18,7 +18,7 @@ The one-container pattern, spelled out (a remote engine needs
 exactly this, because compose publishes on the engine host's
 loopback, not yours):
 
-    docker run -d --name fssim python:3.12-bookworm sleep 3600
+    docker run -d --name fssim python:3.15-bookworm sleep 3600
     make build ENGINE=<context>
     docker cp bin/forecourt-sim fssim:/bin/forecourt-sim
     docker cp clients/python fssim:/clients
@@ -47,7 +47,8 @@ exit code observable.
   time at `-clock-speed`.
 - Money is integer IDR minor units; volumes are integer
   milli-litres. No floats anywhere on the money path.
-- The same seed produces a byte-identical transcript.
+- The same seed produces a byte-identical transcript on the same
+  binary; across binaries, prove it with Task 17.
 - SIGINT and SIGTERM stop the station and the recorder proxy
   cleanly; kill -9 or a crash leaves the transcript without its end
   record and replay refuses the file.
@@ -74,6 +75,12 @@ runs gofmt, vet, the suite, the race suite, the faithfulness matrix
 diff and the build, and prints `CHECK-OK` on success. The client
 suites run with `make clients` (Python and TypeScript, both in
 containers). Nothing needs a host toolchain.
+
+One distinction to keep straight: `make test`, `make fmt`, `make
+matrix` and `make clients` run against the working tree, while `make
+check`, `make vet` and `make build` pipe `git archive HEAD` and verify
+the last commit. An uncommitted change is invisible to `make check`;
+commit it first, or use `make test` for the tree as it stands.
 
 ## Task 2: run the station
 
@@ -394,6 +401,18 @@ containers with `make clients`.
    units, volumes in integer milli-litres, the device plane and the
    control plane never share a listener.
 
+## Task 17: prove a binary change kept transcript identity
+
+The same-seed identity holds per binary. When a change touches
+recording or the transcript format, prove the old and new binaries
+agree before shipping it: build both, run each with the same seed and
+the same graceful stop (SIGTERM; it keeps the end record and the
+transcript replayable - the docs wave proved the seed-2027 case with
+kill -9 on both, whose symmetric truncation also matched, but the
+graceful stop is the procedure to teach), and diff the transcripts
+byte for byte. Use the Task 2 station command shape with `-record`
+to two output files.
+
 ## Troubleshooting (every entry below bit someone)
 
 - `/dev/tcp` fails in zsh: it is a bash feature. Run `bash -c '...'`.
@@ -424,3 +443,6 @@ containers with `make clients`.
   first differing record of the two runs); if `make check` ever
   fails on it, keep the failure text and re-run once to separate a
   real divergence from a scheduling artifact, then report it.
+- `make check` is green but your change is not being tested: `make
+  check` verifies the commit, not the working tree. Commit first, or
+  run `make test`.

@@ -80,3 +80,13 @@ func TestControlReadHeaderTimeout(t *testing.T) {
 		t.Fatalf("unexpected bytes before close: %q", got)
 	}
 }
+
+// TestControlReadTimeoutDefault pins the shipped default (audit round 2,
+// finding 3): ten seconds, wired into both ReadHeaderTimeout and
+// ReadTimeout. The mechanism test above proves the deadline fires with an
+// injected fast value; this test fails the day the shipped value drifts.
+func TestControlReadTimeoutDefault(t *testing.T) {
+	if controlReadTimeout != 10*time.Second {
+		t.Fatalf("controlReadTimeout default: want 10s, got %s", controlReadTimeout)
+	}
+}
