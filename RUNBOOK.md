@@ -75,6 +75,12 @@ diff and the build, and prints `CHECK-OK` on success. The client
 suites run with `make clients` (Python and TypeScript, both in
 containers). Nothing needs a host toolchain.
 
+One distinction to keep straight: `make test`, `make fmt`, `make
+matrix` and `make clients` run against the working tree, while `make
+check`, `make vet` and `make build` pipe `git archive HEAD` and verify
+the last commit. An uncommitted change is invisible to `make check`;
+commit it first, or use `make test` for the tree as it stands.
+
 ## Task 2: run the station
 
 Compose (one station, four pumps, three tanks; every port published
@@ -424,3 +430,6 @@ containers with `make clients`.
   first differing record of the two runs); if `make check` ever
   fails on it, keep the failure text and re-run once to separate a
   real divergence from a scheduling artifact, then report it.
+- `make check` is green but your change is not being tested: `make
+  check` verifies the commit, not the working tree. Commit first, or
+  run `make test`.
