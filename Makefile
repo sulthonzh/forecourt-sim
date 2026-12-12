@@ -2,9 +2,9 @@
 # on. The default context is the local engine; set ENGINE=<context>
 # when your docker context is not the default.
 ENGINE ?= default
-GOIMG ?= golang:1.25-bookworm
-PYIMG ?= python:3.12-bookworm
-NODEIMG ?= node:22-bookworm
+GOIMG ?= golang:1.27-bookworm
+PYIMG ?= python:3.15-bookworm
+NODEIMG ?= node:26-bookworm
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 
 .PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration

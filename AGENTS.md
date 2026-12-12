@@ -21,7 +21,7 @@ controller command line (docs/contract/fsc.md).
   toolchain. The Makefile ENGINE variable selects the docker context;
   the default is the local context. Pipe the tree in:
   tar -c --exclude .git . | docker run -i --rm
-  golang:1.25-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
+  golang:1.27-bookworm sh -c 'mkdir -p /w && tar -x -C /w && cd /w &&
   go test ./...'. Use git archive HEAD to verify committed state.
 - Test first: see every package's tests red before the implementation
   turns them green. A compile failure counts as red.

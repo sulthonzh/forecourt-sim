@@ -18,7 +18,7 @@ The one-container pattern, spelled out (a remote engine needs
 exactly this, because compose publishes on the engine host's
 loopback, not yours):
 
-    docker run -d --name fssim python:3.12-bookworm sleep 3600
+    docker run -d --name fssim python:3.15-bookworm sleep 3600
     make build ENGINE=<context>
     docker cp bin/forecourt-sim fssim:/bin/forecourt-sim
     docker cp clients/python fssim:/clients
