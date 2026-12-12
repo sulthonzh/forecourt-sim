@@ -16,7 +16,7 @@ import (
 // copy at once. Comment text is stripped, so a commented-out tag
 // counts as absent.
 func TestToolchainTagsPinned(t *testing.T) {
-	mk := readRepoFile(t, "Makefile")
+	mk := activeLines(readRepoFile(t, "Makefile"))
 	ci := activeLines(readRepoFile(t, ".github/workflows/ci.yml"))
 	df := activeLines(readRepoFile(t, "Dockerfile"))
 
@@ -53,7 +53,7 @@ func TestToolchainTagsPinned(t *testing.T) {
 // steps, never the whole files: the standalone vet, matrix and build
 // targets must not satisfy the parity (gate-review round 1, S1).
 func TestCIGateParity(t *testing.T) {
-	mk := readRepoFile(t, "Makefile")
+	mk := activeLines(readRepoFile(t, "Makefile"))
 	ci := readRepoFile(t, ".github/workflows/ci.yml")
 	check := targetRecipe(t, mk, "check") + "\n"
 	goJob := jobBlock(t, ci, "go") + "\n"

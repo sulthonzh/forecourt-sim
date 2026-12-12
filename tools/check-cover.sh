@@ -2,6 +2,10 @@
 # Fails when the total coverage of a profile drops below the floor.
 # Usage: check-cover.sh <coverprofile> <floor percent>
 set -e
+if [ -z "$2" ]; then
+  echo "check-cover: no floor given" >&2
+  exit 1
+fi
 total=$(go tool cover -func="$1" | tail -1 | awk '{print $NF}')
 total=${total%\%}
 if [ -z "$total" ]; then
