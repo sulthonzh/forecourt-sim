@@ -1,10 +1,12 @@
 // HTTP client for the control plane (QA only: no authentication,
 // never expose it beyond the host).
 
+import type { Preset } from "./contract.js";
+
 export interface ClockState {
   now: string;
   nanos: number;
-  mode: string;
+  mode: "real" | "manual";
   speed: number;
   seed: number;
 }
@@ -21,6 +23,48 @@ export interface ControlClientOptions {
    * exchange: connect, headers and body.
    */
   timeoutMs?: number;
+}
+
+// control.json oracleTank
+export interface OracleTank {
+  tank_id: string;
+  opening_ml: number;
+  delivered_ml: number;
+  sold_ml: number;
+  expected_ml: number;
+  gauge_ml: number;
+  variance_ml: number;
+  gauge_ts: string;
+  stale: boolean;
+}
+
+// control.json oracleReport
+export interface OracleReport {
+  tanks: OracleTank[];
+}
+
+// control.json action: the 17-value type enum plus its optional fields
+export type ActionType =
+  | "authorise" | "preset" | "stop" | "lock" | "unlock" | "clear"
+  | "set_price" | "nozzle_up" | "nozzle_down" | "keypad_preset"
+  | "tag_read" | "card_inserted" | "payment_outcome" | "qr_scan"
+  | "delivery" | "fill_zero" | "set_fill_mode";
+
+export interface ActionBody {
+  type: ActionType;
+  fuelling_point?: string;
+  nozzle?: string;
+  user_id?: string;
+  product_id?: string;
+  tank?: string;
+  reference?: string;
+  tag?: string;
+  outcome?: string;
+  mode?: "realtime" | "instant";
+  volume_ml?: number;
+  amount_minor?: number;
+  unit_price_minor?: number;
+  preset?: Preset;
 }
 
 export class ControlClient {
@@ -77,15 +121,15 @@ export class ControlClient {
     return this.call("GET", "/devices");
   }
 
-  oracle(): Promise<{ tanks: unknown[] }> {
+  oracle(): Promise<OracleReport> {
     return this.call("GET", "/oracle");
   }
 
-  action(body: Record<string, unknown>): Promise<{ accepted: boolean }> {
+  action(body: ActionBody): Promise<{ accepted: boolean }> {
     return this.call("POST", "/actions", body);
   }
 
-  setFault(type: string, on: boolean): Promise<{ faults: Record<string, boolean> }> {
+  setFault(type: "fcc_mute" | "printer_offline" | "gauge_stale", on: boolean): Promise<{ faults: Record<string, boolean> }> {
     return this.call("POST", "/faults", { type, on });
   }
 

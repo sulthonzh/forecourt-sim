@@ -1,5 +1,13 @@
 import { Socket } from "node:net";
-import type { Envelope, Preset, ResponseData, StationDocument } from "./contract.js";
+import type {
+  AcceptedResult,
+  ControllerEvent,
+  Envelope,
+  Preset,
+  ResponseData,
+  StationDocument,
+  TotalsResult,
+} from "./contract.js";
 
 export class ForecourtError extends Error {
   readonly code: string;
@@ -21,7 +29,7 @@ export class ControllerClient {
   private nextId = 1;
   private connected = false;
   private readonly pending = new Map<string, (r: Envelope) => void>();
-  private readonly listeners: ((env: Envelope) => void)[] = [];
+  private readonly listeners: ((env: ControllerEvent) => void)[] = [];
   private readonly errorHandlers: ((err: unknown) => void)[] = [];
 
   constructor(private readonly host: string, private readonly port: number,
@@ -87,11 +95,15 @@ export class ControllerClient {
     this.socket.destroy();
   }
 
-  onEvent(handler: (env: Envelope) => void): void {
+  onEvent(handler: (env: ControllerEvent) => void): () => void {
     if (!this.connected) {
       throw new ForecourtError("closed", "the client is not connected");
     }
     this.listeners.push(handler);
+    return () => {
+      const i = this.listeners.indexOf(handler);
+      if (i !== -1) this.listeners.splice(i, 1);
+    };
   }
 
   // Register a sink for out-of-band failures: malformed frames and
@@ -154,7 +166,10 @@ export class ControllerClient {
         // leaked into the event stream)
         for (const l of this.listeners) {
           try {
-            l(env);
+            // the socket boundary cast: everything that reaches the
+            // listeners is event-shaped (responses settled pending
+            // above)
+            l(env as ControllerEvent);
           } catch (err) {
             this.raiseError(err);
           }
@@ -163,7 +178,7 @@ export class ControllerClient {
     }
   }
 
-  request<D>(method: string, data: Record<string, unknown> = {}): Promise<D> {
+  request<D = Record<string, unknown>>(method: string, data: Record<string, unknown> = {}): Promise<D> {
     if (!this.connected) {
       return Promise.reject(new ForecourtError("closed", "the client is not connected"));
     }
@@ -192,29 +207,29 @@ export class ControllerClient {
   }
 
   authorise(fuellingPoint: string, userId?: string, preset: Preset = { kind: "none" },
-            nozzle?: string): Promise<object> {
+            nozzle?: string): Promise<AcceptedResult> {
     const data: Record<string, unknown> =
       { fuelling_point: fuellingPoint, preset };
     // the id schema requires minLength 1; an absent user id is
     // omitted, never sent as an empty string
     if (userId) data.user_id = userId;
     if (nozzle !== undefined) data.nozzle = nozzle;
-    return this.request("authorise", data);
+    return this.request<AcceptedResult>("authorise", data);
   }
 
-  stop(fuellingPoint: string): Promise<object> {
-    return this.request("stop", { fuelling_point: fuellingPoint });
+  stop(fuellingPoint: string): Promise<AcceptedResult> {
+    return this.request<AcceptedResult>("stop", { fuelling_point: fuellingPoint });
   }
 
-  clear(fuellingPoint: string): Promise<object> {
-    return this.request("clear", { fuelling_point: fuellingPoint });
+  clear(fuellingPoint: string): Promise<AcceptedResult> {
+    return this.request<AcceptedResult>("clear", { fuelling_point: fuellingPoint });
   }
 
-  setPrice(productId: string, unitPriceMinor: number): Promise<object> {
-    return this.request("set_price", { product_id: productId, unit_price_minor: unitPriceMinor });
+  setPrice(productId: string, unitPriceMinor: number): Promise<AcceptedResult> {
+    return this.request<AcceptedResult>("set_price", { product_id: productId, unit_price_minor: unitPriceMinor });
   }
 
-  totals(nozzle: string): Promise<{ nozzle: string; volume_total_ml: number; amount_total_minor: number }> {
-    return this.request("get_totals", { nozzle });
+  totals(nozzle: string): Promise<TotalsResult> {
+    return this.request<TotalsResult>("get_totals", { nozzle });
   }
 }

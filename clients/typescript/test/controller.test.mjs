@@ -383,3 +383,49 @@ test("connect to a port with no listener fails fast with a typed closed error", 
   assert.equal(failure.code, "closed");
   client.close();
 });
+
+test("onEvent returns an unsubscribe that stops the handler", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        conn.write(JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result: { station_id: "stn-01" } },
+        }) + "\n");
+        conn.write(JSON.stringify({
+          v: 1, type: "event.alarm", seq: 1, ts: "2027-01-01T00:00:02.000Z",
+          data: { code: "tank_low", severity: "warning" },
+        }) + "\n");
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  const a = [];
+  const b = [];
+  const offA = client.onEvent((env) => a.push(env));
+  client.onEvent((env) => b.push(env));
+  try {
+    await client.getStation();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(a.length, 1);
+    assert.equal(b.length, 1);
+    offA();
+    const station = await client.getStation();
+    assert.equal(station.station_id, "stn-01");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(a.length, 1, "the unsubscribed handler saw no further events");
+    assert.equal(b.length, 2);
+  } finally {
+    client.close();
+    server.close();
+  }
+});
