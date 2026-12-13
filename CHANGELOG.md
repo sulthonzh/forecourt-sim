@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to forecourt-sim are documented in this file.
+The format follows Keep a Changelog; the product version is the git
+tag, stamped into the binary and reported by /healthz and --version
+(the policy: docs/contract/versioning.md).
+
+## [Unreleased]
+
+The private-development period, in the order the waves landed:
+
+- Added: the conformance wave: the wire contract v1 frozen under
+  contracts/v1/ and the generated faithfulness matrix as a CI gate.
+- Added: the semantics wave: the surface behaviors closed and pinned
+  by the oracle report, the recording proxy and replay equality.
+- Added: the SDK hardening wave: the Python and TypeScript clients
+  hardened to the frozen schemas with typed errors, deadlines and
+  frame guards.
+- Added: the release train: the product version stamped at link time,
+  the goreleaser archives with checksums, the tag-triggered release
+  workflow with the artifact-execution smoke, the gitleaks
+  full-history job and the CI-as-product legs.
+
+<!-- v0.1.0 is cut at the publication flip (the founder's action):
+     this section is renamed to [0.1.0] with its date then. -->
