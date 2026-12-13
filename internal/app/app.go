@@ -751,13 +751,20 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	}
 	if env.V != 1 {
 		s.m.msgOut("dispenser")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", c.ID(), resp)
+		}
+		_ = c.WriteFrame(resp)
 		return
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("dispenser")
 		// verbatim re-send: the stored envelope carries the stamp
 		// the first answer got (fcc canonical: no re-stamp)
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", c.ID(), stored)
+		}
 		_ = c.WriteFrame(stored)
 		return
 	}
@@ -770,10 +777,10 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("dispenser")
-	_ = c.WriteFrame(resp)
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
+	_ = c.WriteFrame(resp)
 	for i := range events {
 		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
 		if s.rec != nil {
@@ -790,13 +797,20 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	}
 	if env.V != 1 {
 		s.m.msgOut("payment")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", c.ID(), resp)
+		}
+		_ = c.WriteFrame(resp)
 		return
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("payment")
 		// verbatim re-send: the stored envelope carries the stamp
 		// the first answer got (fcc canonical: no re-stamp)
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", c.ID(), stored)
+		}
 		_ = c.WriteFrame(stored)
 		return
 	}
@@ -809,10 +823,10 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("payment")
-	_ = c.WriteFrame(resp)
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
+	_ = c.WriteFrame(resp)
 	for i := range events {
 		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
 		if s.rec != nil {
