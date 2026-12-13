@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # tag pushes are same-repo events: a fork cannot create a tag on
+    # this repository, so the pull-request fork guard does not apply.
+    # host-level job: no container stanza on purpose, the legs drive
+    # the engine's own docker and the runner host's make, git and
+    # curl (the runner user is in the docker group).
+    runs-on: [self-hosted, Linux, X64, svr1]
+    timeout-minutes: 30
+    # one release at a time on the engine, like compose-e2e
+    concurrency:
+      group: forecourt-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # full history: goreleaser resolves the tag against it and
+          # the gate archives HEAD. The checkout is scoped to a path
+          # only this job uses: the container jobs check out as root
+          # into the shared workspace and a host-level job cannot
+          # clean that.
+          fetch-depth: 0
+          path: release-src
+      - name: Gate
+        run: make -C release-src check
+      - name: Goreleaser draft release
+        working-directory: release-src
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            -e GITHUB_TOKEN \
+            -e GITHUB_REPOSITORY \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0=/src \
+            goreleaser/goreleaser:v2.20.6@sha256:d4d1e5744d5ed2f38675993904e5b9b62331aa00574d1f42900db0bcc6274778 \
+            release --clean --timeout 60m
+      - name: Artifact-execution smoke
+        working-directory: release-src
+        run: |
+          set -eu
+          VER="${GITHUB_REF_NAME#v}"
+          docker build --build-arg VERSION="$VER" -t "forecourt-sim:smoke-${GITHUB_RUN_ID}" .
+          cid=$(docker run -d --rm -p 127.0.0.1:17910:17910 "forecourt-sim:smoke-${GITHUB_RUN_ID}" \
+            station --fcc-addr 127.0.0.1:17001 --dispenser-addr 127.0.0.1:17010 \
+            --payment-addr 127.0.0.1:17020 --printer-addr 127.0.0.1:17030 \
+            --control-addr 0.0.0.0:17910 --atg-addr "" \
+            --record /data/transcript.ndjson --data /data)
+          tmpbin=$(mktemp -d)
+          trap 'docker rm -f "$cid" 2>/dev/null || true; rm -rf "$tmpbin"; docker rmi "forecourt-sim:smoke-${GITHUB_RUN_ID}" 2>/dev/null || true' EXIT
+          body=""
+          for i in $(seq 30); do
+            if body=$(curl -fsS "http://127.0.0.1:17910/healthz" 2>/dev/null); then
+              break
+            fi
+            sleep 1
+          done
+          test -n "$body" || { echo "the healthz endpoint never answered"; exit 1; }
+          echo "healthz: $body"
+          echo "$body" | grep -F '"ok":true' >/dev/null
+          echo "$body" | grep -F "\"version\":\"$VER\"" >/dev/null
+          tar -xzf "dist/forecourt-sim_${VER}_linux_amd64.tar.gz" -C "$tmpbin"
+          got=$("$tmpbin/forecourt-sim" --version)
+          echo "binary --version: $got"
+          test "$got" = "$VER"
+      - name: Clean the root-owned dist
+        if: always()
+        working-directory: release-src
+        run: |
+          # goreleaser's container writes dist/ as root inside the
+          # checkout path; the runner user cannot remove it, so a
+          # retry or the real v0.1.0 tag run would fail
+          # actions/checkout with EACCES. Remove it from inside a
+          # root container instead.
+          docker run --rm -v "$PWD:/src" --entrypoint sh \
+            goreleaser/goreleaser:v2.20.6@sha256:d4d1e5744d5ed2f38675993904e5b9b62331aa00574d1f42900db0bcc6274778 \
+            -c "rm -rf /src/dist"

@@ -1,7 +1,11 @@
 FROM golang:1.27-bookworm AS build
 WORKDIR /src
+# VERSION is the product version the release train stamps in: the
+# tag without its leading v. Unstamped builds (compose up --build)
+# report dev.
+ARG VERSION=dev
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/forecourt-sim ./cmd/forecourt-sim \
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/sulthonzh/forecourt-sim/internal/version.Value=${VERSION}" -o /out/forecourt-sim ./cmd/forecourt-sim \
     && mkdir -p /out/data && chown -R 65534:65534 /out
 
 FROM scratch

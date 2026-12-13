@@ -1,0 +1,39 @@
+# The release train: cross-compiled static binaries, tar.gz archives
+# that bundle the full integration surface, checksums, and a draft
+# release per tag. The tag is the product version (the versioning
+# policy: docs/contract/versioning.md).
+version: 2
+
+project_name: forecourt-sim
+
+builds:
+  - id: forecourt-sim
+    main: ./cmd/forecourt-sim
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/sulthonzh/forecourt-sim/internal/version.Value={{.Version}}
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - contracts/v1/
+      - profiles/
+
+checksum:
+  name_template: "checksums.txt"
+
+release:
+  draft: true
