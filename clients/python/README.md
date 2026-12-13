@@ -93,3 +93,15 @@ station.
 A client instance holds one buffered reader and one event queue and
 takes no lock: it is not thread-safe. Use each client from a single
 thread.
+
+## Multiple connections
+
+The station broadcasts every event to every controller connection: a
+second client sees your fuelling points' events too, and you see
+theirs. A multi-lane POS must filter by fuelling_point (price-changed
+and alarm events carry no fuelling_point and do not pass the filter):
+
+    while True:
+        env = pos.next_event()
+        if env.data and env.data.get("fuelling_point") == "FP1":
+            handle(env)

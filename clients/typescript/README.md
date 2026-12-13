@@ -93,3 +93,16 @@ Two station behaviors are easy to misread:
 
 The suite runs a stub controller over a real socket and a silent
 server that must be abandoned by the deadline.
+
+## Multiple connections
+
+The station broadcasts every event to every controller connection: a
+second client sees your fuelling points' events too, and you see
+theirs. A multi-lane POS must filter by fuelling_point (price-changed
+and alarm events carry no fuelling_point and do not pass the filter):
+
+    pos.onEvent((env) => {
+      if (env.data && env.data.fuelling_point === "FP1") {
+        handle(env);
+      }
+    });
