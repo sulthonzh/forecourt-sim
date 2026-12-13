@@ -1,0 +1,43 @@
+package style_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestBuildvcsEverywhere pins build provenance to policy (round 4,
+// finding B7): the Makefile build target, the CI go job's build step
+// and the Dockerfile build stage must all pass -buildvcs=false, so
+// the make binary, the CI binary and the image binary agree on
+// stamping by policy, not by accident (.dockerignore hides .git from
+// the image build, so without the flag the image binary's VCS stamp
+// would depend on whatever the build context happens to contain).
+// Sites are checked tightly, not whole-file: comments are stripped
+// with the activeLines helper, the Makefile arm reads only the build
+// target's recipe (targetRecipe) and the ci.yml arm only the go
+// job's block (jobBlock), so a stray mention in a comment or another
+// target cannot satisfy the pin. Every active line carrying a
+// "go build" invocation must carry the flag. (The helpers already
+// jobBlock and activeLines.) The activeLines helper takes the scoped
+// text and returns the comment-stripped text (a string), so the
+// check splits it on newlines; a block with zero go-build lines
+// fails the seen guard rather than passing vacuously.
+func TestBuildvcsEverywhere(t *testing.T) {
+	check := func(file, why, scoped string) {
+		seen := false
+		for _, line := range strings.Split(activeLines(scoped), "\n") {
+			if strings.Contains(line, "go build") {
+				seen = true
+				if !strings.Contains(line, "-buildvcs=false") {
+					t.Fatalf("%s (%s) must pass -buildvcs=false like the other two build sites: %s", file, why, line)
+				}
+			}
+		}
+		if !seen {
+			t.Fatalf("%s (%s): no go build invocation found in the scoped lines", file, why)
+		}
+	}
+	check("Makefile", "the build target", targetRecipe(t, readRepoFile(t, "Makefile"), "build"))
+	check(".github/workflows/ci.yml", "the go job's build step", jobBlock(t, readRepoFile(t, ".github/workflows/ci.yml"), "go"))
+	check("Dockerfile", "the image build stage", readRepoFile(t, "Dockerfile"))
+}
