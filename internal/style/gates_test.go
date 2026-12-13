@@ -36,11 +36,15 @@ func TestToolchainTagsPinned(t *testing.T) {
 
 	// full-line matches: a shorter prefix tag must not satisfy a
 	// longer one (round 3, hardening note a: golang:1.27 used to
-	// satisfy golang:1.27-bookworm)
+	// satisfy golang:1.27-bookworm). The go job declares its
+	// container in map form (it needs the cache volume options), so
+	// the image line is the match there; the other jobs keep the
+	// plain string form.
 	containerLines := func(img string) int {
 		n := 0
 		for _, line := range strings.Split(ci, "\n") {
-			if strings.TrimSpace(line) == "container: "+img {
+			switch strings.TrimSpace(line) {
+			case "container: " + img, "image: " + img:
 				n++
 			}
 		}
