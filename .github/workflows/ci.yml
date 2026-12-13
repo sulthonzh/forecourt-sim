@@ -162,10 +162,21 @@ jobs:
         run: gitleaks detect --source . --redact -v
 
   odoo-integration:
-    # the fork guard skips fork pull requests; the durable control is the
-    # publication procedure in AGENTS.md: the runner registration is
-    # retired before the repository becomes public
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # The odoo integration stays self-hosted through the publication
+    # flip: hosted runners never mount /var/run/docker.sock into job
+    # containers, so the runner switch (the AGENTS.md publication
+    # procedure) must not move this job to ubuntu-latest; it moves
+    # the other jobs only. The vars guard below is the flip-safe
+    # skip: setting the repository Actions variable
+    # odoo_integration_disabled to true makes the job skip during
+    # planning (never queued on a retired runner, never run on a
+    # hosted one); unset, the job runs on the engine runner as
+    # always. The flip procedure documents that one variable.
+    # The second clause is the fork guard: it skips fork pull
+    # requests; the durable control is the publication procedure in
+    # AGENTS.md: the runner registration is retired before the
+    # repository becomes public.
+    if: vars.odoo_integration_disabled != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.27-bookworm
     timeout-minutes: 30
