@@ -258,12 +258,67 @@ func TestMessageExamples(t *testing.T) {
 				requestType[id] = tp
 			}
 		}
+		// wave 2a: the surface schema this file speaks (its
+		// per-surface envelope and its requestTypes members),
+		// plus the responses that answer the documented
+		// negative exchanges (ok false with unknown_type or
+		// unsupported_version: the step-9 error journeys)
+		schemaFile, envDef, reqTypes := surfaceOf(t, name)
+		negativeAnswer := map[string]string{}
+		for _, el := range elements {
+			if tp, _ := el["type"].(string); tp == "response" {
+				data, _ := el["data"].(map[string]any)
+				if okFlag, _ := data["ok"].(bool); !okFlag {
+					errObj, _ := data["error"].(map[string]any)
+					code, _ := errObj["code"].(string)
+					if code == "unknown_type" || code == "unsupported_version" {
+						id, _ := el["id"].(string)
+						if id != "" {
+							negativeAnswer[id] = code
+						}
+					}
+				}
+			}
+		}
 		for i, el := range elements {
 			where := fmt.Sprintf("%s[%d]", e.Name(), i)
 			tp, _ := el["type"].(string)
-			// 1: the whole element validates as an envelope
-			errs := set.ValidateAt("common.json#/$defs/envelope", el)
-			if len(errs) != 0 {
+			// 1: the whole element validates as its surface's
+			// envelope. One documented exception, the wave-2a
+			// negative exchanges: an off-vocabulary request is
+			// allowed exactly when the response with the same
+			// id answers it - a well formed request envelope
+			// whose type another surface owns with unknown_type,
+			// a request carrying v != 1 with unsupported_version.
+			// The version field is the exchange's subject, so a
+			// v != 1 record is still validated field by field
+			// against requestEnvelope with v coerced to 1: a
+			// malformed negative exchange fails here instead
+			// of sailing through the exception.
+			negCode := ""
+			if strings.HasPrefix(tp, "request.") {
+				if vv, _ := el["v"].(float64); vv != 1 {
+					negCode = "unsupported_version"
+					probe := map[string]any{}
+					for k, val := range el {
+						probe[k] = val
+					}
+					probe["v"] = float64(1)
+					if errs := set.ValidateAt("common.json#/$defs/requestEnvelope", probe); len(errs) != 0 {
+						t.Fatalf("%s (%s): unsupported-version exchange request is otherwise malformed: %s", where, tp, strings.Join(errs, "; "))
+					}
+				} else if !reqTypes[tp] {
+					if len(set.ValidateAt("common.json#/$defs/requestEnvelope", el)) == 0 {
+						negCode = "unknown_type"
+					}
+				}
+			}
+			if negCode != "" {
+				id, _ := el["id"].(string)
+				if id == "" || negativeAnswer[id] != negCode {
+					t.Fatalf("%s (%s): off-vocabulary request must be answered by the %s response with the same id", where, tp, negCode)
+				}
+			} else if errs := set.ValidateAt(schemaFile+"#/$defs/"+envDef, el); len(errs) != 0 {
 				t.Fatalf("%s (%s): envelope: %s", where, tp, strings.Join(errs, "; "))
 			}
 			// 2: data validates against the dispatched def

@@ -21,17 +21,6 @@
       "type": "object", "additionalProperties": false, "required": ["ok"],
       "properties": {"ok": {"type": "boolean"}, "result": {"type": "object"}, "error": {"$ref": "#/$defs/error"}}
     },
-    "envelope": {
-      "type": "object", "additionalProperties": false, "required": ["v", "type", "ts"],
-      "properties": {
-        "v": {"$ref": "#/$defs/version"},
-        "type": {"$ref": "#/$defs/msgType"},
-        "id": {"$ref": "#/$defs/requestId"},
-        "seq": {"$ref": "#/$defs/seq"},
-        "ts": {"$ref": "#/$defs/ts"},
-        "data": {"type": "object"}
-      }
-    },
     "requestEnvelope": {
       "type": "object", "additionalProperties": false, "required": ["v", "type", "id", "ts"],
       "properties": {
