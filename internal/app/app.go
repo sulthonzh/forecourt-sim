@@ -751,7 +751,9 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("dispenser")
-		_ = c.WriteFrame(s.stamp(&stored))
+		// verbatim re-send: the stored envelope carries the stamp
+		// the first answer got (fcc canonical: no re-stamp)
+		_ = c.WriteFrame(stored)
 		return
 	}
 	if env.V != 1 {
@@ -763,9 +765,12 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	if respErrorCode(resp) == "unknown_type" {
 		s.m.unknownCmd("dispenser")
 	}
+	// stamp before store: the memory holds the exact bytes the wire
+	// saw, so a duplicate re-sends them unchanged
+	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("dispenser")
-	_ = c.WriteFrame(s.stamp(&resp))
+	_ = c.WriteFrame(resp)
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
@@ -785,7 +790,9 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("payment")
-		_ = c.WriteFrame(s.stamp(&stored))
+		// verbatim re-send: the stored envelope carries the stamp
+		// the first answer got (fcc canonical: no re-stamp)
+		_ = c.WriteFrame(stored)
 		return
 	}
 	if env.V != 1 {
@@ -797,9 +804,12 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	if respErrorCode(resp) == "unknown_type" {
 		s.m.unknownCmd("payment")
 	}
+	// stamp before store: the memory holds the exact bytes the wire
+	// saw, so a duplicate re-sends them unchanged
+	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("payment")
-	_ = c.WriteFrame(s.stamp(&resp))
+	_ = c.WriteFrame(resp)
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
