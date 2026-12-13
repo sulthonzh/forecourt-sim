@@ -38,6 +38,15 @@ virtual time. Errors raise `ForecourtError` with the wire error code.
 Requests time out after 5 seconds (`new ControllerClient(host, port,
 timeoutMs)`).
 
+There is no reconnect by design: when the socket closes (the station
+restarts, the network drops) every pending request rejects at once
+with `ForecourtError` code `closed` and `onError` handlers hear the
+same error. Create a new `ControllerClient` and `connect()` again.
+Calling `request()` or `onEvent()` on a closed or never-connected
+client raises `closed` as well, and `connect()` itself carries the
+same deadline as the requests. A late response that matches no
+pending request is dropped: it never leaks into the event stream.
+
 Control plane (HTTP, QA only, no authentication, loopback):
 
     import { ControlClient } from "./dist/index.js";

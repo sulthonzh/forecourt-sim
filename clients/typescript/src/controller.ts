@@ -19,6 +19,7 @@ export class ControllerClient {
   private readonly socket: Socket;
   private buffer = "";
   private nextId = 1;
+  private connected = false;
   private readonly pending = new Map<string, (r: Envelope) => void>();
   private readonly listeners: ((env: Envelope) => void)[] = [];
   private readonly errorHandlers: ((err: unknown) => void)[] = [];
@@ -28,20 +29,68 @@ export class ControllerClient {
     this.socket = new Socket();
     this.socket.setEncoding("utf8");
     this.socket.on("data", (chunk: string) => this.onData(chunk));
+    // a socket error or a close settles every pending request as
+    // "closed" and notifies onError: a dead wire is never misread as
+    // a slow station
+    this.socket.on("error", (err: Error) => this.onSocketDown(`socket error: ${err.message}`));
+    this.socket.on("close", () => this.onSocketDown("the station closed the connection"));
   }
 
   connect(): Promise<void> {
+    if (this.connected) return Promise.resolve();
+    if (this.socket.destroyed) {
+      return Promise.reject(new ForecourtError("closed", "the socket is destroyed; create a new ControllerClient"));
+    }
     return new Promise((resolve, reject) => {
-      this.socket.once("error", reject);
-      this.socket.connect(this.port, this.host, () => resolve());
+      let settled = false;
+      const onConnect = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        this.connected = true;
+        resolve();
+      };
+      const onClose = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new ForecourtError("closed", "the socket closed before connect completed"));
+      };
+      const onError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new ForecourtError("closed", `socket error: ${err.message}`));
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        this.socket.destroy();
+        reject(new ForecourtError("timeout", `connect did not complete within ${this.timeoutMs} ms`));
+      }, this.timeoutMs);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.socket.off("connect", onConnect);
+        this.socket.off("close", onClose);
+        this.socket.off("error", onError);
+      };
+      this.socket.once("connect", onConnect);
+      this.socket.once("close", onClose);
+      this.socket.once("error", onError);
+      this.socket.connect(this.port, this.host);
     });
   }
 
   close(): void {
+    this.connected = false;
     this.socket.destroy();
   }
 
   onEvent(handler: (env: Envelope) => void): void {
+    if (!this.connected) {
+      throw new ForecourtError("closed", "the client is not connected");
+    }
     this.listeners.push(handler);
   }
 
@@ -61,6 +110,21 @@ export class ControllerClient {
         // an error handler that throws must not take the client down
       }
     }
+  }
+
+  private onSocketDown(reason: string): void {
+    this.connected = false;
+    const err = new ForecourtError("closed", reason);
+    // settle the pending requests first so awaiting consumers fail
+    // fast instead of waiting out their deadlines
+    for (const [id, settle] of this.pending) {
+      this.pending.delete(id);
+      settle({
+        v: 1, type: "response", ts: nowTs(),
+        data: { ok: false, error: { code: err.code, message: err.message } },
+      });
+    }
+    this.raiseError(err);
   }
 
   private onData(chunk: string): void {
@@ -100,6 +164,9 @@ export class ControllerClient {
   }
 
   request<D>(method: string, data: Record<string, unknown> = {}): Promise<D> {
+    if (!this.connected) {
+      return Promise.reject(new ForecourtError("closed", "the client is not connected"));
+    }
     const id = String(this.nextId++);
     return new Promise<D>((resolve, reject) => {
       const timer = setTimeout(() => {

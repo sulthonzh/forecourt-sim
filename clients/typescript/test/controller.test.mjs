@@ -299,3 +299,87 @@ test("a throwing listener is routed to onError and the other listeners still run
     server.close();
   }
 });
+
+test("a station that destroys the socket mid-request fails the request fast as closed", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    // destroy as soon as the request arrives: the connection is
+    // accepted and the request drained first, so the client sees a
+    // clean close, never a reset race
+    conn.on("data", () => conn.destroy());
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  const pendingRequest = client.getStation().then(
+    () => null,
+    (err) => err,
+  );
+  let watchdog;
+  const failure = await Promise.race([
+    pendingRequest,
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: the close was not routed to pending requests")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  assert.ok(failure instanceof ForecourtError, "getStation() must reject when the station destroys the socket");
+  assert.equal(failure.code, "closed");
+  assert.notEqual(failure.code, "timeout");
+  assert.ok(errors.length >= 1, "onError must hear the close");
+  client.close();
+  server.close();
+});
+
+test("request and onEvent on a closed client fail fast as closed", async () => {
+  const server = net.createServer((conn) => conn.resume());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  client.close();
+  await assert.rejects(
+    () => client.getStation(),
+    (err) => err instanceof ForecourtError && err.code === "closed",
+  );
+  await assert.rejects(
+    () => client.request("get_totals", { nozzle: "FP1.1" }),
+    (err) => err instanceof ForecourtError && err.code === "closed",
+  );
+  assert.throws(
+    () => client.onEvent(() => {}),
+    (err) => err instanceof ForecourtError && err.code === "closed",
+  );
+  server.close();
+});
+
+test("connect to a port with no listener fails fast with a typed closed error", async () => {
+  // CI-safe connect-deadline probe (the brief's option 1, chosen and
+  // stated): the deadline cannot be made to fire on a runner without
+  // a network fault injector, so this pins the deterministic half -
+  // the failure is fast (watchdog) and typed, never a raw Error and
+  // never a hang. Port 1 has no listener in the container (the same
+  // precedent as the defaults test).
+  const client = new ControllerClient("127.0.0.1", 1);
+  let watchdog;
+  const failure = await Promise.race([
+    client.connect().then(
+      () => null,
+      (err) => err,
+    ),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: connect failure was not routed")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  assert.ok(failure instanceof ForecourtError, "connect failure must be a ForecourtError");
+  assert.equal(failure.code, "closed");
+  client.close();
+});
