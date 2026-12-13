@@ -1,5 +1,11 @@
 import json
+import socket
+import urllib.error
 import urllib.request
+
+from .types import ForecourtError
+
+_SNIPPET = 200
 
 
 class ControlClient:
@@ -13,8 +19,37 @@ class ControlClient:
         data = None if body is None else json.dumps(body).encode("utf-8")
         req = urllib.request.Request(self._base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            # read the whole body first: slicing before json.loads
+            # would truncate a long contract body into the fallback
+            raw = err.read(65536).decode("utf-8", errors="replace")
+            try:
+                obj = json.loads(raw)
+                code = obj["error"]["code"]
+                message = obj["error"]["message"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                raise ForecourtError(f"http_{err.code}",
+                                     raw[:_SNIPPET] or "no body") from None
+            raise ForecourtError(code, message) from None
+        except socket.timeout:
+            raise ForecourtError(
+                "timeout",
+                f"control request {method} {path} timed out") from None
+        except urllib.error.URLError as err:
+            # a read timeout some stdlib versions wrap into URLError is
+            # still the deadline firing, not a connection failure
+            if isinstance(err.reason, socket.timeout):
+                raise ForecourtError(
+                    "timeout",
+                    f"control request {method} {path} timed out") from None
+            raise ForecourtError("network", str(err.reason)) from None
+        except OSError as err:
+            # a connection the station closed without an answer (its
+            # read deadline or its shed) is a network failure too
+            raise ForecourtError("network", str(err)) from None
 
     def health(self) -> dict: return self._call("GET", "/healthz")
     def clock(self) -> dict: return self._call("GET", "/clock")

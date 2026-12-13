@@ -25,7 +25,13 @@ client has zero dependencies.)
     print(control.oracle())
 
 Every request envelope carries `ts` (the schema requires it on every
-envelope); the client sends its own wall clock in UTC. Errors raise
-`ForecourtError` with the wire error code. The control plane is QA
-only: it has no authentication and must never be exposed beyond the
-host.
+envelope); the client sends its own wall clock in UTC. Controller
+errors raise `ForecourtError` with the wire error code: a response
+with `ok: false` carries the body's error code, an unanswered request
+the `timeout` code and a closed connection the `closed` code.
+`ControlClient` raises `ForecourtError` for non-2xx answers too: the
+body's wire error code when the answer carries the contract error
+shape, `http_<status>` otherwise, `network` when the connection
+itself fails and `timeout` when no answer arrives within the control
+deadline. The control plane is QA only: it has no authentication and
+must never be exposed beyond the host.

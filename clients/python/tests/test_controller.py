@@ -1,10 +1,12 @@
+import http.server
 import json
 import os
 import socket
 import threading
 import unittest
 
-from forecourt_sim import ControllerClient, Envelope, ForecourtError
+from forecourt_sim import (ControlClient, ControllerClient, Envelope,
+                           ForecourtError)
 
 
 class StubServer:
@@ -30,6 +32,7 @@ class StubServer:
                 "ts": "2027-01-01T00:00:01.000Z",
                 "data": {"ok": True, "result": station}}
         conn.sendall((json.dumps(resp) + "\n").encode())
+        # event.qris_status: a deliberate forward-compat pass-through probe
         event = {"v": 1, "type": "event.qris_status", "seq": 1,
                  "ts": "2027-01-01T00:00:02.000Z",
                  "data": {"reference": "pay-1", "state": "settled", "amount_minor": 50000}}
@@ -228,3 +231,140 @@ class TestLiveStation(unittest.TestCase):
             self.assertEqual(station["currency"], "IDR")
             event = client.next_event()
             self.assertTrue(event.type.startswith("event."))
+
+
+class ControlStub:
+    """A threaded http.server stub for the control plane. The script
+    maps path to (status, body, content type); status 0 answers
+    nothing and closes the connection; a path that is not in the
+    script is accepted and held open without an answer."""
+
+    def __init__(self, script: dict):
+        self.script = script
+        self.never = threading.Event()
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                outer._route(self)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", 0))
+                if length:
+                    self.rfile.read(length)
+                outer._route(self)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+                                                     Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever,
+                         daemon=True).start()
+
+    def _route(self, handler):
+        entry = self.script.get(handler.path)
+        if entry is None:
+            # hold the request open: urllib sends Connection: close,
+            # so returning without an answer would close the socket at
+            # once and the client would see a disconnect instead of
+            # its deadline
+            self.never.wait(30)
+            return
+        status, body, content_type = entry
+        if status == 0:
+            # answer nothing and close: the station's read deadline
+            # and its connection shed both close a control connection
+            handler.close_connection = True
+            return
+        payload = body.encode("utf-8")
+        handler.send_response(status)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(payload)))
+        handler.end_headers()
+        handler.wfile.write(payload)
+
+    def close(self):
+        self.never.set()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class TestControlErrors(unittest.TestCase):
+    def test_control_error_body_translates(self):
+        stub = ControlStub({"/clock": (
+            400, '{"error":{"code":"bad_request","message":"no"}}',
+            "application/json")})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        with self.assertRaises(ForecourtError) as ctx:
+            client.clock()
+        self.assertEqual(ctx.exception.code, "bad_request")
+        self.assertEqual(ctx.exception.message, "no")
+
+    def test_control_non_json_body_keeps_status(self):
+        stub = ControlStub({"/healthz": (
+            404, "<html>not json at all</html>", "text/html")})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        with self.assertRaises(ForecourtError) as ctx:
+            client.health()
+        self.assertEqual(ctx.exception.code, "http_404")
+        self.assertIn("not json at all", ctx.exception.message)
+
+    def test_control_success_path_unchanged(self):
+        stub = ControlStub({"/faults": (
+            200, '{"ok":true}', "application/json")})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        self.assertEqual(client.set_fault("fcc_mute", True), {"ok": True})
+
+    def test_control_timeout_translates(self):
+        # no script entry: /hang is accepted and held open without an
+        # answer, so
+        # the hardcoded 5 s control deadline fires (the configurable
+        # option arrives in step 10; this leg costs 5 s by design)
+        stub = ControlStub({"/healthz": (
+            200, '{"ok":true}', "application/json")})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        outcome: dict = {}
+
+        def call():
+            try:
+                client._call("GET", "/hang")
+                outcome["value"] = True
+            except ForecourtError as err:
+                outcome["error"] = err
+            except Exception as err:  # the RED shape lands here
+                outcome["raw"] = err
+
+        worker = threading.Thread(target=call, daemon=True)
+        worker.start()
+        worker.join(timeout=10.0)
+        if worker.is_alive():
+            self.fail("the control call hung past the 10 s watchdog")
+        self.assertIn("error", outcome,
+                      f"expected ForecourtError, got {outcome}")
+        self.assertEqual(outcome["error"].code, "timeout")
+        self.assertIn("control request GET /hang",
+                      outcome["error"].message)
+
+    def test_control_connection_error_is_network(self):
+        client = ControlClient("http://127.0.0.1:1")
+        with self.assertRaises(ForecourtError) as ctx:
+            client.health()
+        self.assertEqual(ctx.exception.code, "network")
+
+    def test_control_shed_connection_is_network(self):
+        # status 0: the stub answers nothing and closes, which is what
+        # the station's read deadline and its connection shed both do
+        stub = ControlStub({"/healthz": (0, "", "")})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        with self.assertRaises(ForecourtError) as ctx:
+            client.health()
+        self.assertEqual(ctx.exception.code, "network")
