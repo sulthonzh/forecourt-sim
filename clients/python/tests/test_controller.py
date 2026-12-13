@@ -2,6 +2,7 @@ import http.server
 import json
 import os
 import socket
+import struct
 import threading
 import time
 import unittest
@@ -492,3 +493,111 @@ class TestDeadline(unittest.TestCase):
             with self.assertRaises(ForecourtError) as ctx:
                 client.request("get_station")
             self.assertEqual(ctx.exception.code, "closed")
+
+
+class FrameServer:
+    """Drains one request, then answers with a fixed raw payload and
+    closes cleanly."""
+
+    def __init__(self, payload: bytes):
+        self.payload = payload
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        try:
+            conn.recv(4096)
+        except OSError:
+            pass
+        try:
+            conn.sendall(self.payload)
+        except OSError:
+            pass
+        conn.close()
+        self.sock.close()
+
+
+class ResetServer:
+    """Accepts, drains the request, then closes with SO_LINGER 0 so
+    the peer sees a reset, not a clean end."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        try:
+            conn.recv(4096)
+        except OSError:
+            pass
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                        struct.pack("ii", 1, 0))
+        conn.close()
+        self.sock.close()
+
+
+class TestCrashGuards(unittest.TestCase):
+    def test_malformed_frame_is_bad_frame(self):
+        server = FrameServer(b"{not json\n")
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "bad_frame")
+        self.assertEqual(ctx.exception.message, "{not json")
+
+    def test_blank_line_is_bad_frame(self):
+        server = FrameServer(b"\n")
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "bad_frame")
+        self.assertEqual(ctx.exception.message, "empty frame")
+
+    def test_missing_fields_is_bad_frame(self):
+        server = FrameServer(b'{"v":1}\n')
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "bad_frame")
+        self.assertEqual(ctx.exception.message, '{"v":1}')
+
+    def test_list_frame_is_bad_frame(self):
+        server = FrameServer(b"[1,2]\n")
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "bad_frame")
+        self.assertEqual(ctx.exception.message, "[1,2]")
+
+    def test_invalid_utf8_is_bad_frame(self):
+        server = FrameServer(b"\xff\xfe\xfd\n")
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "bad_frame")
+        self.assertEqual(ctx.exception.message, "the frame is not valid UTF-8")
+
+    def test_oversized_frame_fails_stop(self):
+        server = FrameServer(b"x" * ((1 << 20) + 64))
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "frame_too_large")
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "closed")
+
+    def test_reset_mid_read_is_closed(self):
+        server = ResetServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+        self.assertEqual(ctx.exception.code, "closed")

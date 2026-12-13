@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from .types import Envelope, ForecourtError
 
 V1 = 1
+MAX_FRAME = 1 << 20  # the station's frame cap: frames up to 1 MiB
 
 
 def now_ts() -> str:
@@ -39,8 +40,8 @@ class ControllerClient:
 
     def _fail_closed(self) -> None:
         """Tear the connection down and fail-stop: framing after a
-        timeout is untrustworthy, so every later call refuses
-        instead of resuming reads."""
+        timeout or an oversized frame is untrustworthy, so every
+        later call refuses instead of resuming reads."""
         self._closed = True
         try:
             self._rfile.close()
@@ -75,12 +76,21 @@ class ControllerClient:
             # can stretch past the absolute deadline
             self._sock.settimeout(remaining)
             try:
-                line = self._rfile.readline()
+                line = self._rfile.readline(MAX_FRAME + 1)
             except socket.timeout:
                 self._fail_closed()
                 raise ForecourtError(
                     "timeout",
                     f"no response for {type_} within {self._timeout}s") from None
+            except UnicodeDecodeError:
+                raise ForecourtError(
+                    "bad_frame", "the frame is not valid UTF-8") from None
+            except ConnectionResetError:
+                # a reset is a dead wire: mark closed so later calls
+                # refuse instead of crashing on the next read
+                self._closed = True
+                raise ForecourtError("closed",
+                                     "controller closed the connection") from None
             finally:
                 if not self._closed:
                     self._sock.settimeout(self._timeout)
@@ -88,6 +98,11 @@ class ControllerClient:
                 self._closed = True
                 raise ForecourtError("closed",
                                      "controller closed the connection")
+            if len(line) > MAX_FRAME:
+                self._fail_closed()
+                raise ForecourtError(
+                    "frame_too_large",
+                    f"a frame exceeded the {MAX_FRAME} byte cap") from None
             resp = Envelope.decode(line)
             if resp.id == req.id:
                 break
@@ -112,13 +127,25 @@ class ControllerClient:
         if self._events:
             return self._events.popleft()
         try:
-            line = self._rfile.readline()
+            line = self._rfile.readline(MAX_FRAME + 1)
         except socket.timeout:
             raise ForecourtError(
                 "timeout", "no answer within the socket timeout") from None
+        except UnicodeDecodeError:
+            raise ForecourtError(
+                "bad_frame", "the frame is not valid UTF-8") from None
+        except ConnectionResetError:
+            self._closed = True
+            raise ForecourtError("closed",
+                                 "controller closed the connection") from None
         if not line:
             self._closed = True
             raise ForecourtError("closed", "controller closed the connection")
+        if len(line) > MAX_FRAME:
+            self._fail_closed()
+            raise ForecourtError(
+                "frame_too_large",
+                f"a frame exceeded the {MAX_FRAME} byte cap") from None
         return Envelope.decode(line)
 
     def get_station(self) -> dict:

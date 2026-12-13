@@ -19,9 +19,14 @@ class Envelope:
 
     @staticmethod
     def decode(line: str) -> "Envelope":
-        obj = json.loads(line)
-        return Envelope(obj["v"], obj["type"], obj.get("id", ""),
-                        obj.get("ts", ""), obj.get("data"))
+        snippet = line.rstrip("\n")[:120]
+        try:
+            obj = json.loads(line)
+            return Envelope(obj["v"], obj["type"], obj.get("id", ""),
+                            obj.get("ts", ""), obj.get("data"))
+        except (json.JSONDecodeError, KeyError, TypeError):
+            raise ForecourtError("bad_frame",
+                                 snippet or "empty frame") from None
 
     def encode(self) -> str:
         obj: dict = {"v": self.v, "type": self.type}
