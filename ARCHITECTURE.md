@@ -194,10 +194,11 @@ a human can read.
 - The recorder proxy's transcript records carry a hard-coded
   connection ordinal (1): the proxy records one logical connection
   ordinal, not per-client ordinals.
-- Events emitted with zero subscribers are recorded only on replay,
-  not live: the live fcc surface writes one transcript record per
-  subscriber sink, so an event with no subscriber writes none, while
-  the replay engine records one fcc_out record per event regardless.
+- Events emitted with zero subscribers are recorded live: the fcc
+  surface records one fcc_out record per emitted output at the
+  emission site (OnEmit fires before the fan-out), so an event with no
+  subscriber still writes its record, and the replay engine's one
+  record per event matches it.
 
 ## Open-source practices
 

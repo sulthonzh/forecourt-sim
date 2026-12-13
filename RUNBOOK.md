@@ -345,6 +345,21 @@ the end record: Ctrl+C and SIGTERM both close it, kill -9 does not,
 and replay refuses an unterminated file with `transcript must start
 with a header and end with an end record`.
 
+Transcripts recorded with an older binary that carried more than one
+controller connection hold one `fcc_out` record per connection and
+are not replay-comparable: the replay engine produces one record per
+emitted output, so the pairwise comparison counts the extra copies as
+mismatches (the structural artifact the 20-connection soak proved:
+137551 false mismatches, not nondeterminism). Re-record such runs
+with the current binary. Single-connection transcripts stay
+replay-compatible across the change: the record count, order and
+message payloads are identical in both shapes, so the replay
+comparison still matches. They are not byte-identical: `fcc_out`
+records carry the emission's own ordinal (the recorder assigns
+ordinals per distinct connID, and the emission's connID 0 is distinct
+from the client connection's), so the ordinal on the sole
+connection's `fcc_out` records differs from older transcripts.
+
 ## Task 12: the recording proxy
 
 The recorder sits between a client and a target and writes the
