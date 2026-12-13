@@ -48,7 +48,7 @@ clients:
 	tar -c --exclude .git --exclude .DS_Store . | \
 	  docker $(DCTX) run -i --rm $(PYIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/python && python -m unittest discover -s tests -t . -v'
 	tar -c --exclude .git --exclude .DS_Store . | \
-	  docker $(DCTX) run -i --rm $(NODEIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/typescript && npm ci && npm run build && npm test'
+	  docker $(DCTX) run -i --rm $(NODEIMG) sh -c 'mkdir -p /w && tar -x -C /w && cd /w/clients/typescript && npm ci && npm run build && npm test && npm run check:contract'
 
 compose-up:
 	docker $(DCTX) compose -p forecourt-sim up -d --build

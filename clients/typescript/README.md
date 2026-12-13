@@ -60,6 +60,29 @@ A control request that the plane never answers is abandoned after 5
 seconds and rejects with a `timed out after N ms` error:
 `new ControlClient(base, { timeoutMs: 15000 })` changes the deadline.
 
+## Coverage
+
+The client wraps 6 of the 10 controller request types (get_station,
+authorise, stop, clear, set_price, get_totals) and 9 of the 16
+control endpoints. The schema names more request types than the
+client wraps (get_fp, preset, lock, unlock and the
+nozzle_up/nozzle_down switches); everything unwrapped stays
+reachable: on the controller wire the generic `request(method,
+data)` escape reaches every request type the schema names; on the
+control plane the public `call(method, path, body)` escape reaches
+every endpoint, with the named methods above as the convenient
+surface. Method-surface completion is a recorded wontfix; this
+section is the boundary.
+
+Two station behaviors are easy to misread:
+
+- a controller frame over 1 MiB is counted and silently dropped by
+  the station (no answer, no error), so the request dies at the
+  client's own deadline looking like a timeout;
+- a rate-limited control request answers HTTP 429 with a Retry-After
+  header; the client surfaces it as a `ControlError` carrying
+  `status` 429 and `retryAfterMs` in milliseconds, not as a timeout.
+
 ## Tests
 
     npm ci && npm test

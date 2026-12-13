@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: cd clients/typescript && npm ci && npm run build && npm test
+      - run: cd clients/typescript && npm ci && npm run build && npm test && npm run check:contract
 
   odoo-integration:
     # the fork guard skips fork pull requests; the durable control is the
