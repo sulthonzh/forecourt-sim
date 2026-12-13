@@ -23,7 +23,6 @@ R12 page 43, public and reproducible; behaviour model, not a protocol copy).
 | event.fp_state | controller to POS | fpStatus | state, flags, live volume, amount, price, grade, nozzle, last user |
 | event.transaction | controller to POS | transactionData | delivered transaction (columns per PTS-2 R12 page 67) |
 | event.price_changed | controller to POS | priceChangedData | price change took effect |
-| event.device_status | controller to POS | deviceStatusData | device state changes |
 | event.alarm | controller to POS | alarmData | alarms (tank low, device offline) |
 
 Semantics: money is integer IDR minor units; volumes are integer mL;
