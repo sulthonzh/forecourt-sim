@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import net from "node:net";
-import { ControllerClient, ControlClient, ForecourtError } from "../dist/index.js";
+import { ControllerClient, ControlClient, ForecourtError, TimeoutError } from "../dist/index.js";
 
 function startStub() {
   const server = net.createServer((conn) => {
@@ -118,7 +118,7 @@ test("the control client fails fast when the plane never answers", async () => {
   ]);
   clearTimeout(watchdog);
   silent.close();
-  assert.ok(failure instanceof Error, "health() must reject when the plane never answers");
+  assert.ok(failure instanceof TimeoutError, "health() must reject when the plane never answers");
   assert.match(failure.message, /timed out after 150 ms/);
 });
 
@@ -145,7 +145,7 @@ test("the controller client applies its deadline to a silent station", async () 
   clearTimeout(watchdog);
   client.close();
   silent.close();
-  assert.ok(failure instanceof ForecourtError, "getStation() must reject when the station never answers");
+  assert.ok(failure instanceof TimeoutError, "getStation() must reject when the station never answers");
   assert.equal(failure.code, "timeout");
 });
 

@@ -17,6 +17,19 @@ export class ForecourtError extends Error {
   }
 }
 
+// ONE timeout identity for both transports: the controller request
+// deadline and the control-plane deadline both throw this.
+export class TimeoutError extends Error {
+  readonly code: string;
+  readonly deadlineMs: number;
+  constructor(deadlineMs: number, message: string, opts: { cause?: unknown } = {}) {
+    super(`timeout: ${message}`, { cause: opts.cause });
+    this.name = "TimeoutError";
+    this.code = "timeout";
+    this.deadlineMs = deadlineMs;
+  }
+}
+
 // The schema requires ts on every envelope; the client sends its own
 // wall clock in UTC (the station answers in virtual time).
 function nowTs(): string {
@@ -75,7 +88,7 @@ export class ControllerClient {
         settled = true;
         cleanup();
         this.socket.destroy();
-        reject(new ForecourtError("timeout", `connect did not complete within ${this.timeoutMs} ms`));
+        reject(new TimeoutError(this.timeoutMs, `connect did not complete within ${this.timeoutMs} ms`));
       }, this.timeoutMs);
       const cleanup = () => {
         clearTimeout(timer);
@@ -186,7 +199,7 @@ export class ControllerClient {
     return new Promise<D>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new ForecourtError("timeout", `no response for ${method}`));
+        reject(new TimeoutError(this.timeoutMs, `no response for ${method}`));
       }, this.timeoutMs);
       this.pending.set(id, (resp) => {
         clearTimeout(timer);
