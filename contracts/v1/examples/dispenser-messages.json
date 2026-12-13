@@ -22,5 +22,9 @@
   {"v": 1, "type": "response", "id": "d4", "seq": 7, "ts": "2027-01-01T00:00:19.000Z",
    "data": {"ok": true, "result": {"accepted": true}}},
   {"v": 1, "type": "event.device_status", "seq": 8, "ts": "2027-01-01T00:00:19.000Z",
-   "data": {"device": "FP1", "state": "IDLE"}}
+   "data": {"device": "FP1", "state": "IDLE"}},
+  {"v": 1, "type": "request.get_status", "id": "d5", "ts": "2027-01-01T00:00:20.000Z",
+   "data": {"dispenser": "FP9"}},
+  {"v": 1, "type": "response", "id": "d5", "seq": 9, "ts": "2027-01-01T00:00:20.000Z",
+   "data": {"ok": false, "error": {"code": "not_found", "message": "unknown fuelling point or dispenser"}}}
 ]

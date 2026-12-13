@@ -40,5 +40,8 @@
   {"v": 1, "type": "response", "id": "p7", "seq": 13, "ts": "2027-01-01T00:07:33.000Z",
    "data": {"ok": true, "result": {"reference": "pay-3", "outcome": "reversed"}}},
   {"v": 1, "type": "event.reversal_result", "seq": 14, "ts": "2027-01-01T00:07:33.000Z",
-   "data": {"reference": "pay-3", "outcome": "reversed"}}
+   "data": {"reference": "pay-3", "outcome": "reversed"}},
+  {"v": 1, "type": "request.get_station", "id": "p8", "ts": "2027-01-01T00:07:34.000Z", "data": {}},
+  {"v": 1, "type": "response", "id": "p8", "seq": 15, "ts": "2027-01-01T00:07:34.000Z",
+   "data": {"ok": false, "error": {"code": "unknown_type", "message": "no such request type on the payment terminal"}}}
 ]
