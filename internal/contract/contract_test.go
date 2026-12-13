@@ -320,6 +320,19 @@ func TestMessageExamples(t *testing.T) {
 				}
 			} else if errs := set.ValidateAt(schemaFile+"#/$defs/"+envDef, el); len(errs) != 0 {
 				t.Fatalf("%s (%s): envelope: %s", where, tp, strings.Join(errs, "; "))
+			} else if strings.HasPrefix(tp, "request.") {
+				// the surface envelope leaves id and seq optional for
+				// every type, so a request carrying seq or an event
+				// carrying id would clear the check above: every
+				// record must also clear its kind envelope (wave-2a
+				// review residual)
+				if errs := set.ValidateAt("common.json#/$defs/requestEnvelope", el); len(errs) != 0 {
+					t.Fatalf("%s (%s): request envelope: %s", where, tp, strings.Join(errs, "; "))
+				}
+			} else if strings.HasPrefix(tp, "event.") {
+				if errs := set.ValidateAt("common.json#/$defs/eventEnvelope", el); len(errs) != 0 {
+					t.Fatalf("%s (%s): event envelope: %s", where, tp, strings.Join(errs, "; "))
+				}
 			}
 			// 2: data validates against the dispatched def
 			def, ok := contract.Dispatch[tp]
