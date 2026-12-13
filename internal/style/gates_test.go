@@ -8,8 +8,9 @@ import (
 	"testing"
 )
 
-// TestToolchainTagsPinned holds the Makefile, the CI workflow and the
-// Dockerfile to one toolchain (audit round 2, finding 8: the Makefile
+// TestToolchainTagsPinned holds the Makefile, the CI workflow, the
+// Dockerfile and the compose-e2e runner to one toolchain (audit
+// round 2, finding 8: the Makefile
 // pins drifted to older minors that Renovate never sees, so the local
 // gate and CI tested different Go lines). The test asserts agreement
 // across the sources, not specific versions: a bump must touch every
@@ -19,10 +20,19 @@ func TestToolchainTagsPinned(t *testing.T) {
 	mk := activeLines(readRepoFile(t, "Makefile"))
 	ci := activeLines(readRepoFile(t, ".github/workflows/ci.yml"))
 	df := activeLines(readRepoFile(t, "Dockerfile"))
+	run := activeLines(readRepoFile(t, "tools/compose-e2e/run.sh"))
 
 	goImg := mustFind(t, mk, `GOIMG \?= (\S+)`)
 	pyImg := mustFind(t, mk, `PYIMG \?= (\S+)`)
 	nodeImg := mustFind(t, mk, `NODEIMG \?= (\S+)`)
+
+	// the compose-e2e probe image is a fourth copy of the python
+	// line (wave-1 review residual): a tag bump must touch it with
+	// the rest
+	runPyImg := mustFind(t, run, `PYIMG=\$\{PYIMG:-([^\s}]+)\}`)
+	if runPyImg != pyImg {
+		t.Fatalf("tools/compose-e2e/run.sh PYIMG default %s != Makefile PYIMG %s", runPyImg, pyImg)
+	}
 
 	// full-line matches: a shorter prefix tag must not satisfy a
 	// longer one (round 3, hardening note a: golang:1.27 used to

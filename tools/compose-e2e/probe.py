@@ -47,7 +47,12 @@ def http(method, path, body=None):
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read().decode("utf-8"))
+        # a non-JSON error body (a proxy page, an engine hiccup)
+        # must fail clean, not traceback: hand back an empty body
+        try:
+            return e.code, json.loads(e.read().decode("utf-8"))
+        except ValueError:
+            return e.code, {}
 
 
 def healthz():
@@ -80,7 +85,8 @@ def volume_owner():
     try:
         fs = os.stat("/d/transcript.ndjson")
         print("transcript.ndjson: uid=%d gid=%d" % (fs.st_uid, fs.st_gid))
-        ok = st.st_uid == 65534 and st.st_gid == 65534 and fs.st_uid == 65534
+        ok = (st.st_uid == 65534 and st.st_gid == 65534
+              and fs.st_uid == 65534 and fs.st_gid == 65534)
     except FileNotFoundError:
         print("transcript.ndjson: missing")
         ok = False
