@@ -56,7 +56,20 @@ class ControllerClient:
         self._require_open()
         req = Envelope(V1, f"request.{type_}", str(next(self._ids)),
                        ts=now_ts(), data=data or {})
-        self._sock.sendall((req.encode() + "\n").encode("utf-8"))
+        try:
+            self._sock.sendall((req.encode() + "\n").encode("utf-8"))
+        except socket.timeout:
+            self._fail_closed()
+            raise ForecourtError(
+                "timeout",
+                f"no response for {type_} within {self._timeout}s") from None
+        except OSError:
+            # a reset that landed while the client idled between calls
+            # is a dead wire: mark closed so later calls refuse instead
+            # of crashing on the next write
+            self._closed = True
+            raise ForecourtError("closed",
+                                 "controller closed the connection") from None
         # one absolute wall-clock deadline per request: a station that
         # keeps broadcasting events cannot extend it, and no framing
         # survives a timeout, so the connection is closed for good

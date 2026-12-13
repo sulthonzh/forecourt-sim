@@ -635,6 +635,40 @@ class ResetServer:
         self.sock.close()
 
 
+class ResetAfterAnswerServer:
+    """Answers the first request properly, then resets the connection
+    with SO_LINGER 0 while the client idles between calls: the RST
+    lands after request 1 completed, so the client's next write is
+    the first syscall to see the dead wire."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        try:
+            req = json.loads(rfile.readline())
+            resp = {"v": 1, "type": "response", "id": req.get("id"),
+                    "ts": "2027-01-01T00:00:01.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+            # give the client time to finish request 1 first: a reset
+            # sent too early would flush the unread response and fail
+            # the request on the read path instead of the write path
+            time.sleep(0.2)
+        finally:
+            rfile.close()
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                            struct.pack("ii", 1, 0))
+            conn.close()
+            self.sock.close()
+
+
 class TestCrashGuards(unittest.TestCase):
     def test_malformed_frame_is_bad_frame(self):
         server = FrameServer(b"{not json\n")
@@ -692,3 +726,16 @@ class TestCrashGuards(unittest.TestCase):
             with self.assertRaises(ForecourtError) as ctx:
                 client.request("get_station")
         self.assertEqual(ctx.exception.code, "closed")
+
+    def test_reset_while_idle_fails_the_next_write_as_closed(self):
+        server = ResetAfterAnswerServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            result = client.request("authorise", {"fuelling_point": "FP1"})
+            self.assertEqual(result, {"accepted": True})
+            # let the reset land while the client idles between calls:
+            # _require_open() passes and sendall is the first syscall
+            # to see the dead wire
+            time.sleep(0.3)
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("stop", {"fuelling_point": "FP1"})
+            self.assertEqual(ctx.exception.code, "closed")
