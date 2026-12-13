@@ -12,15 +12,16 @@ class ControlClient:
     """HTTP client for the control plane (QA only: no authentication,
     never expose it beyond the host)."""
 
-    def __init__(self, base: str):
+    def __init__(self, base: str, timeout: float = 5.0):
         self._base = base.rstrip("/")
+        self._timeout = timeout
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         data = None if body is None else json.dumps(body).encode("utf-8")
         req = urllib.request.Request(self._base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             # read the whole body first: slicing before json.loads
@@ -37,14 +38,16 @@ class ControlClient:
         except socket.timeout:
             raise ForecourtError(
                 "timeout",
-                f"control request {method} {path} timed out") from None
+                f"control request {method} {path} timed out after "
+                f"{self._timeout}s") from None
         except urllib.error.URLError as err:
             # a read timeout some stdlib versions wrap into URLError is
             # still the deadline firing, not a connection failure
             if isinstance(err.reason, socket.timeout):
                 raise ForecourtError(
                     "timeout",
-                    f"control request {method} {path} timed out") from None
+                    f"control request {method} {path} timed out after "
+                    f"{self._timeout}s") from None
             raise ForecourtError("network", str(err.reason)) from None
         except OSError as err:
             # a connection the station closed without an answer (its

@@ -371,6 +371,32 @@ class TestControlErrors(unittest.TestCase):
             client.health()
         self.assertEqual(ctx.exception.code, "network")
 
+    def test_control_timeout_names_the_deadline(self):
+        stub = ControlStub({})
+        self.addCleanup(stub.close)
+        client = ControlClient(f"http://127.0.0.1:{stub.port}", timeout=0.3)
+        outcome: dict = {}
+
+        def call():
+            try:
+                client._call("GET", "/hang")
+                outcome["value"] = True
+            except ForecourtError as err:
+                outcome["error"] = err
+            except Exception as err:
+                outcome["raw"] = err
+
+        worker = threading.Thread(target=call, daemon=True)
+        worker.start()
+        worker.join(timeout=5.0)
+        if worker.is_alive():
+            self.fail("the control call hung past the 5 s watchdog")
+        self.assertIn("error", outcome,
+                      f"expected ForecourtError, got {outcome}")
+        self.assertEqual(outcome["error"].code, "timeout")
+        self.assertEqual(outcome["error"].message,
+                         "control request GET /hang timed out after 0.3s")
+
 
 class ChattyServer:
     """Accepts the connection and broadcasts an event every 50 ms

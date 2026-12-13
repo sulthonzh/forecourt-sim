@@ -423,9 +423,10 @@ Retry-After appear. This is the abuse bound working, not a fault.
 
 ## Task 15: the clients
 
-Python: `clients/python`, standard library only, copy it into your
-project (README there shows the surface; its 5 s socket
-timeout is the ControllerClient timeout argument).
+Python: `clients/python`, standard library only, Python 3.10+, copy
+the `forecourt_sim` package into your project; the README documents
+the deadlines (5 s default; the `timeout` constructor argument tunes
+both clients) and the test command.
 TypeScript:
 `clients/typescript`, node >= 22, `npm ci && npm run build`, the
 README documents the TypeScript deadlines (5 s on every
