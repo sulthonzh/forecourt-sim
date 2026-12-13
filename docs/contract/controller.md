@@ -16,13 +16,13 @@ R12 page 43, public and reproducible; behaviour model, not a protocol copy).
 | request.stop | POS to controller | fpRef | suspend dispensing |
 | request.lock / unlock | POS to controller | fpRef | OFFLINE and back |
 | request.clear | POS to controller | fpRef | acknowledge a delivered transaction |
+| request.nozzle_up / nozzle_down | POS to controller | fpRef | simulate the nozzle switch |
 | request.set_price | POS to controller | priceData | set product price |
 | request.get_totals | POS to controller | totalsQuery | per-nozzle volume and amount totalisers |
 | response | controller to POS | common.json responseData | carries result or error |
 | event.fp_state | controller to POS | fpStatus | state, flags, live volume, amount, price, grade, nozzle, last user |
 | event.transaction | controller to POS | transactionData | delivered transaction (columns per PTS-2 R12 page 67) |
 | event.price_changed | controller to POS | priceChangedData | price change took effect |
-| event.device_status | controller to POS | deviceStatusData | device state changes |
 | event.alarm | controller to POS | alarmData | alarms (tank low, device offline) |
 
 Semantics: money is integer IDR minor units; volumes are integer mL;

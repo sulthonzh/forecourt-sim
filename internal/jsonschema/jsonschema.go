@@ -92,6 +92,9 @@ func NewSet() *Set { return &Set{docs: map[string]map[string]any{}} }
 
 // Add parses one document and checks it against the supported subset.
 func (s *Set) Add(name string, raw []byte) error {
+	if _, dup := s.docs[name]; dup {
+		return fmt.Errorf("document %s: name already present", name)
+	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("document %s: %w", name, err)

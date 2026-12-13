@@ -10,5 +10,21 @@
   {"v": 1, "type": "response", "id": "d2", "seq": 3, "ts": "2027-01-01T00:00:03.000Z",
    "data": {"ok": true, "result": {"product_id": "GAS95", "unit_price_minor": 10000}}},
   {"v": 1, "type": "event.transaction", "seq": 4, "ts": "2027-01-01T00:00:17.000Z",
-   "data": {"transaction_id": 1, "fuelling_point": "FP1", "nozzle": "FP1.1", "user_id": "cashier-1", "volume_ml": 10000, "amount_minor": 100000, "unit_price_minor": 10000, "volume_total_ml": 10000, "amount_total_minor": 100000, "ts": "2027-01-01T00:00:17.000Z", "ts_start": "2027-01-01T00:00:02.000Z", "tc_volume_ml": 10000, "tag_length": 0, "tag": ""}}
+   "data": {"transaction_id": 1, "fuelling_point": "FP1", "nozzle": "FP1.1", "user_id": "cashier-1", "volume_ml": 10000, "amount_minor": 100000, "unit_price_minor": 10000, "volume_total_ml": 10000, "amount_total_minor": 100000, "ts": "2027-01-01T00:00:17.000Z", "ts_start": "2027-01-01T00:00:02.000Z", "tc_volume_ml": 10000, "tag_length": 0, "tag": ""}},
+  {"v": 1, "type": "request.lock", "id": "d3", "ts": "2027-01-01T00:00:18.000Z",
+   "data": {"fuelling_point": "FP1"}},
+  {"v": 1, "type": "response", "id": "d3", "seq": 5, "ts": "2027-01-01T00:00:18.000Z",
+   "data": {"ok": true, "result": {"accepted": true}}},
+  {"v": 1, "type": "event.device_status", "seq": 6, "ts": "2027-01-01T00:00:18.000Z",
+   "data": {"device": "FP1", "state": "OFFLINE"}},
+  {"v": 1, "type": "request.unlock", "id": "d4", "ts": "2027-01-01T00:00:19.000Z",
+   "data": {"fuelling_point": "FP1"}},
+  {"v": 1, "type": "response", "id": "d4", "seq": 7, "ts": "2027-01-01T00:00:19.000Z",
+   "data": {"ok": true, "result": {"accepted": true}}},
+  {"v": 1, "type": "event.device_status", "seq": 8, "ts": "2027-01-01T00:00:19.000Z",
+   "data": {"device": "FP1", "state": "IDLE"}},
+  {"v": 1, "type": "request.get_status", "id": "d5", "ts": "2027-01-01T00:00:20.000Z",
+   "data": {"dispenser": "FP9"}},
+  {"v": 1, "type": "response", "id": "d5", "seq": 9, "ts": "2027-01-01T00:00:20.000Z",
+   "data": {"ok": false, "error": {"code": "not_found", "message": "unknown fuelling point or dispenser"}}}
 ]

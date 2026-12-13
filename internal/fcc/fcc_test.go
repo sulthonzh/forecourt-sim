@@ -417,3 +417,37 @@ func isTimeout(err error) bool {
 	ne, ok := err.(net.Error)
 	return ok && ne.Timeout()
 }
+
+// TestNozzleOpsAnswerOnControllerWire: the controller request table
+// answers nozzle_up and nozzle_down like the dispenser surface does
+// (wave 2a): both accept through the shared void-op path, and an
+// unknown fuelling point still answers bad_request.
+func TestNozzleOpsAnswerOnControllerWire(t *testing.T) {
+	svc := newService(t)
+	mem := server.NewConnMemory()
+
+	resp := call(t, svc, mem, reqEnv("n1", "request.nozzle_up", map[string]string{"fuelling_point": "FP1"}))
+	res := decodeResponse(t, resp)
+	if !res.OK {
+		t.Fatalf("nozzle_up must be accepted, got ok=%t err=%+v", res.OK, res.Error)
+	}
+	var up contract.AcceptedResult
+	if err := json.Unmarshal(res.Result, &up); err != nil {
+		t.Fatalf("decode nozzle_up result: %v", err)
+	}
+	if !up.Accepted {
+		t.Fatalf("want accepted true, got %+v", up)
+	}
+
+	resp = call(t, svc, mem, reqEnv("n2", "request.nozzle_down", map[string]string{"fuelling_point": "FP1"}))
+	res = decodeResponse(t, resp)
+	if !res.OK {
+		t.Fatalf("nozzle_down must be accepted, got ok=%t err=%+v", res.OK, res.Error)
+	}
+
+	resp = call(t, svc, mem, reqEnv("n3", "request.nozzle_up", map[string]string{"fuelling_point": "FP9"}))
+	res = decodeResponse(t, resp)
+	if res.OK || res.Error == nil || res.Error.Code != "bad_request" {
+		t.Fatalf("nozzle_up on an unknown fuelling point must answer bad_request, got ok=%t err=%+v", res.OK, res.Error)
+	}
+}

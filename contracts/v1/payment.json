@@ -42,6 +42,27 @@
     "qrisStatusData": {
       "type": "object", "additionalProperties": false, "required": ["reference", "state", "amount_minor"],
       "properties": {"reference": {"$ref": "common.json#/$defs/id"}, "state": {"enum": ["presented", "scanned", "pending", "settled", "expired", "failed"]}, "amount_minor": {"$ref": "common.json#/$defs/minorUnits"}}
+    },
+    "requestTypes": {
+      "enum": ["request.sale", "request.status", "request.reversal", "request.qr_present"]
+    },
+    "eventTypes": {
+      "enum": ["event.payment_result", "event.reversal_result", "event.qris_status"]
+    },
+    "paymentEnvelope": {
+      "type": "object", "additionalProperties": false, "required": ["v", "type", "ts"],
+      "properties": {
+        "v": {"$ref": "common.json#/$defs/version"},
+        "type": {"enum": [
+          "request.sale", "request.status", "request.reversal",
+          "request.qr_present", "event.payment_result",
+          "event.reversal_result", "event.qris_status", "response"
+        ]},
+        "id": {"$ref": "common.json#/$defs/requestId"},
+        "seq": {"$ref": "common.json#/$defs/seq"},
+        "ts": {"$ref": "common.json#/$defs/ts"},
+        "data": {"type": "object"}
+      }
     }
   }
 }

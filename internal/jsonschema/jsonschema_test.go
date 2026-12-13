@@ -161,3 +161,18 @@ func repoRoot(t *testing.T) string {
 		dir = parent
 	}
 }
+
+// TestAddRejectsDuplicateDocumentNames: a second Add of a document
+// name must error, not silently overwrite (wave 2a). The first
+// document must stay authoritative after the rejected Add.
+func TestAddRejectsDuplicateDocumentNames(t *testing.T) {
+	set := jsonschema.NewSet()
+	if err := set.Add("dup.json", []byte(`{"$defs":{"x":{"type":"string"}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Add("dup.json", []byte(`{"$defs":{"x":{"type":"integer"}}}`)); err == nil {
+		t.Fatal("want an error when a document name is added twice")
+	}
+	wantResult(t, set.ValidateAt("dup.json#/$defs/x", mustVal(t, `3`)), "type")
+	wantResult(t, set.ValidateAt("dup.json#/$defs/x", mustVal(t, `"three"`)), "")
+}

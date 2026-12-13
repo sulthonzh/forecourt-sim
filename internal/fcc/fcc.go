@@ -344,6 +344,16 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 		return s.simplePointOp(env, func(m *fp.Machine) (contract.AcceptedResult, error) { return m.Unlock() })
 	case "request.clear":
 		return s.simplePointOp(env, func(m *fp.Machine) (contract.AcceptedResult, error) { return m.Clear() })
+	case "request.nozzle_up":
+		return s.simplePointOp(env, func(m *fp.Machine) (contract.AcceptedResult, error) {
+			m.NozzleUp()
+			return contract.AcceptedResult{Accepted: true}, nil
+		})
+	case "request.nozzle_down":
+		return s.simplePointOp(env, func(m *fp.Machine) (contract.AcceptedResult, error) {
+			m.NozzleDown()
+			return contract.AcceptedResult{Accepted: true}, nil
+		})
 	case "request.set_price":
 		var r contract.PriceData
 		if err := decodeData(env.Data, &r); err != nil {
