@@ -1,5 +1,6 @@
 import itertools
 import socket
+import time
 from collections import deque
 from datetime import datetime, timezone
 
@@ -20,10 +21,13 @@ class ControllerClient:
     def __init__(self, host: str, port: int, timeout: float = 5.0):
         self._sock = socket.create_connection((host, port), timeout=timeout)
         self._rfile = self._sock.makefile("r", encoding="utf-8")
+        self._timeout = timeout
+        self._closed = False
         self._ids = itertools.count(1)
         self._events: deque[Envelope] = deque()
 
     def close(self) -> None:
+        self._closed = True
         self._rfile.close()
         self._sock.close()
 
@@ -33,21 +37,57 @@ class ControllerClient:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def _fail_closed(self) -> None:
+        """Tear the connection down and fail-stop: framing after a
+        timeout is untrustworthy, so every later call refuses
+        instead of resuming reads."""
+        self._closed = True
+        try:
+            self._rfile.close()
+        finally:
+            self._sock.close()
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise ForecourtError("closed", "the client is closed")
+
     def request(self, type_: str, data: dict | None = None) -> dict:
+        self._require_open()
         req = Envelope(V1, f"request.{type_}", str(next(self._ids)),
                        ts=now_ts(), data=data or {})
         self._sock.sendall((req.encode() + "\n").encode("utf-8"))
+        # one absolute wall-clock deadline per request: a station that
+        # keeps broadcasting events cannot extend it, and no framing
+        # survives a timeout, so the connection is closed for good
+        deadline = time.monotonic() + self._timeout
         # envelopes that arrive before the response are the station's
         # broadcasts (every event reaches every connection); queue them
         # and keep waiting for the id that matches the pending request
         while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._fail_closed()
+                raise ForecourtError(
+                    "timeout",
+                    f"no response for {type_} within {self._timeout}s") from None
+            # the idle clock resets per read: re-arm the socket timeout
+            # to the remaining budget every iteration so no single read
+            # can stretch past the absolute deadline
+            self._sock.settimeout(remaining)
             try:
                 line = self._rfile.readline()
             except socket.timeout:
+                self._fail_closed()
                 raise ForecourtError(
-                    "timeout", "no answer within the socket timeout") from None
+                    "timeout",
+                    f"no response for {type_} within {self._timeout}s") from None
+            finally:
+                if not self._closed:
+                    self._sock.settimeout(self._timeout)
             if not line:
-                raise ForecourtError("closed", "controller closed the connection")
+                self._closed = True
+                raise ForecourtError("closed",
+                                     "controller closed the connection")
             resp = Envelope.decode(line)
             if resp.id == req.id:
                 break
@@ -68,6 +108,7 @@ class ControllerClient:
     def next_event(self) -> Envelope:
         """Block for the next unsolicited event envelope; events queued
         while a request was pending answer first."""
+        self._require_open()
         if self._events:
             return self._events.popleft()
         try:
@@ -76,6 +117,7 @@ class ControllerClient:
             raise ForecourtError(
                 "timeout", "no answer within the socket timeout") from None
         if not line:
+            self._closed = True
             raise ForecourtError("closed", "controller closed the connection")
         return Envelope.decode(line)
 

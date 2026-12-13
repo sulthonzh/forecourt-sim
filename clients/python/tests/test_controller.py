@@ -3,6 +3,7 @@ import json
 import os
 import socket
 import threading
+import time
 import unittest
 
 from forecourt_sim import (ControlClient, ControllerClient, Envelope,
@@ -368,3 +369,126 @@ class TestControlErrors(unittest.TestCase):
         with self.assertRaises(ForecourtError) as ctx:
             client.health()
         self.assertEqual(ctx.exception.code, "network")
+
+
+class ChattyServer:
+    """Accepts the connection and broadcasts an event every 50 ms
+    forever: it never answers a request, so only an absolute deadline
+    can end the wait (an idle timeout would reset on every frame)."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        self.stop = threading.Event()
+        self.conn = None
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        self.conn = conn
+        event = json.dumps(
+            {"v": 1, "type": "event.fp_state", "seq": 1,
+             "ts": "2027-01-01T00:00:00.500Z",
+             "data": {"fuelling_point": "FP1", "state": "IDLE",
+                      "authorised": False, "suspended": False,
+                      "transaction_pending": False,
+                      "delivered_ml": 0, "amount_minor": 0}}) + "\n"
+        while not self.stop.is_set():
+            try:
+                conn.sendall(event.encode())
+            except OSError:
+                return
+            self.stop.wait(0.05)
+
+    def close(self):
+        self.stop.set()
+        if self.conn:
+            self.conn.close()
+        self.sock.close()
+
+
+class PoisonServer:
+    """Answers the first request with HALF a frame (no newline), so
+    the client's read times out mid-line; a full second later it
+    completes the old frame and answers a second request properly. A
+    client that resumes reads after the timeout silently consumes the
+    old frame as the answer to the second request."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        try:
+            first = json.loads(rfile.readline())
+            whole = json.dumps({"v": 1, "type": "response",
+                                "id": first.get("id"),
+                                "ts": "2027-01-01T00:00:01.000Z",
+                                "data": {"ok": True, "result": {}}})
+            conn.sendall(whole[:len(whole) // 2].encode())
+            time.sleep(1.0)  # the client's 0.3 s deadline fires mid-line
+            line = rfile.readline()
+            if not line:
+                # the client closed after its clean fail-stop: nothing
+                # more to serve; exit quietly (a daemon thread waking
+                # to EOF must not print a traceback)
+                return
+            second = json.loads(line)
+            conn.sendall((whole + "\n").encode())
+            resp = {"v": 1, "type": "response", "id": second.get("id"),
+                    "ts": "2027-01-01T00:00:02.000Z",
+                    "data": {"ok": True, "result": {"accepted": True}}}
+            conn.sendall((json.dumps(resp) + "\n").encode())
+        finally:
+            rfile.close()
+            conn.close()
+            self.sock.close()
+
+
+class TestDeadline(unittest.TestCase):
+    def test_chatty_station_cannot_defeat_the_deadline(self):
+        server = ChattyServer()
+        self.addCleanup(server.close)
+        client = ControllerClient("127.0.0.1", server.port, timeout=0.5)
+        self.addCleanup(client.close)
+        outcome: dict = {}
+
+        def call():
+            try:
+                client.request("get_station")
+                outcome["value"] = True
+            except ForecourtError as err:
+                outcome["error"] = err
+
+        worker = threading.Thread(target=call, daemon=True)
+        worker.start()
+        worker.join(timeout=5.0)
+        if worker.is_alive():
+            self.fail("request() hung past the 5 s watchdog: the "
+                      "absolute deadline did not fire")
+        self.assertIn("error", outcome,
+                      f"expected ForecourtError, got {outcome}")
+        self.assertEqual(outcome["error"].code, "timeout")
+        self.assertEqual(outcome["error"].message,
+                         "no response for get_station within 0.5s")
+
+    def test_timeout_fail_stops_the_connection(self):
+        server = PoisonServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=0.3) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.message,
+                             "no response for get_station within 0.3s")
+            # the framing after a mid-line timeout is untrustworthy:
+            # the client must refuse later calls instead of resuming
+            # reads on a desynced wire
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "closed")
