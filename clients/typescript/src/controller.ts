@@ -21,6 +21,7 @@ export class ControllerClient {
   private nextId = 1;
   private readonly pending = new Map<string, (r: Envelope) => void>();
   private readonly listeners: ((env: Envelope) => void)[] = [];
+  private readonly errorHandlers: ((err: unknown) => void)[] = [];
 
   constructor(private readonly host: string, private readonly port: number,
               private readonly timeoutMs = 5000) {
@@ -44,19 +45,57 @@ export class ControllerClient {
     this.listeners.push(handler);
   }
 
+  // Register a sink for out-of-band failures: malformed frames and
+  // throwing event listeners route here. The client never crashes
+  // the host on data. Multiple handlers are allowed; a handler that
+  // throws is itself ignored.
+  onError(handler: (err: unknown) => void): void {
+    this.errorHandlers.push(handler);
+  }
+
+  private raiseError(err: unknown): void {
+    for (const h of this.errorHandlers) {
+      try {
+        h(err);
+      } catch {
+        // an error handler that throws must not take the client down
+      }
+    }
+  }
+
   private onData(chunk: string): void {
     this.buffer += chunk;
-    let nl = this.buffer.indexOf("\n");
-    while (nl !== -1) {
-      const env = JSON.parse(this.buffer.slice(0, nl)) as Envelope;
+    let nl: number;
+    while ((nl = this.buffer.indexOf("\n")) !== -1) {
+      const line = this.buffer.slice(0, nl);
+      // drain BEFORE parse: a poison line is discarded and the client
+      // answers the next valid frame (the order is load-bearing)
       this.buffer = this.buffer.slice(nl + 1);
-      if (env.id !== undefined && this.pending.has(env.id)) {
+      let env: Envelope;
+      try {
+        env = JSON.parse(line) as Envelope;
+      } catch {
+        this.raiseError(new ForecourtError("malformed_frame", line.slice(0, 80)));
+        continue;
+      }
+      // only genuine responses settle pending requests: an event (no
+      // id) or a late response for an already-settled request must
+      // not steal a pending slot
+      if (env.type === "response" && env.id !== undefined && this.pending.has(env.id)) {
         this.pending.get(env.id)!(env);
         this.pending.delete(env.id);
-      } else {
-        for (const l of this.listeners) l(env);
+      } else if (env.type !== "response") {
+        // one listener throwing must not kill the loop or the others;
+        // late responses matching no pending id are dropped (never
+        // leaked into the event stream)
+        for (const l of this.listeners) {
+          try {
+            l(env);
+          } catch (err) {
+            this.raiseError(err);
+          }
+        }
       }
-      nl = this.buffer.indexOf("\n");
     }
   }
 

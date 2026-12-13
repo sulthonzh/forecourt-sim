@@ -31,6 +31,7 @@ function startStub() {
             v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
             data: { ok: true, result: station },
           }) + "\n");
+          // event.qris_status: a deliberate forward-compat pass-through probe
           conn.write(JSON.stringify({
             v: 1, type: "event.qris_status", seq: 1, ts: "2027-01-01T00:00:02.000Z",
             data: { reference: "pay-1", state: "settled", amount_minor: 50000 },
@@ -156,4 +157,145 @@ test("controller client default deadline is 5000 ms", () => {
 test("control client default deadline is 5000 ms", () => {
   const c = new ControlClient("http://127.0.0.1:1");
   assert.equal(c.timeoutMs, 5000);
+});
+
+test("a malformed frame raises a typed error and the client answers the next valid frame", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    // the station's first write is garbage (a truncated proxy frame)
+    conn.write("not json\n");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        const result = req.type === "request.get_station"
+          ? { station_id: "stn-01" }
+          : { accepted: true };
+        conn.write(JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result },
+        }) + "\n");
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  // subscribe before connect: the poison may arrive with the handshake
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  try {
+    const station = await client.getStation();
+    assert.equal(station.station_id, "stn-01");
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0] instanceof ForecourtError);
+    assert.equal(errors[0].code, "malformed_frame");
+    assert.ok(errors[0].message.includes("not json"));
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a frame split across two writes is buffered and a trailing poison line is drained", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        const result = req.type === "request.get_station"
+          ? { station_id: "stn-01" }
+          : { accepted: true };
+        const head = JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result },
+        });
+        if (req.type === "request.get_station") {
+          // split the response across two TCP writes and trail a
+          // poison line onto the second write
+          conn.write(head.slice(0, 40));
+          setTimeout(() => conn.write(head.slice(40) + "\nnot json\n"), 20);
+        } else {
+          conn.write(head + "\n");
+        }
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  try {
+    const station = await client.getStation();
+    assert.equal(station.station_id, "stn-01");
+    // give the second write (rest of the frame plus the poison) its
+    // turn on the socket
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "malformed_frame");
+    // the client answers the next valid request after the poison
+    const ok = await client.authorise("FP1");
+    assert.equal(ok.accepted, true);
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a throwing listener is routed to onError and the other listeners still run", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        conn.write(JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result: { station_id: "stn-01" } },
+        }) + "\n");
+        conn.write(JSON.stringify({
+          v: 1, type: "event.alarm", seq: 1, ts: "2027-01-01T00:00:02.000Z",
+          data: { code: "tank_low", severity: "warning" },
+        }) + "\n");
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  const seen = [];
+  client.onEvent(() => {
+    throw new Error("listener boom");
+  });
+  client.onEvent((env) => seen.push(env));
+  try {
+    await client.getStation();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].type, "event.alarm");
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, "listener boom");
+    // the client is alive: the next request works
+    const station = await client.getStation();
+    assert.equal(station.station_id, "stn-01");
+  } finally {
+    client.close();
+    server.close();
+  }
 });
