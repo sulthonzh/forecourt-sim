@@ -589,3 +589,88 @@ func TestStationExample(t *testing.T) {
 	}
 	roundTrip(t, &doc)
 }
+
+// TestSurfaceVocabularyEnvelopes pins the wave-2a vocabulary freeze:
+// the per-kind envelopes and the per-surface type enums. The positive
+// checks come first on purpose: against today's schema set the new
+// defs do not exist, ValidateAt answers with the missing-def error,
+// and a negative-only test would pass vacuously; the positives are
+// what fail RED. Numbers are float64 on purpose: the validator's
+// integer type check accepts only float64 and json.Number
+// (internal/jsonschema toFloat), so a Go int literal would fail every
+// integer check and make the negatives pass vacuously.
+func TestSurfaceVocabularyEnvelopes(t *testing.T) {
+	set := contractSet(t)
+
+	// 1. a clean request satisfies requestEnvelope
+	req := map[string]any{
+		"v": float64(1), "type": "request.get_station", "id": "vx",
+		"ts": "2027-01-01T00:00:01.000Z", "data": map[string]any{},
+	}
+	if errs := set.ValidateAt("common.json#/$defs/requestEnvelope", req); len(errs) != 0 {
+		t.Fatalf("requestEnvelope must accept a clean request: %s", strings.Join(errs, "; "))
+	}
+
+	// 2. a request carrying seq is not a request: the loose envelope
+	//    accepts it today, and that acceptance is the defect
+	reqSeq := map[string]any{
+		"v": float64(1), "type": "request.get_station", "id": "vx", "seq": float64(1),
+		"ts": "2027-01-01T00:00:01.000Z", "data": map[string]any{},
+	}
+	if errs := set.ValidateAt("common.json#/$defs/requestEnvelope", reqSeq); !strings.Contains(strings.Join(errs, "; "), "additional property") {
+		t.Fatalf("requestEnvelope must reject a request carrying seq, got %v", errs)
+	}
+
+	// 3. the controller requestTypes enum holds its own types, not a
+	//    dispenser's (checks 3 and 5 hand ValidateAt a bare string
+	//    instance; the validator checks enums on any value shape)
+	if errs := set.ValidateAt("controller.json#/$defs/requestTypes", "request.get_fp"); len(errs) != 0 {
+		t.Fatalf("controller requestTypes must contain request.get_fp: %s", strings.Join(errs, "; "))
+	}
+	if errs := set.ValidateAt("controller.json#/$defs/requestTypes", "request.get_price"); !strings.Contains(strings.Join(errs, "; "), "not in enum") {
+		t.Fatalf("controller requestTypes must reject request.get_price, got %v", errs)
+	}
+
+	// 4. the controller envelope rejects a dispenser-surface request
+	//    too (the per-surface union enum, object instance)
+	dispReq := map[string]any{
+		"v": float64(1), "type": "request.get_price", "id": "vx",
+		"ts": "2027-01-01T00:00:01.000Z", "data": map[string]any{},
+	}
+	if errs := set.ValidateAt("controller.json#/$defs/controllerEnvelope", dispReq); !strings.Contains(strings.Join(errs, "; "), "not in enum") {
+		t.Fatalf("controllerEnvelope must reject request.get_price, got %v", errs)
+	}
+
+	// 5. request.get_price belongs to the dispenser enum
+	if errs := set.ValidateAt("dispenser.json#/$defs/requestTypes", "request.get_price"); len(errs) != 0 {
+		t.Fatalf("dispenser requestTypes must contain request.get_price: %s", strings.Join(errs, "; "))
+	}
+
+	// 6. a response satisfies responseEnvelope: const response type,
+	//    id and seq both allowed
+	resp := map[string]any{
+		"v": float64(1), "type": "response", "id": "vx", "seq": float64(2),
+		"ts":   "2027-01-01T00:00:02.000Z",
+		"data": map[string]any{"ok": true, "result": map[string]any{"accepted": true}},
+	}
+	if errs := set.ValidateAt("common.json#/$defs/responseEnvelope", resp); len(errs) != 0 {
+		t.Fatalf("responseEnvelope must accept a response: %s", strings.Join(errs, "; "))
+	}
+
+	// 7. an event satisfies eventEnvelope and never carries id: the
+	//    id/seq split is part of the freeze
+	ev := map[string]any{
+		"v": float64(1), "type": "event.fp_state", "seq": float64(3),
+		"ts": "2027-01-01T00:00:03.000Z", "data": map[string]any{},
+	}
+	if errs := set.ValidateAt("common.json#/$defs/eventEnvelope", ev); len(errs) != 0 {
+		t.Fatalf("eventEnvelope must accept a clean event: %s", strings.Join(errs, "; "))
+	}
+	evID := map[string]any{
+		"v": float64(1), "type": "event.fp_state", "id": "vx", "seq": float64(3),
+		"ts": "2027-01-01T00:00:03.000Z", "data": map[string]any{},
+	}
+	if errs := set.ValidateAt("common.json#/$defs/eventEnvelope", evID); !strings.Contains(strings.Join(errs, "; "), "additional property") {
+		t.Fatalf("eventEnvelope must reject an event carrying id, got %v", errs)
+	}
+}

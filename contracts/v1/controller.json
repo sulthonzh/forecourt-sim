@@ -88,6 +88,35 @@
     "alarmData": {
       "type": "object", "additionalProperties": false, "required": ["code", "severity"],
       "properties": {"code": {"type": "string"}, "device": {"type": "string"}, "severity": {"enum": ["info", "warning", "critical"]}, "detail": {"type": "string"}}
+    },
+    "requestTypes": {
+      "enum": [
+        "request.get_station", "request.get_fp", "request.authorise",
+        "request.preset", "request.stop", "request.lock",
+        "request.unlock", "request.clear", "request.nozzle_up",
+        "request.nozzle_down", "request.set_price", "request.get_totals"
+      ]
+    },
+    "eventTypes": {
+      "enum": ["event.fp_state", "event.transaction", "event.price_changed", "event.alarm"]
+    },
+    "controllerEnvelope": {
+      "type": "object", "additionalProperties": false, "required": ["v", "type", "ts"],
+      "properties": {
+        "v": {"$ref": "common.json#/$defs/version"},
+        "type": {"enum": [
+          "request.get_station", "request.get_fp", "request.authorise",
+          "request.preset", "request.stop", "request.lock",
+          "request.unlock", "request.clear", "request.nozzle_up",
+          "request.nozzle_down", "request.set_price", "request.get_totals",
+          "event.fp_state", "event.transaction", "event.price_changed",
+          "event.alarm", "response"
+        ]},
+        "id": {"$ref": "common.json#/$defs/requestId"},
+        "seq": {"$ref": "common.json#/$defs/seq"},
+        "ts": {"$ref": "common.json#/$defs/ts"},
+        "data": {"type": "object"}
+      }
     }
   }
 }
