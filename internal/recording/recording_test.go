@@ -917,3 +917,131 @@ func TestReplayRejectsCorruptLine(t *testing.T) {
 		t.Fatalf("want a transcript line error, got %v", err)
 	}
 }
+
+// TestTwentyConnectionTranscriptReplaysClean is the wave's
+// acceptance capstone: twenty controller connections on one
+// in-process station, a scripted round-based exchange, record,
+// replay, zero mismatches. It pins the canonical recorder
+// multiplicity at broadcast scale: one fcc_out record per emitted
+// output (40 responses + 20 events = 60), independent of connection
+// count. The soak's 20-connection transcript failed exactly here
+// (137551 false mismatches) while the recorder was still writing one
+// record per receiving connection.
+func TestTwentyConnectionTranscriptReplaysClean(t *testing.T) {
+	const conns = 20
+	const wantIn = 2 * conns  // one get_station + one set_price per connection
+	const wantOut = 3 * conns // 2 responses + 1 broadcast event per set_price round
+	dir := t.TempDir()
+	path := filepath.Join(dir, "transcript.ndjson")
+	opts := app.Options{
+		ClockMode: "manual", Seed: 2027, Speed: 1.0,
+		Record: path,
+		Listen: app.Listen{
+			FCC: "127.0.0.1:0", Dispenser: "127.0.0.1:0",
+			Payment: "127.0.0.1:0", Printer: "127.0.0.1:0",
+			Control: "127.0.0.1:0",
+		},
+	}
+	st, err := app.Load("", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_, _ = st.Serve(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(st.Addresses()) < 5 {
+		if time.Now().After(deadline) {
+			t.Fatal("listeners did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	cs := make([]net.Conn, conns)
+	rs := make([]*bufio.Reader, conns)
+	for i := range cs {
+		c, err := net.Dial("tcp", st.Addresses()["fcc"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs[i] = c
+		rs[i] = bufio.NewReader(c)
+	}
+	refresh := func() {
+		for _, c := range cs {
+			_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		}
+	}
+
+	// The exchange is strictly round-based: a round ends only when
+	// every connection has read every frame the round produces.
+	// Records and seq stamps land before the socket writes that
+	// deliver them, so the last read of a round proves the whole
+	// round is recorded; the next round's stamps cannot interleave.
+
+	// round 1: one get_station per connection (response only)
+	for i := range cs {
+		req := contract.Envelope{V: 1, Type: "request.get_station",
+			ID:   fmt.Sprintf("gs-%d", i),
+			Ts:   "2027-01-01T00:00:01.000Z",
+			Data: json.RawMessage(`{}`)}
+		if err := server.WriteFrame(cs[i], req); err != nil {
+			t.Fatal(err)
+		}
+		refresh()
+		if _, err := server.ReadFrame(rs[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// round 2: one set_price per connection: its own response plus
+	// event.price_changed broadcast to all twenty
+	for i := range cs {
+		req := contract.Envelope{V: 1, Type: "request.set_price",
+			ID:   fmt.Sprintf("sp-%d", i),
+			Ts:   "2027-01-01T00:00:02.000Z",
+			Data: json.RawMessage(fmt.Sprintf(`{"product_id":"GAS95","unit_price_minor":%d}`, 10000+i))}
+		if err := server.WriteFrame(cs[i], req); err != nil {
+			t.Fatal(err)
+		}
+		refresh()
+		// the asking connection reads its response first (writeTo
+		// precedes the fan-out)
+		if _, err := server.ReadFrame(rs[i]); err != nil {
+			t.Fatal(err)
+		}
+		// every connection reads the broadcast event: when the last
+		// one lands, the round is fully processed and recorded
+		for j := range cs {
+			if _, err := server.ReadFrame(rs[j]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	for _, c := range cs {
+		_ = c.Close()
+	}
+	cancel()
+	<-done
+
+	rep, err := recording.ReplayFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Inputs != wantIn {
+		t.Fatalf("want %d inputs, got %+v", wantIn, rep)
+	}
+	if rep.Outputs != wantOut {
+		t.Fatalf("one fcc_out per emission: want %d outputs, got %+v", wantOut, rep)
+	}
+	if rep.Mismatched != 0 {
+		t.Fatalf("multi-connection replay must match, got %+v", rep)
+	}
+	if rep.Matched != rep.Outputs {
+		t.Fatalf("every output must match, got %+v", rep)
+	}
+}

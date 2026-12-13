@@ -113,10 +113,19 @@ func (t *transcript) Close() error {
 	return t.w.Flush()
 }
 
-// frame records one outgoing wire envelope with its connection
-// ordinal; the record's seq is the station wide delivery order (the
-// wire frame's own seq lives inside msg), which gives replay a total
-// order even when two frames carry identical wire seqs.
+// frame records one outgoing wire envelope; the record's seq is the
+// station wide delivery order (the wire frame's own seq lives inside
+// msg), which gives replay a total order even when two frames carry
+// identical wire seqs. Multiplicity contract: the controller surface
+// calls frame once per emitted output (fcc.Hooks OnEmit, connID 0),
+// not once per receiving connection, so a transcript holds exactly
+// one fcc_out record per response and per event regardless of
+// connection count - the shape the replay engine produces. A
+// transcript recorded by an older binary with several controller
+// connections carries one fcc_out record per connection and is not
+// replay-comparable: the documented incompatibility (RUNBOOK Task
+// 11). No format change and no header version bump: the record kinds
+// and fields are unchanged, only the fcc_out multiplicity.
 func (t *transcript) frame(kind, listener string, connID int64, env contract.Envelope) {
 	t.write(contract.TranscriptRecord{
 		Kind: kind, Conn: t.ordinal(listener, connID), Ts: env.Ts, Seq: t.seq(),

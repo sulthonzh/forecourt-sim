@@ -107,6 +107,41 @@ func TestFrameTooLarge(t *testing.T) {
 	}
 }
 
+// TestFrameBoundaryExact pins the frame cap arithmetic. The size
+// check counts every byte ReadFrame accumulated INCLUDING the
+// trailing newline (trimNewline runs after the check), so the
+// boundary lands on the buffer length: a line whose bytes plus the
+// newline total exactly maxFrame is accepted, the same line plus one
+// more pad byte is rejected, and the same maxFrame JSON without the
+// newline (EOF terminated) is accepted again. The docs promise
+// frames "up to 1 MiB" (the > comparison); the flip to >= is
+// mutation M6 and must fail this test.
+func TestFrameBoundaryExact(t *testing.T) {
+	prefix := `{"v":1,"type":"request.get_station","id":"x","ts":"2027-01-01T00:00:00Z","data":{"pad":"`
+	suffix := `"}}`
+	// build returns JSON of wireLen-1 bytes: one byte is reserved
+	// for the newline the wire adds
+	build := func(wireLen int) string {
+		return prefix + strings.Repeat("a", wireLen-1-len(prefix)-len(suffix)) + suffix
+	}
+	// accepted: (maxFrame - 1) JSON bytes + newline = maxFrame total
+	exact := bufio.NewReader(bytes.NewReader([]byte(build(maxFrame) + "\n")))
+	if _, err := ReadFrame(exact); err != nil {
+		t.Fatalf("a frame of exactly maxFrame bytes must be accepted, got %v", err)
+	}
+	// accepted: maxFrame JSON bytes, EOF terminated (no newline: the
+	// buffer ends at the JSON, len(buf) == maxFrame)
+	exactEOF := bufio.NewReader(bytes.NewReader([]byte(build(maxFrame + 1))))
+	if _, err := ReadFrame(exactEOF); err != nil {
+		t.Fatalf("an EOF-terminated frame of exactly maxFrame bytes must be accepted, got %v", err)
+	}
+	// rejected: maxFrame JSON bytes + newline = maxFrame + 1 total
+	over := bufio.NewReader(bytes.NewReader([]byte(build(maxFrame+1) + "\n")))
+	if _, err := ReadFrame(over); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("a frame of maxFrame + 1 bytes must be rejected with ErrFrameTooLarge, got %v", err)
+	}
+}
+
 func TestServeAnswersInternalErrorOnHandlerFailure(t *testing.T) {
 	l, err := Serve("127.0.0.1:0", func(c Conn, env contract.Envelope, mem *ConnMemory) (*contract.Envelope, error) {
 		return nil, errBoom{}

@@ -29,5 +29,7 @@ Semantics: money is integer IDR minor units; volumes are integer mL;
 amount = (unit_price_minor * volume_ml + 500) / 1000 integer division
 (round half up). A running transaction keeps the price captured at
 authorise. Duplicate request ids are idempotent: the stored original
-response is re-sent. Unknown types answer error code unknown_type.
+response is re-sent verbatim, and a request whose contract version is
+not 1 answers error code unsupported_version even when its id is
+stored. Unknown types answer error code unknown_type.
 Example: contracts/v1/examples/controller-messages.json.

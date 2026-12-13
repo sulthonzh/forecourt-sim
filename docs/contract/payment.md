@@ -26,5 +26,8 @@ without an outcome resolves timeout_unknown, and a reversal then
 resolves reversed. A QRIS dialog carries the placeholder string
 "QRIS-SIM-<reference>" (the QRIS payload specification is not public)
 and expires after 300000 ms of virtual time. Every event carries the
-amount in minor units. Example:
+amount in minor units. Duplicate request ids are idempotent: the
+stored original response is re-sent verbatim, and a request whose
+contract version is not 1 answers error code unsupported_version even
+when its id is stored. Example:
 contracts/v1/examples/payment-messages.json.

@@ -358,6 +358,17 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 				s.rec.frameIn("fcc_in", "fcc", connID, env)
 			}
 		},
+		// OnEmit fires once per emitted output: a response hands to
+		// its one connection, an event fires once before the
+		// fan-out. The transcript records one fcc_out per emission
+		// (not per subscriber: the replay compares one copy), the
+		// same shape the dispenser surface records at drainEngines
+		// and the replay engine produces.
+		OnEmit: func(env contract.Envelope) {
+			if s.rec != nil {
+				s.rec.frame("fcc_out", "fcc", 0, env)
+			}
+		},
 		// OnOut fires at hand-off: before the mute check and the socket
 		// write, so the out counter and the broadcast stay deterministic
 		// (the contract: docs/contract/control.md).
@@ -369,9 +380,6 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			}
 			if respErrorCode(env) == "unknown_type" {
 				s.m.unknownCmd("fcc")
-			}
-			if s.rec != nil {
-				s.rec.frame("fcc_out", "fcc", connID, env)
 			}
 		},
 	}
@@ -749,26 +757,38 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	if s.rec != nil {
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
-	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		s.m.msgOut("dispenser")
-		_ = c.WriteFrame(s.stamp(&stored))
-		return
-	}
 	if env.V != 1 {
 		s.m.msgOut("dispenser")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", c.ID(), resp)
+		}
+		_ = c.WriteFrame(resp)
+		return
+	}
+	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
+		s.m.msgOut("dispenser")
+		// verbatim re-send: the stored envelope carries the stamp
+		// the first answer got (fcc canonical: no re-stamp)
+		if s.rec != nil {
+			s.rec.frame("disp_out", "dispenser", c.ID(), stored)
+		}
+		_ = c.WriteFrame(stored)
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
 	if respErrorCode(resp) == "unknown_type" {
 		s.m.unknownCmd("dispenser")
 	}
+	// stamp before store: the memory holds the exact bytes the wire
+	// saw, so a duplicate re-sends them unchanged
+	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("dispenser")
-	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 	}
+	_ = c.WriteFrame(resp)
 	for i := range events {
 		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
 		if s.rec != nil {
@@ -783,26 +803,38 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	if s.rec != nil {
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
-	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
-		s.m.msgOut("payment")
-		_ = c.WriteFrame(s.stamp(&stored))
-		return
-	}
 	if env.V != 1 {
 		s.m.msgOut("payment")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", c.ID(), resp)
+		}
+		_ = c.WriteFrame(resp)
+		return
+	}
+	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
+		s.m.msgOut("payment")
+		// verbatim re-send: the stored envelope carries the stamp
+		// the first answer got (fcc canonical: no re-stamp)
+		if s.rec != nil {
+			s.rec.frame("pay_out", "payment", c.ID(), stored)
+		}
+		_ = c.WriteFrame(stored)
 		return
 	}
 	resp, events := s.dispatchPayment(env)
 	if respErrorCode(resp) == "unknown_type" {
 		s.m.unknownCmd("payment")
 	}
+	// stamp before store: the memory holds the exact bytes the wire
+	// saw, so a duplicate re-sends them unchanged
+	s.stamp(&resp)
 	mem.Store(env.ID, resp)
 	s.m.msgOut("payment")
-	_ = c.WriteFrame(s.stamp(&resp))
 	if s.rec != nil {
 		s.rec.frame("pay_out", "payment", c.ID(), resp)
 	}
+	_ = c.WriteFrame(resp)
 	for i := range events {
 		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
 		if s.rec != nil {
@@ -998,8 +1030,21 @@ func (s *Station) dispPointOp(env contract.Envelope, op func(*dispenser.Dispense
 func (s *Station) drainDispenser(d *dispenser.Dispenser) []contract.Envelope { return d.TakeEvents() }
 
 // Dispense runs one dispenser-contract envelope in-process with a
-// connection memory (the replay engine's entry point).
+// connection memory (the replay engine's entry point). The order is
+// the live path's order: version gate, then idempotency lookup, then
+// dispatch; a duplicate id returns the stored response verbatim and
+// the replay engine stamps the transport seq itself (recording.go).
 func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	if env.V != 1 {
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		return &resp, nil
+	}
+	if env.ID != "" {
+		if stored, ok := mem.Lookup(env.ID); ok {
+			stored := stored
+			return &stored, nil
+		}
+	}
 	resp, events := s.dispatchDispenser(env)
 	if env.ID != "" {
 		mem.Store(env.ID, resp)
@@ -1007,8 +1052,19 @@ func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*cont
 	return &resp, events
 }
 
-// Pay runs one payment-contract envelope in-process (replay).
+// Pay runs one payment-contract envelope in-process (replay), with
+// the same gate, lookup and dispatch order as Dispense.
 func (s *Station) Pay(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	if env.V != 1 {
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		return &resp, nil
+	}
+	if env.ID != "" {
+		if stored, ok := mem.Lookup(env.ID); ok {
+			stored := stored
+			return &stored, nil
+		}
+	}
 	resp, events := s.dispatchPayment(env)
 	if env.ID != "" {
 		mem.Store(env.ID, resp)

@@ -59,6 +59,11 @@ func literalCollector(prefix string) (collect func(ast.Node) bool, list func() [
 		if err != nil || !strings.HasPrefix(s, prefix) {
 			return true
 		}
+		if len(s) == len(prefix) {
+			// a bare prefix literal ("event." inside app.go's
+			// prefix checks) is a sentinel, not a spoken type
+			return true
+		}
 		if !seen[s] {
 			seen[s] = true
 			got = append(got, s)
@@ -227,8 +232,8 @@ func TestEventVocabularyMatchesSchemas(t *testing.T) {
 		surface string
 		files   []string
 	}{
-		{"controller", []string{"internal/fcc/fcc.go", "internal/fp/fp.go"}},
-		{"dispenser", []string{"internal/dispenser/dispenser.go"}},
+		{"controller", []string{"internal/fcc/fcc.go", "internal/fp/fp.go", "internal/app/app.go"}},
+		{"dispenser", []string{"internal/dispenser/dispenser.go", "internal/app/app.go"}},
 		{"payment", []string{"internal/payment/payment.go"}},
 	} {
 		spoken := fileLiterals(t, root, tc.files, "event.")
@@ -237,6 +242,79 @@ func TestEventVocabularyMatchesSchemas(t *testing.T) {
 		for _, tp := range spoken {
 			if _, ok := contract.Dispatch[tp]; !ok {
 				t.Errorf("%s: spoken literal %s has no contract.Dispatch entry", tc.surface, tp)
+			}
+		}
+	}
+}
+
+// envelopeTypeEnum reads the per-surface envelope's closed type enum
+// ($defs.<surface>Envelope.properties.type.enum). schemaEnum above
+// only reads top-level def enums, and the envelope enum is nested one
+// level down.
+func envelopeTypeEnum(t *testing.T, schemaFile, envDef string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "contracts", "v1", schemaFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Properties struct {
+				Type struct {
+					Enum []string `json:"enum"`
+				} `json:"type"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	env, ok := doc.Defs[envDef]
+	if !ok {
+		t.Fatalf("%s: no $defs entry %s", schemaFile, envDef)
+	}
+	if len(env.Properties.Type.Enum) == 0 {
+		t.Fatalf("%s: %s carries no properties.type.enum", schemaFile, envDef)
+	}
+	return env.Properties.Type.Enum
+}
+
+// TestEnvelopeTypeEnumEqualsVocabularyUnion: each per-surface
+// envelope's closed type.enum equals that surface's requestTypes plus
+// eventTypes plus "response" (wave-2a residual: the envelope enum is
+// a hand-maintained copy of the union and drifts silently when a type
+// is added to one side only).
+func TestEnvelopeTypeEnumEqualsVocabularyUnion(t *testing.T) {
+	for _, surface := range []string{"controller", "dispenser", "payment"} {
+		schemaFile := surface + ".json"
+		union := schemaEnum(t, schemaFile, "requestTypes")
+		union = append(union, schemaEnum(t, schemaFile, "eventTypes")...)
+		union = append(union, "response")
+		got := envelopeTypeEnum(t, schemaFile, surface+"Envelope")
+		compareSets(t, surface+" envelope type enum", got, union)
+	}
+}
+
+// TestDuplicateIdContractDocumented pins the duplicate-id statement in
+// all three surface docs (wave 2b): duplicate request ids are
+// idempotent, the stored original response is re-sent verbatim, and a
+// wrong-version request answers unsupported_version even when its id
+// is stored. Line breaks are normalized before the match: the docs
+// wrap, the statement does not depend on the wrap.
+func TestDuplicateIdContractDocumented(t *testing.T) {
+	want := []string{
+		"duplicate request ids are idempotent: the stored original response is re-sent verbatim",
+		"a request whose contract version is not 1 answers error code unsupported_version even when its id is stored",
+	}
+	for _, doc := range []string{"controller.md", "dispenser.md", "payment.md"} {
+		raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "contract", doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ToLower(strings.Join(strings.Fields(string(raw)), " "))
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Fatalf("docs/contract/%s: missing the duplicate-id statement %q", doc, w)
 			}
 		}
 	}
