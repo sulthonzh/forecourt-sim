@@ -166,7 +166,7 @@ sequence number.
     control = ControlClient("http://127.0.0.1:17100")
     with ControllerClient("127.0.0.1", 17001) as pos:
         print("station:", pos.get_station()["name"])
-        print("authorise:", pos.authorise("FP1", "cashier-1",
+        print("authorise:", pos.authorise("FP1", user_id="cashier-1",
               preset={"kind": "volume", "volume_ml": 10000}, nozzle="FP1.1"))
         print("nozzle_up:", control.action(type="nozzle_up", fuelling_point="FP1"))
         control.advance(20000)
@@ -423,9 +423,10 @@ Retry-After appear. This is the abuse bound working, not a fault.
 
 ## Task 15: the clients
 
-Python: `clients/python`, standard library only, copy it into your
-project (README there shows the surface; its 5 s socket
-timeout is the ControllerClient timeout argument).
+Python: `clients/python`, standard library only, Python 3.10+, copy
+the `forecourt_sim` package into your project; the README documents
+the deadlines (5 s default; the `timeout` constructor argument tunes
+both clients) and the test command.
 TypeScript:
 `clients/typescript`, node >= 22, `npm ci && npm run build`, the
 README documents the TypeScript deadlines (5 s on every
@@ -471,7 +472,7 @@ to two output files.
   is accepted (a mid-fill re-authorise is intended behavior), the
   fill after the second nozzle_up silently never starts, and the
   Python client surfaces it as
-  `ForecourtError: timeout: no answer within the socket timeout`
+  `ForecourtError: timeout: no event within the socket timeout`
   after 5 s. The previous transaction was never cleared.
   `request.clear` between sales.
 - The payment dialog never resolves: `card_inserted` was never sent;

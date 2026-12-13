@@ -6,6 +6,6 @@
   "engines": { "node": ">=22" },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "scripts": { "build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/controller.test.mjs" },
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/controller.test.mjs test/control.errors.test.mjs", "check:contract": "tsc -p check/tsconfig.json" },
   "devDependencies": { "typescript": "^5.7.2", "@types/node": "^26.0.0" }
 }

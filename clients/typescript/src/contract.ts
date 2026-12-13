@@ -2,7 +2,7 @@
 
 export interface Envelope<D = Record<string, unknown>> {
   v: number;
-  type: string;
+  type: "response" | `request.${string}` | `event.${string}`;
   id?: string;
   seq?: number;
   ts: string;
@@ -47,7 +47,7 @@ export interface FuellingPoint {
 export interface StationDocument {
   station_id: string;
   name: string;
-  currency: string;
+  currency: "IDR";
   products: Product[];
   tanks: Tank[];
   fuelling_points: FuellingPoint[];
@@ -90,3 +90,43 @@ export interface Transaction {
   tag_length: number;
   tag: string;
 }
+
+// controller.json:38-41 acceptedResult
+export interface AcceptedResult {
+  accepted: boolean;
+  unit_price_minor?: number;
+}
+
+// controller.json:80-83 priceChangedData
+export interface PriceChangedData {
+  product_id: string;
+  unit_price_minor: number;
+}
+
+// controller.json:88-91 alarmData
+export interface AlarmData {
+  code: string;
+  device?: string;
+  severity: "info" | "warning" | "critical";
+  detail?: string;
+}
+
+// the get_totals wire result (the totalsQuery response)
+export interface TotalsResult {
+  nozzle: string;
+  volume_total_ml: number;
+  amount_total_minor: number;
+}
+
+// The controller channel's event union: exactly the four frozen
+// eventTypes members of controller.json (device_status moved off the
+// controller channel and has no TS mirror). The union narrows data
+// by type. The Envelope intersection intentionally keeps a string
+// index signature on data (thin-client ergonomics: unknown-key
+// access stays possible at compile time; the drift check pins the
+// known members).
+export type ControllerEvent =
+  | (Envelope & { type: "event.fp_state"; data: FpStatus })
+  | (Envelope & { type: "event.transaction"; data: Transaction })
+  | (Envelope & { type: "event.price_changed"; data: PriceChangedData })
+  | (Envelope & { type: "event.alarm"; data: AlarmData });
