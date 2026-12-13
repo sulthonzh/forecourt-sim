@@ -156,10 +156,18 @@ func okResp(id string, result any) *contract.Envelope {
 	return &contract.Envelope{V: 1, Type: "response", ID: id, Ts: "", Data: data}
 }
 
-// Hooks observe wire frames (the transcript recorder); both may be nil.
+// Hooks observe wire frames and emitted outputs (the transcript
+// recorder); all three may be nil.
 type Hooks struct {
 	OnIn  func(connID int64, env contract.Envelope)
 	OnOut func(connID int64, env contract.Envelope)
+	// OnEmit fires once per emitted output: once per response in
+	// writeTo (the response has exactly one connection) and once
+	// per event at the top of emitToSinks, before the
+	// per-connection fan-out. The recorder writes one fcc_out
+	// record per emission through it, independent of connection
+	// count.
+	OnEmit func(env contract.Envelope)
 }
 
 // SetHooks installs frame observers.
@@ -199,6 +207,11 @@ func (s *Service) writeTo(conn server.Conn, env contract.Envelope) {
 	s.mu.Lock()
 	hooks := s.hooks
 	s.mu.Unlock()
+	// OnEmit records the emission (once: this response's only
+	// connection is this one) before the hand-off.
+	if hooks.OnEmit != nil {
+		hooks.OnEmit(env)
+	}
 	// OnOut (and the station's out counter) fires at hand-off, before
 	// the mute queue and the write; see docs/contract/control.md.
 	if hooks.OnOut != nil {
@@ -221,6 +234,12 @@ func (s *Service) emitToSinks(env contract.Envelope) {
 		sinks = append(sinks, sink)
 	}
 	s.mu.Unlock()
+	// OnEmit records the emission once, before the per-connection
+	// fan-out: every dispatch event (Handle) and every out-of-band
+	// event (EmitEvent) passes through here exactly once.
+	if hooks.OnEmit != nil {
+		hooks.OnEmit(env)
+	}
 	for _, sink := range sinks {
 		if hooks.OnOut != nil {
 			hooks.OnOut(sink.conn.ID(), env)

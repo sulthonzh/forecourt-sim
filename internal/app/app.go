@@ -358,6 +358,17 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 				s.rec.frameIn("fcc_in", "fcc", connID, env)
 			}
 		},
+		// OnEmit fires once per emitted output: a response hands to
+		// its one connection, an event fires once before the
+		// fan-out. The transcript records one fcc_out per emission
+		// (not per subscriber: the replay compares one copy), the
+		// same shape the dispenser surface records at drainEngines
+		// and the replay engine produces.
+		OnEmit: func(env contract.Envelope) {
+			if s.rec != nil {
+				s.rec.frame("fcc_out", "fcc", 0, env)
+			}
+		},
 		// OnOut fires at hand-off: before the mute check and the socket
 		// write, so the out counter and the broadcast stay deterministic
 		// (the contract: docs/contract/control.md).
@@ -369,9 +380,6 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			}
 			if respErrorCode(env) == "unknown_type" {
 				s.m.unknownCmd("fcc")
-			}
-			if s.rec != nil {
-				s.rec.frame("fcc_out", "fcc", connID, env)
 			}
 		},
 	}
