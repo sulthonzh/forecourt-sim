@@ -1,6 +1,7 @@
 package style_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -40,4 +41,19 @@ func TestBuildvcsEverywhere(t *testing.T) {
 	check("Makefile", "the build target", targetRecipe(t, readRepoFile(t, "Makefile"), "build"))
 	check(".github/workflows/ci.yml", "the go job's build step", jobBlock(t, readRepoFile(t, ".github/workflows/ci.yml"), "go"))
 	check("Dockerfile", "the image build stage", readRepoFile(t, "Dockerfile"))
+}
+
+// TestClientLicenseMatchesRoot holds the TypeScript package's LICENSE
+// copy to the repository's root LICENSE (npm packs the package
+// directory, not the repository root, so the tarball can only carry
+// the license text if the file sits next to package.json; the copy
+// exists for that reason and must never drift). The copy itself is
+// added by this step's implementation below; until it lands, the
+// read fails and the guard is this step's RED.
+func TestClientLicenseMatchesRoot(t *testing.T) {
+	root := readRepoFile(t, "LICENSE")
+	pkg := readRepoFile(t, filepath.Join("clients", "typescript", "LICENSE"))
+	if root != pkg {
+		t.Fatal("clients/typescript/LICENSE must be a byte-identical copy of the root LICENSE; re-copy it")
+	}
 }

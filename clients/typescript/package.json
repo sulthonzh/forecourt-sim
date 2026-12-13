@@ -6,6 +6,12 @@
   "engines": { "node": ">=22" },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "scripts": { "build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/controller.test.mjs test/control.errors.test.mjs", "check:contract": "tsc -p check/tsconfig.json" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/sulthonzh/forecourt-sim.git" },
+  "bugs": { "url": "https://github.com/sulthonzh/forecourt-sim/issues" },
+  "homepage": "https://github.com/sulthonzh/forecourt-sim#readme",
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/controller.test.mjs test/control.errors.test.mjs", "check:contract": "tsc -p check/tsconfig.json", "prepublishOnly": "npm run build && npm test" },
   "devDependencies": { "typescript": "^5.7.2", "@types/node": "^26.0.0" }
 }
