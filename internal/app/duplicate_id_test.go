@@ -148,3 +148,77 @@ func TestPaymentVersionGatePrecedesIdempotency(t *testing.T) {
 		t.Fatalf("a v2 request with a stored id must answer unsupported_version, got ok=%t id=%q code=%q", rd.OK, gated.ID, errCodeOf(rd))
 	}
 }
+
+// TestReplayEntryPointsAnswerDuplicateIdsFromTheStore: the replay
+// engine's dispenser and payment entry points answer a duplicate id
+// from the connection memory exactly like the live path (no
+// re-dispatch, no re-apply), and gate a wrong version before the
+// store.
+func TestReplayEntryPointsAnswerDuplicateIdsFromTheStore(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	mem := server.NewConnMemory()
+
+	// dispenser: the duplicate authorise must not re-apply
+	first, _ := st.Dispense(reqEnv("d1", "request.authorise", 1, contract.AuthoriseData{
+		FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "cashier-1",
+		Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(10000)},
+	}), mem)
+	if rd := decodeResponseData(t, *first); !rd.OK {
+		t.Fatalf("setup authorise failed: %s", errCodeOf(rd))
+	}
+	second, events := st.Dispense(reqEnv("d1", "request.authorise", 1, contract.AuthoriseData{
+		FuellingPoint: "FP1", Nozzle: "FP1.1", UserID: "cashier-2",
+		Preset: &contract.Preset{Kind: "volume", VolumeML: volumePtr(20000)},
+	}), mem)
+	b1, _ := json.Marshal(first)
+	b2, _ := json.Marshal(second)
+	if !bytes.Equal(b1, b2) {
+		t.Fatalf("replay duplicate id must re-send the stored response verbatim:\n%s\n%s", b1, b2)
+	}
+	if len(events) != 0 {
+		t.Fatalf("the duplicate must emit no events, got %d", len(events))
+	}
+	status, _ := st.Dispense(reqEnv("d2", "request.get_status", 1, contract.DispenserRef{Dispenser: "FP1"}), mem)
+	srd := decodeResponseData(t, *status)
+	var ds contract.DispenserStatus
+	if err := json.Unmarshal(srd.Result, &ds); err != nil {
+		t.Fatalf("dispenser status decode: %v", err)
+	}
+	if len(ds.Nozzles) != 1 || ds.Nozzles[0].UserID != "cashier-1" {
+		t.Fatalf("the duplicate must not re-apply: the nozzle user is %q, want cashier-1", ds.Nozzles[0].UserID)
+	}
+
+	// payment: the duplicate sale must not open a second dialog
+	pfirst, _ := st.Pay(reqEnv("p1", "request.sale", 1, contract.SaleData{
+		Reference: "ref-p1", AmountMinor: 50000, Currency: "IDR", Method: "card",
+	}), mem)
+	if rd := decodeResponseData(t, *pfirst); !rd.OK {
+		t.Fatalf("setup sale failed: %s", errCodeOf(rd))
+	}
+	psecond, pevents := st.Pay(reqEnv("p1", "request.sale", 1, contract.SaleData{
+		Reference: "ref-p1", AmountMinor: 99000, Currency: "IDR", Method: "card",
+	}), mem)
+	pb1, _ := json.Marshal(pfirst)
+	pb2, _ := json.Marshal(psecond)
+	if !bytes.Equal(pb1, pb2) {
+		t.Fatalf("replay duplicate id must re-send the stored response verbatim:\n%s\n%s", pb1, pb2)
+	}
+	if len(pevents) != 0 {
+		t.Fatalf("the duplicate must emit no events, got %d", len(pevents))
+	}
+
+	// a wrong-version replay is gated before the store
+	v2, _ := st.Dispense(reqEnv("d1", "request.get_status", 2, contract.DispenserRef{Dispenser: "FP1"}), mem)
+	rd := decodeResponseData(t, *v2)
+	if rd.OK || errCodeOf(rd) != "unsupported_version" {
+		t.Fatalf("a v2 replay with a stored id must answer unsupported_version, got ok=%t code=%q", rd.OK, errCodeOf(rd))
+	}
+	pv2, _ := st.Pay(reqEnv("p1", "request.sale", 2, contract.SaleData{
+		Reference: "ref-p1", AmountMinor: 50000, Currency: "IDR", Method: "card",
+	}), mem)
+	prd := decodeResponseData(t, *pv2)
+	if prd.OK || errCodeOf(prd) != "unsupported_version" {
+		t.Fatalf("a v2 replay with a stored id must answer unsupported_version, got ok=%t code=%q", prd.OK, errCodeOf(prd))
+	}
+}

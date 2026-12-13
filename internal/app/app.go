@@ -1008,8 +1008,21 @@ func (s *Station) dispPointOp(env contract.Envelope, op func(*dispenser.Dispense
 func (s *Station) drainDispenser(d *dispenser.Dispenser) []contract.Envelope { return d.TakeEvents() }
 
 // Dispense runs one dispenser-contract envelope in-process with a
-// connection memory (the replay engine's entry point).
+// connection memory (the replay engine's entry point). The order is
+// the live path's order: version gate, then idempotency lookup, then
+// dispatch; a duplicate id returns the stored response verbatim and
+// the replay engine stamps the transport seq itself (recording.go).
 func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	if env.V != 1 {
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		return &resp, nil
+	}
+	if env.ID != "" {
+		if stored, ok := mem.Lookup(env.ID); ok {
+			stored := stored
+			return &stored, nil
+		}
+	}
 	resp, events := s.dispatchDispenser(env)
 	if env.ID != "" {
 		mem.Store(env.ID, resp)
@@ -1017,8 +1030,19 @@ func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*cont
 	return &resp, events
 }
 
-// Pay runs one payment-contract envelope in-process (replay).
+// Pay runs one payment-contract envelope in-process (replay), with
+// the same gate, lookup and dispatch order as Dispense.
 func (s *Station) Pay(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
+	if env.V != 1 {
+		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		return &resp, nil
+	}
+	if env.ID != "" {
+		if stored, ok := mem.Lookup(env.ID); ok {
+			stored := stored
+			return &stored, nil
+		}
+	}
 	resp, events := s.dispatchPayment(env)
 	if env.ID != "" {
 		mem.Store(env.ID, resp)
