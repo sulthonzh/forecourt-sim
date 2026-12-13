@@ -108,3 +108,43 @@ func TestPaymentDuplicateIdResendsVerbatim(t *testing.T) {
 		t.Fatalf("duplicate id must re-send the stored response verbatim:\n%s\n%s", b1, b2)
 	}
 }
+
+// TestDispenserVersionGatePrecedesIdempotency: a v2 request whose id
+// is stored must answer unsupported_version, not the stored response
+// (the A2 survivor; the fcc order, gate then lookup).
+func TestDispenserVersionGatePrecedesIdempotency(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	c := dialDev(t, st.Addresses()["dispenser"])
+	defer func() { _ = c.Close() }()
+	br := bufio.NewReader(c)
+	first := exchange(t, c, br, reqEnv("r1", "request.get_status", 1, contract.DispenserRef{Dispenser: "FP1"}))
+	if rd := decodeResponseData(t, first); !rd.OK {
+		t.Fatalf("setup get_status failed: %s", errCodeOf(rd))
+	}
+	gated := exchange(t, c, br, reqEnv("r1", "request.get_status", 2, contract.DispenserRef{Dispenser: "FP1"}))
+	rd := decodeResponseData(t, gated)
+	if rd.OK || gated.ID != "r1" || errCodeOf(rd) != "unsupported_version" {
+		t.Fatalf("a v2 request with a stored id must answer unsupported_version, got ok=%t id=%q code=%q", rd.OK, gated.ID, errCodeOf(rd))
+	}
+}
+
+// TestPaymentVersionGatePrecedesIdempotency: the same pin on the
+// payment port.
+func TestPaymentVersionGatePrecedesIdempotency(t *testing.T) {
+	st, stop := bootManual(t, app.Options{})
+	defer stop()
+	c := dialDev(t, st.Addresses()["payment"])
+	defer func() { _ = c.Close() }()
+	br := bufio.NewReader(c)
+	sale := contract.SaleData{Reference: "ref-r1", AmountMinor: 50000, Currency: "IDR", Method: "card"}
+	first := exchange(t, c, br, reqEnv("r1", "request.sale", 1, sale))
+	if rd := decodeResponseData(t, first); !rd.OK {
+		t.Fatalf("setup sale failed: %s", errCodeOf(rd))
+	}
+	gated := exchange(t, c, br, reqEnv("r1", "request.sale", 2, sale))
+	rd := decodeResponseData(t, gated)
+	if rd.OK || gated.ID != "r1" || errCodeOf(rd) != "unsupported_version" {
+		t.Fatalf("a v2 request with a stored id must answer unsupported_version, got ok=%t id=%q code=%q", rd.OK, gated.ID, errCodeOf(rd))
+	}
+}

@@ -749,16 +749,16 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	if s.rec != nil {
 		s.rec.frameIn("disp_in", "dispenser", c.ID(), env)
 	}
+	if env.V != 1 {
+		s.m.msgOut("dispenser")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		return
+	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("dispenser")
 		// verbatim re-send: the stored envelope carries the stamp
 		// the first answer got (fcc canonical: no re-stamp)
 		_ = c.WriteFrame(stored)
-		return
-	}
-	if env.V != 1 {
-		s.m.msgOut("dispenser")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
@@ -788,16 +788,16 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	if s.rec != nil {
 		s.rec.frameIn("pay_in", "payment", c.ID(), env)
 	}
+	if env.V != 1 {
+		s.m.msgOut("payment")
+		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
+		return
+	}
 	if stored, ok := mem.Lookup(env.ID); ok && env.ID != "" {
 		s.m.msgOut("payment")
 		// verbatim re-send: the stored envelope carries the stamp
 		// the first answer got (fcc canonical: no re-stamp)
 		_ = c.WriteFrame(stored)
-		return
-	}
-	if env.V != 1 {
-		s.m.msgOut("payment")
-		_ = c.WriteFrame(s.errorFrame(env.ID, "unsupported_version", "contract version is 1"))
 		return
 	}
 	resp, events := s.dispatchPayment(env)
