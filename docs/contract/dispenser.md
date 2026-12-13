@@ -31,5 +31,8 @@ transactionData, fpStatus, deviceStatusData, alarmData.
 
 Semantics: the same flow engine as the controller's fuelling points
 (volume and amount presets clamp exactly; instant mode fills at once;
-totals are monotonic). Example:
+totals are monotonic). Duplicate request ids are idempotent: the
+stored original response is re-sent verbatim, and a request whose
+contract version is not 1 answers error code unsupported_version even
+when its id is stored. Example:
 contracts/v1/examples/dispenser-messages.json.

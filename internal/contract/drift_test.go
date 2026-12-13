@@ -294,3 +294,28 @@ func TestEnvelopeTypeEnumEqualsVocabularyUnion(t *testing.T) {
 		compareSets(t, surface+" envelope type enum", got, union)
 	}
 }
+
+// TestDuplicateIdContractDocumented pins the duplicate-id statement in
+// all three surface docs (wave 2b): duplicate request ids are
+// idempotent, the stored original response is re-sent verbatim, and a
+// wrong-version request answers unsupported_version even when its id
+// is stored. Line breaks are normalized before the match: the docs
+// wrap, the statement does not depend on the wrap.
+func TestDuplicateIdContractDocumented(t *testing.T) {
+	want := []string{
+		"duplicate request ids are idempotent: the stored original response is re-sent verbatim",
+		"a request whose contract version is not 1 answers error code unsupported_version even when its id is stored",
+	}
+	for _, doc := range []string{"controller.md", "dispenser.md", "payment.md"} {
+		raw, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "contract", doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ToLower(strings.Join(strings.Fields(string(raw)), " "))
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Fatalf("docs/contract/%s: missing the duplicate-id statement %q", doc, w)
+			}
+		}
+	}
+}
