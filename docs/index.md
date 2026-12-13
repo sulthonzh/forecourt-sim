@@ -34,6 +34,8 @@ formats:
   proxy resilience
 - atg.md: the tank gauge serial wire (the public Veeder-Root format)
 - fsc.md: the FSC3000 command line and computer format retrieval
+- versioning.md: the version policy: the product semver, the wire v
+  freeze and the breaking-change rule (every reader)
 
 ## Profiles and faithfulness
 

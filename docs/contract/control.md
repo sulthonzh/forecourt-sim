@@ -94,3 +94,5 @@ and frames whose write fails or is discarded still count, and the count
 is taken before the write on purpose: it keeps the value deterministic
 under load. Counting after a checked write would depend on write
 scheduling.
+
+Versioning policy: docs/contract/versioning.md.
