@@ -185,37 +185,102 @@ class TestControllerClient(unittest.TestCase):
 
 
 class AuthoriseStubServer:
-    """A threaded NDJSON server that records two authorise payloads
-    and answers each with a plain acceptance."""
+    """Answers request envelopes with an accepted result and records
+    each request's data payload. count caps the number of answered
+    requests (unlimited by default); every payload is recorded."""
 
-    def __init__(self):
+    def __init__(self, count: int | None = None):
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(1)
         self.port = self.sock.getsockname()[1]
-        self.payloads: list[dict] = []
+        self.payloads = []
+        self.count = count
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
         conn, _ = self.sock.accept()
         rfile = conn.makefile("r", encoding="utf-8")
-        for _ in range(2):
-            req = json.loads(rfile.readline())
-            self.payloads.append(req.get("data", {}))
-            resp = {"v": 1, "type": "response", "id": req.get("id"),
-                    "ts": "2027-01-01T00:00:01.000Z",
-                    "data": {"ok": True, "result": {"accepted": True}}}
-            conn.sendall((json.dumps(resp) + "\n").encode())
-        rfile.close()
-        conn.close()
+        try:
+            answered = 0
+            with conn:
+                for line in rfile:
+                    if not line.strip():
+                        continue
+                    env = json.loads(line)
+                    self.payloads.append(env.get("data") or {})
+                    if self.count is not None and answered >= self.count:
+                        continue
+                    resp = json.dumps({"v": 1, "type": "response",
+                                       "id": env.get("id"),
+                                       "ts": "2027-01-01T00:00:01.000Z",
+                                       "data": {"ok": True,
+                                                "result": {"accepted": True}}})
+                    conn.sendall((resp + "\n").encode())
+                    answered += 1
+        finally:
+            rfile.close()
+            self.sock.close()
+
+    def close(self):
         self.sock.close()
+
+
+class TestAuthoriseContract(unittest.TestCase):
+    def test_keyword_only_authorise(self):
+        stub = AuthoriseStubServer(count=1)
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            with self.assertRaises(TypeError):
+                client.authorise("FP1", "cashier-7")
+            client.authorise("FP1", user_id="cashier-7")
+        self.assertEqual(stub.payloads[0]["user_id"], "cashier-7")
+
+    def test_explicit_empty_preset_reaches_the_wire(self):
+        stub = AuthoriseStubServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            client.authorise("FP1", preset={})
+            client.authorise("FP1")
+        self.assertEqual(stub.payloads[0]["preset"], {})
+        self.assertEqual(stub.payloads[1]["preset"], {"kind": "none"})
+
+    def test_get_totals_rename(self):
+        stub = AuthoriseStubServer()
+        with ControllerClient("127.0.0.1", stub.port) as client:
+            result = client.get_totals("FP1.1")
+            self.assertFalse(hasattr(client, "totals"))
+            client.stop("FP1")
+        self.assertEqual(result, {"accepted": True})
+
+    def test_next_event_timeout_names_the_poll(self):
+        server = SilentServer()
+        self.addCleanup(server.close)
+        with ControllerClient("127.0.0.1", server.port, timeout=0.3) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.next_event()
+            self.assertEqual(ctx.exception.message,
+                             "no event within the socket timeout")
+
+
+class TestEnvelopeSeq(unittest.TestCase):
+    def test_seq_round_trip(self):
+        line = ('{"v":1,"type":"event.fp_state","seq":7,'
+                '"ts":"2027-01-01T00:00:00Z","data":{"fuelling_point":"FP1"}}')
+        env = Envelope.decode(line)
+        self.assertEqual(env.seq, 7)
+        again = json.loads(env.encode())
+        self.assertEqual(again["seq"], 7)
+
+    def test_no_seq_stays_absent(self):
+        env = Envelope(1, "request.get_station", "1")
+        self.assertIsNone(env.seq)
+        self.assertNotIn("seq", json.loads(env.encode()))
 
 
 class TestAuthoriseUserId(unittest.TestCase):
     def test_authorise_user_id_optional(self):
         stub = AuthoriseStubServer()
         with ControllerClient("127.0.0.1", stub.port) as client:
-            client.authorise("FP1", "cashier-7")
+            client.authorise("FP1", user_id="cashier-7")
             # the schema allows an authorise without a user id; the
             # client must omit the key, because an empty string would
             # violate the id schema (minLength 1)
@@ -337,7 +402,7 @@ class TestControlErrors(unittest.TestCase):
 
         def call():
             try:
-                client._call("GET", "/hang")
+                client.call("GET", "/hang")
                 outcome["value"] = True
             except ForecourtError as err:
                 outcome["error"] = err
@@ -379,7 +444,7 @@ class TestControlErrors(unittest.TestCase):
 
         def call():
             try:
-                client._call("GET", "/hang")
+                client.call("GET", "/hang")
                 outcome["value"] = True
             except ForecourtError as err:
                 outcome["error"] = err

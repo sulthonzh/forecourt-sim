@@ -16,7 +16,7 @@ class ControlClient:
         self._base = base.rstrip("/")
         self._timeout = timeout
 
-    def _call(self, method: str, path: str, body: dict | None = None) -> dict:
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
         data = None if body is None else json.dumps(body).encode("utf-8")
         req = urllib.request.Request(self._base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
@@ -54,15 +54,15 @@ class ControlClient:
             # read deadline or its shed) is a network failure too
             raise ForecourtError("network", str(err)) from None
 
-    def health(self) -> dict: return self._call("GET", "/healthz")
-    def clock(self) -> dict: return self._call("GET", "/clock")
-    def advance(self, ms: int) -> dict: return self._call("POST", "/clock", {"advance_ms": ms})
-    def devices(self) -> dict: return self._call("GET", "/devices")
-    def oracle(self) -> dict: return self._call("GET", "/oracle")
-    def action(self, **body: object) -> dict: return self._call("POST", "/actions", body)
+    def health(self) -> dict: return self.call("GET", "/healthz")
+    def clock(self) -> dict: return self.call("GET", "/clock")
+    def advance(self, ms: int) -> dict: return self.call("POST", "/clock", {"advance_ms": ms})
+    def devices(self) -> dict: return self.call("GET", "/devices")
+    def oracle(self) -> dict: return self.call("GET", "/oracle")
+    def action(self, **body: object) -> dict: return self.call("POST", "/actions", body)
     def set_fault(self, type_: str, on: bool) -> dict:
-        return self._call("POST", "/faults", {"type": type_, "on": on})
+        return self.call("POST", "/faults", {"type": type_, "on": on})
     def snapshot(self, name: str = "") -> dict:
-        return self._call("POST", "/snapshots", {"name": name})
+        return self.call("POST", "/snapshots", {"name": name})
     def reset(self, snapshot_id: str = "") -> dict:
-        return self._call("POST", "/reset", {"snapshot_id": snapshot_id})
+        return self.call("POST", "/reset", {"snapshot_id": snapshot_id})

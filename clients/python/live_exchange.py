@@ -7,11 +7,12 @@ the pending request's response.
 Usage: python live_exchange.py [host] [port]
 """
 
+import os
 import socket
 import sys
 import time
 
-sys.path.insert(0, "clients/python")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from forecourt_sim import ControllerClient, ForecourtError  # noqa: E402
 
@@ -34,9 +35,9 @@ def main() -> int:
         if station.get("currency") != "IDR":
             print("FAIL: unexpected station doc")
             return 1
-        client.authorise("FP1", "ci-smoke",
+        client.authorise("FP1", user_id="ci-smoke",
                          preset={"kind": "none"}, nozzle="FP1.1")
-        totals = client.totals("FP1.1")
+        totals = client.get_totals("FP1.1")
         if totals.get("nozzle") != "FP1.1":
             print("FAIL: unexpected totals")
             return 1

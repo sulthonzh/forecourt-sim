@@ -166,7 +166,7 @@ sequence number.
     control = ControlClient("http://127.0.0.1:17100")
     with ControllerClient("127.0.0.1", 17001) as pos:
         print("station:", pos.get_station()["name"])
-        print("authorise:", pos.authorise("FP1", "cashier-1",
+        print("authorise:", pos.authorise("FP1", user_id="cashier-1",
               preset={"kind": "volume", "volume_ml": 10000}, nozzle="FP1.1"))
         print("nozzle_up:", control.action(type="nozzle_up", fuelling_point="FP1"))
         control.advance(20000)
@@ -472,7 +472,7 @@ to two output files.
   is accepted (a mid-fill re-authorise is intended behavior), the
   fill after the second nozzle_up silently never starts, and the
   Python client surfaces it as
-  `ForecourtError: timeout: no answer within the socket timeout`
+  `ForecourtError: timeout: no event within the socket timeout`
   after 5 s. The previous transaction was never cleared.
   `request.clear` between sales.
 - The payment dialog never resolves: `card_inserted` was never sent;

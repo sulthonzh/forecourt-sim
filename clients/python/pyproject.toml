@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forecourt-sim"
+# 0.0.0 until the wave-4 release train assigns the first version.
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[tool.setuptools]
+# explicit on purpose: automatic discovery would ship tests/ because
+# it is a package; live_exchange.py stays out of the wheel too
+packages = ["forecourt_sim"]

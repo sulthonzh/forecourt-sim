@@ -10,12 +10,13 @@ class ForecourtError(Exception):
 
 class Envelope:
     def __init__(self, v: int, type_: str, id: str = "", ts: str = "",
-                 data: dict | None = None):
+                 data: dict | None = None, seq: int | None = None):
         self.v = v
         self.type = type_
         self.id = id
         self.ts = ts
         self.data = data
+        self.seq = seq
 
     @staticmethod
     def decode(line: str) -> "Envelope":
@@ -23,7 +24,8 @@ class Envelope:
         try:
             obj = json.loads(line)
             return Envelope(obj["v"], obj["type"], obj.get("id", ""),
-                            obj.get("ts", ""), obj.get("data"))
+                            obj.get("ts", ""), obj.get("data"),
+                            seq=obj.get("seq"))
         except (json.JSONDecodeError, KeyError, TypeError):
             raise ForecourtError("bad_frame",
                                  snippet or "empty frame") from None
@@ -36,4 +38,6 @@ class Envelope:
             obj["ts"] = self.ts
         if self.data is not None:
             obj["data"] = self.data
+        if self.seq is not None:
+            obj["seq"] = self.seq
         return json.dumps(obj, separators=(",", ":"))

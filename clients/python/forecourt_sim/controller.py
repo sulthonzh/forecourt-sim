@@ -130,7 +130,7 @@ class ControllerClient:
             line = self._rfile.readline(MAX_FRAME + 1)
         except socket.timeout:
             raise ForecourtError(
-                "timeout", "no answer within the socket timeout") from None
+                "timeout", "no event within the socket timeout") from None
         except UnicodeDecodeError:
             raise ForecourtError(
                 "bad_frame", "the frame is not valid UTF-8") from None
@@ -151,10 +151,15 @@ class ControllerClient:
     def get_station(self) -> dict:
         return self.request("get_station")
 
-    def authorise(self, fuelling_point: str, user_id: str | None = None,
-                  preset: dict | None = None, nozzle: str = "") -> dict:
-        data: dict = {"fuelling_point": fuelling_point,
-                      "preset": preset or {"kind": "none"}}
+    def authorise(self, fuelling_point: str, *, user_id: str | None = None,
+                  preset: dict | None = None,
+                  nozzle: str | None = None) -> dict:
+        data: dict = {"fuelling_point": fuelling_point}
+        if preset is None:
+            # the default applies only when the argument is omitted:
+            # an explicitly passed {} must reach the wire untouched
+            preset = {"kind": "none"}
+        data["preset"] = preset
         if user_id:
             # the id schema requires minLength 1; an absent user id is
             # omitted, never sent as an empty string
@@ -173,5 +178,5 @@ class ControllerClient:
         return self.request("set_price",
                             {"product_id": product_id, "unit_price_minor": unit_price_minor})
 
-    def totals(self, nozzle: str) -> dict:
+    def get_totals(self, nozzle: str) -> dict:
         return self.request("get_totals", {"nozzle": nozzle})
