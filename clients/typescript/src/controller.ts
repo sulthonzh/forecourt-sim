@@ -36,6 +36,13 @@ function nowTs(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+// The station's frame cap: frames up to 1 MiB. The arithmetic is the
+// server's own (internal/server maxFrame, pinned by
+// TestFrameBoundaryExact) and the py twin's (MAX_FRAME): the frame
+// total counts its newline, and length past the cap with no newline
+// is an oversized frame that fail-stops the connection.
+const MAX_FRAME = 1 << 20;
+
 /**
  * Options for authorise(): every field is optional and omitted from
  * the wire when absent or empty.
@@ -191,11 +198,47 @@ export class ControllerClient {
     this.raiseError(err);
   }
 
+  // The frame cap's fail-stop: the py twin's _fail_closed. Settles
+  // every pending request with the typed error, notifies onError,
+  // resets the buffer and tears the connection down; later calls
+  // refuse as "closed" (the connected guard). Takes the bare code and
+  // message (not a built ForecourtError): the synthetic wire error
+  // carries the bare text the station would have sent, and the
+  // pending translation adds the code prefix exactly once. Kept
+  // separate from onSocketDown on purpose: the cap fires while the
+  // transport is still alive and must destroy it, while the
+  // socket-down paths run after the transport is already gone. No
+  // other path routes here; the destroy fires the socket's close
+  // event, which reports the teardown as a second "closed" onError
+  // emission.
+  private failStop(code: string, message: string): void {
+    this.connected = false;
+    this.buffer = "";
+    this.socket.destroy();
+    // settle the pending requests first so awaiting consumers fail
+    // fast instead of waiting out their deadlines
+    for (const [id, settle] of this.pending) {
+      this.pending.delete(id);
+      settle({
+        v: 1, type: "response", ts: nowTs(),
+        data: { ok: false, error: { code, message } },
+      });
+    }
+    this.raiseError(new ForecourtError(code, message));
+  }
+
   private onData(chunk: string): void {
     this.buffer += chunk;
     let nl: number;
     while ((nl = this.buffer.indexOf("\n")) !== -1) {
       const line = this.buffer.slice(0, nl);
+      // the cap, arm 2: the frame total (the line plus its newline)
+      // is past the cap. Checked before the parse so an oversized
+      // frame reports frame_too_large, never malformed_frame.
+      if (line.length + 1 > MAX_FRAME) {
+        this.failStop("frame_too_large", `a frame exceeded the ${MAX_FRAME} byte cap`);
+        return;
+      }
       // drain BEFORE parse: a poison line is discarded and the client
       // answers the next valid frame (the order is load-bearing)
       this.buffer = this.buffer.slice(nl + 1);
@@ -227,6 +270,18 @@ export class ControllerClient {
           }
         }
       }
+    }
+    // the cap, arm 1: the loop drained every complete line, so what
+    // remains is newline-free; past the cap it is the py twin's
+    // readline(MAX_FRAME + 1) returning more than MAX_FRAME bytes.
+    // Framing after an oversized frame is untrustworthy, so the
+    // connection fail-stops (the py twin's _fail_closed) instead of
+    // buffering forever. Checked here, after the loop: one write
+    // carrying a valid frame AND an oversized unterminated tail must
+    // still answer the valid frame before the cap fires.
+    if (this.buffer.length > MAX_FRAME) {
+      this.failStop("frame_too_large", `a frame exceeded the ${MAX_FRAME} byte cap`);
+      return;
     }
   }
 
