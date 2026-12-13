@@ -602,3 +602,32 @@ func sigName(s syscall.Signal) string {
 	}
 	return "SIGTERM"
 }
+
+func stdoutOf(t *testing.T, fn func()) string {
+	t.Helper()
+	orig := stdoutWriter
+	var sb strings.Builder
+	setStdout(&sb)
+	defer setStdout(orig)
+	fn()
+	return sb.String()
+}
+
+// TestVersionFlagPrintsAndExits: forecourt-sim --version prints the
+// unstamped build's version (dev) to stdout and exits 0 without
+// dispatching a subcommand: nothing boots, nothing listens. The
+// single-dash form is the same flag.
+func TestVersionFlagPrintsAndExits(t *testing.T) {
+	var code int
+	out := stdoutOf(t, func() { code = Run([]string{"--version"}) })
+	if code != 0 {
+		t.Fatalf("want 0, got %d", code)
+	}
+	if got := strings.TrimSpace(out); got != "dev" {
+		t.Fatalf("an unstamped build must report dev, got %q", got)
+	}
+	out = stdoutOf(t, func() { code = Run([]string{"-version"}) })
+	if code != 0 || strings.TrimSpace(out) != "dev" {
+		t.Fatalf("-version: want exit 0 and dev, got %d %q", code, out)
+	}
+}
