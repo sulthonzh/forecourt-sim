@@ -36,6 +36,25 @@ function nowTs(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+/**
+ * Options for authorise(): every field is optional and omitted from
+ * the wire when absent or empty.
+ */
+export interface AuthoriseOptions {
+  /** Cashier or payer id (schema id: minLength 1). */
+  userId?: string;
+  /** Volume, amount, full tank or none; defaults to { kind: "none" }. */
+  preset?: Preset;
+  /** Specific nozzle id (schema id: minLength 1). */
+  nozzle?: string;
+}
+
+/**
+ * Typed NDJSON-over-TCP client for the forecourt-sim controller
+ * contract. One connection, single-threaded: create one instance per
+ * POS process, connect() once, and build a new instance after the
+ * wire closes (no reconnect by design).
+ */
 export class ControllerClient {
   private readonly socket: Socket;
   private buffer = "";
@@ -45,6 +64,10 @@ export class ControllerClient {
   private readonly listeners: ((env: ControllerEvent) => void)[] = [];
   private readonly errorHandlers: ((err: unknown) => void)[] = [];
 
+  /**
+   * @param timeoutMs per-request deadline in milliseconds (default
+   * 5000). The same deadline bounds connect().
+   */
   constructor(private readonly host: string, private readonly port: number,
               private readonly timeoutMs = 5000) {
     this.socket = new Socket();
@@ -57,6 +80,13 @@ export class ControllerClient {
     this.socket.on("close", () => this.onSocketDown("the station closed the connection"));
   }
 
+  /**
+   * Open the TCP connection. The same deadline as the requests
+   * applies: rejects with TimeoutError when the handshake does not
+   * complete in time and with ForecourtError code "closed" when the
+   * socket errors or closes first. Resolves at once when already
+   * connected.
+   */
   connect(): Promise<void> {
     if (this.connected) return Promise.resolve();
     if (this.socket.destroyed) {
@@ -103,11 +133,28 @@ export class ControllerClient {
     });
   }
 
+  /** Destroy the socket. Pending requests reject with code "closed". */
   close(): void {
     this.connected = false;
     this.socket.destroy();
   }
 
+  /**
+   * Register a sink for out-of-band failures: malformed frames,
+   * throwing event listeners, socket errors and closes. The client
+   * never crashes the host on data. Multiple handlers are allowed;
+   * a handler that throws is itself ignored.
+   */
+  onError(handler: (err: unknown) => void): void {
+    this.errorHandlers.push(handler);
+  }
+
+  /**
+   * Subscribe to controller events: the four frozen event types,
+   * with env.data narrowed by env.type. Returns an unsubscribe
+   * function. Throws ForecourtError code "closed" when the client is
+   * not connected.
+   */
   onEvent(handler: (env: ControllerEvent) => void): () => void {
     if (!this.connected) {
       throw new ForecourtError("closed", "the client is not connected");
@@ -117,14 +164,6 @@ export class ControllerClient {
       const i = this.listeners.indexOf(handler);
       if (i !== -1) this.listeners.splice(i, 1);
     };
-  }
-
-  // Register a sink for out-of-band failures: malformed frames and
-  // throwing event listeners route here. The client never crashes
-  // the host on data. Multiple handlers are allowed; a handler that
-  // throws is itself ignored.
-  onError(handler: (err: unknown) => void): void {
-    this.errorHandlers.push(handler);
   }
 
   private raiseError(err: unknown): void {
@@ -191,6 +230,13 @@ export class ControllerClient {
     }
   }
 
+  /**
+   * The full-contract escape: send any request type the schema
+   * names, including the ones without a named method. Rejects with
+   * ForecourtError (the wire error code), TimeoutError on the
+   * deadline, or ForecourtError code "encode" when the data carries
+   * a value JSON cannot encode.
+   */
   request<D = Record<string, unknown>>(method: string, data: Record<string, unknown> = {}): Promise<D> {
     if (!this.connected) {
       return Promise.reject(new ForecourtError("closed", "the client is not connected"));
@@ -211,38 +257,58 @@ export class ControllerClient {
         resolve(rd.result as D);
       });
       const env: Envelope = { v: 1, type: `request.${method}`, id, ts: nowTs(), data };
-      this.socket.write(JSON.stringify(env) + "\n");
+      let payload: string;
+      try {
+        // JSON.stringify throws on BigInt: fail the request as a
+        // typed ForecourtError instead of a raw TypeError
+        payload = JSON.stringify(env) + "\n";
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(new ForecourtError("encode", `request ${method} carries a value JSON cannot encode`));
+        return;
+      }
+      this.socket.write(payload);
     });
   }
 
+  /** Full station document: products, prices, tanks, fuelling points. */
   getStation(): Promise<StationDocument> {
     return this.request<StationDocument>("get_station");
   }
 
-  authorise(fuellingPoint: string, userId?: string, preset: Preset = { kind: "none" },
-            nozzle?: string): Promise<AcceptedResult> {
-    const data: Record<string, unknown> =
-      { fuelling_point: fuellingPoint, preset };
-    // the id schema requires minLength 1; an absent user id is
-    // omitted, never sent as an empty string
-    if (userId) data.user_id = userId;
-    if (nozzle !== undefined) data.nozzle = nozzle;
+  /**
+   * Authorise a fuelling point. userId and nozzle are omitted from
+   * the wire when absent or empty (the id schemas require minLength
+   * 1); preset defaults to { kind: "none" }.
+   */
+  authorise(fuellingPoint: string, opts: AuthoriseOptions = {}): Promise<AcceptedResult> {
+    const data: Record<string, unknown> = {
+      fuelling_point: fuellingPoint,
+      preset: opts.preset ?? { kind: "none" },
+    };
+    if (opts.userId) data.user_id = opts.userId;
+    if (opts.nozzle) data.nozzle = opts.nozzle;
     return this.request<AcceptedResult>("authorise", data);
   }
 
+  /** Suspend dispensing on a fuelling point. */
   stop(fuellingPoint: string): Promise<AcceptedResult> {
     return this.request<AcceptedResult>("stop", { fuelling_point: fuellingPoint });
   }
 
+  /** Acknowledge a delivered transaction on a fuelling point. */
   clear(fuellingPoint: string): Promise<AcceptedResult> {
     return this.request<AcceptedResult>("clear", { fuelling_point: fuellingPoint });
   }
 
+  /** Set a product's unit price in IDR minor units. */
   setPrice(productId: string, unitPriceMinor: number): Promise<AcceptedResult> {
     return this.request<AcceptedResult>("set_price", { product_id: productId, unit_price_minor: unitPriceMinor });
   }
 
-  totals(nozzle: string): Promise<TotalsResult> {
+  /** Per-nozzle totalisers for one nozzle id. */
+  getTotals(nozzle: string): Promise<TotalsResult> {
     return this.request<TotalsResult>("get_totals", { nozzle });
   }
 }

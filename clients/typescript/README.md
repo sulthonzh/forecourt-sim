@@ -20,9 +20,10 @@ Controller wire (NDJSON over TCP):
 
     import { ControllerClient, ForecourtError } from "./dist/index.js";
 
-    const pos = await new ControllerClient("127.0.0.1", 17001).connect();
+    const pos = new ControllerClient("127.0.0.1", 17001);
+    await pos.connect();
     const station = await pos.getStation();
-    await pos.authorise("FP1", "cashier-1", { kind: "volume", volume_ml: 10000 });
+    await pos.authorise("FP1", { userId: "cashier-1", preset: { kind: "volume", volume_ml: 10000 } });
 
     pos.onEvent((env) => {
       if (env.type === "event.transaction") {
@@ -30,7 +31,10 @@ Controller wire (NDJSON over TCP):
       }
     });
 
-    await pos.close();
+    pos.close();
+
+close() is synchronous: it destroys the socket immediately; pending
+requests reject with a closed error.
 
 Every request envelope carries `ts` (the schema requires it); the
 client sends its own wall clock in UTC and the station answers in

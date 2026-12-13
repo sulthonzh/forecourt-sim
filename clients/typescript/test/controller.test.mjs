@@ -429,3 +429,90 @@ test("onEvent returns an unsubscribe that stops the handler", async () => {
     server.close();
   }
 });
+
+test("a BigInt in the request data rejects as a typed encode error", async () => {
+  const server = net.createServer((conn) => conn.resume());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  try {
+    await assert.rejects(
+      () => client.request("set_price", { product_id: "DSL", unit_price_minor: 10000n }),
+      (err) => err instanceof ForecourtError && err.code === "encode",
+    );
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("authorise takes an options object and omits empty optional fields from the wire", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        assert.equal(req.type, "request.authorise");
+        assert.equal(req.data.fuelling_point, "FP1");
+        assert.equal(req.data.preset.kind, "volume");
+        assert.equal("user_id" in req.data, false, "an absent userId must not reach the wire");
+        assert.equal("nozzle" in req.data, false, "an empty nozzle must not reach the wire");
+        conn.write(JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result: { accepted: true } },
+        }) + "\n");
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  try {
+    const ok = await client.authorise("FP1", {
+      preset: { kind: "volume", volume_ml: 10000 },
+      nozzle: "",
+    });
+    assert.equal(ok.accepted, true);
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("getTotals returns the per-nozzle totalisers", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        assert.equal(req.type, "request.get_totals");
+        assert.equal(req.data.nozzle, "FP1.1");
+        conn.write(JSON.stringify({
+          v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+          data: { ok: true, result: { nozzle: "FP1.1", volume_total_ml: 2000000, amount_total_minor: 20000000 } },
+        }) + "\n");
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  try {
+    const totals = await client.getTotals("FP1.1");
+    assert.equal(totals.volume_total_ml, 2000000);
+    assert.equal(totals.amount_total_minor, 20000000);
+  } finally {
+    client.close();
+    server.close();
+  }
+});

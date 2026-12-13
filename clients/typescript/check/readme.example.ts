@@ -10,3 +10,5 @@ pos.onEvent((env) => {
     console.log(env.data.volume_ml, "mL for", env.data.amount_minor, "IDR");
   }
 });
+
+await pos.authorise("FP1", { userId: "cashier-1", preset: { kind: "volume", volume_ml: 10000 } });
