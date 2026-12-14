@@ -10,7 +10,7 @@
       "parameters": {
         "envelope": "SOH, optional six-digit security code, six-character function code, data",
         "response": "ends with &&, four hex checksum characters, ETX",
-        "escape": "escape halts a response"
+        "escape": "escape discards the request in progress; responses are written in one call and are never halted mid-stream"
       },
       "source": {
         "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
@@ -21,7 +21,7 @@
   ],
   "claims": [
     {
-      "claim": "The command and response envelope is public: start-of-header, optional six-digit security code, six-character function code, data; the response closes with two ampersands, a four character hexadecimal checksum and end-of-text; escape halts a response",
+      "claim": "The command and response envelope is public: start-of-header, optional six-digit security code, six-character function code, data; the response closes with two ampersands, a four character hexadecimal checksum and end-of-text; escape discards the request in progress, and a response is never halted mid-stream because responses are written in one call",
       "faithfulness": "transport-parameters",
       "source": {
         "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",
@@ -48,7 +48,7 @@
       }
     },
     {
-      "claim": "The repository implements this serial format byte for byte over TCP: the envelope is start-of-header, an optional six character security code, a six character function code, data and end-of-text; computer format responses echo the function code and close with the two ampersand tag, a four hexadecimal digit checksum and end-of-text, display format responses carry formatted text without a checksum; the checksum is the 16 bit two's complement of the byte sum as four ASCII hex digits; numeric fields encode IEEE 754 float32 bit patterns as eight ASCII hex nibbles; the served function codes are the inquire codes I10100, I10300, I11100, I11200, I11300, I11400 and the ranged codes I201, I202, I204, I205, I206, I231, I406, plus the setup codes S00100 (cold start) and S00300 (alarm reset)",
+      "claim": "The repository implements this serial format byte for byte over TCP: the envelope is start-of-header, an optional six character security code, a six character function code, data and end-of-text; computer format responses echo the function code and close with the two ampersand tag, a four hexadecimal digit checksum and end-of-text, display format responses carry formatted text without a checksum; the checksum is the 16 bit two's complement of the byte sum as four ASCII hex digits; numeric fields encode IEEE 754 float32 bit patterns as eight ASCII hex nibbles; the served function codes are the inquire codes I10100, I10300, I11100, I11200, I11300, I11400 and the ranged codes I201, I202, I204, I205, I206, I231, I406, plus the setup codes S00100 (cold start) and S00300 (alarm reset); an unrecognized function code (or a well-formed request carrying unexpected data or a non-numeric tank selector) answers the fixed error frame of start-of-header, the digits 9999, the checksum FF1B and end-of-text, with the checksum pinned to the manual's worked example in the package tests, while a malformed frame the parser cannot read is answered with silence; the envelope, the checksum rule, the float format and the fifteen function code dispatch are byte-faithful per the manual's published details, while the packed record layouts (the field counts, alarm groups, question-mark fills, product codes and header lines) are this repository's own conventions, attested in docs/contract/atg.md and pinned by its tests; security code presence is decided by a payload length heuristic of at least twelve characters, with the S50400 exception that carries its own data and never a security prefix, documented in docs/contract/atg.md's envelope section",
       "faithfulness": "byte-faithful",
       "source": {
         "doc": "Serial Interface Manual for TLS2, 577013-767 Rev H",

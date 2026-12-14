@@ -21,7 +21,7 @@
   ],
   "claims": [
     {
-      "claim": "This repository implements the TLS-HLD command subset on the tls-hld gauge profile: the in-tank inventory report (I201TT), the in-tank status report (I205TT) and the serial security code change (S50400) answer in the HLD text layout with no checksum, case insensitive with an upper case echo",
+      "claim": "This repository implements the TLS-HLD command subset on the tls-hld gauge profile: the in-tank inventory report (I201TT), the in-tank status report (I205TT) and the serial security code change (S50400) answer in the HLD text layout with no checksum, case insensitive with an upper case echo; the subset is implemented byte exact under this repository's own layout conventions (full-frame byte equality tests pin it, and the CRLF and spacing conventions are repo-owned choices, as docs/contract/atg.md's tls-hld section discloses)",
       "faithfulness": "behaviour-model",
       "source": {
         "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
@@ -39,7 +39,7 @@
       }
     },
     {
-      "claim": "The serial command envelope is a start-of-header byte (Control-A), an optional six-digit security code present only when the serial security switch is enabled (default 000000, characters restricted to the printable ASCII range 20 to 7E hex), a command type letter (I for inquire, S for set), a function code and a device identifier; responses close with an end-of-text byte (Control-C)",
+      "claim": "The serial command envelope is a start-of-header byte (Control-A), an optional six-digit security code present only when the serial security switch is enabled (default 000000, characters restricted to the printable ASCII range 20 to 7E hex), a command type letter (I for inquire, S for set), a function code and a device identifier; responses close with an end-of-text byte (Control-C); the printable range applies to inbound request security codes, while the new code carried by the 504 payload must be six digits 0 to 9, and a non-digit new code answers the 9999 error frame",
       "faithfulness": "transport-parameters",
       "source": {
         "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
@@ -48,7 +48,7 @@
       }
     },
     {
-      "claim": "Three function codes are documented: 201 returns a tank height, water and temperature report for all tanks (identifier 00) or one tank (01 to 06); 205 returns a tank status report whose status strings cover all functions normal, invalid height, probe out, low temperature and no tanks configured; 504 changes the serial security code and its response echoes an inquire-form identifier even though the request used the set type",
+      "claim": "Three function codes are documented: 201 returns a tank height, water and temperature report for all tanks (identifier 00) or one tank (01 to 06); 205 returns a tank status report whose status strings cover all functions normal, invalid height, probe out, low temperature and no tanks configured; 504 changes the serial security code and its response echoes an inquire-form identifier even though the request used the set type; the simulator answers only the healthy forms: every configured tank reports ALL FUNCTIONS NORMAL (and a station without tanks reports NO TANKS CONFIGURED), while the other documented status strings (invalid height, probe out, low temperature) are unreachable in its probe model",
       "faithfulness": "behaviour-model",
       "source": {
         "doc": "TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A",
