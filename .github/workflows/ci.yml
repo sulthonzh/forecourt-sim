@@ -34,6 +34,14 @@ jobs:
       options: --volume /srv/ci/gocache/forecourt-sim:/gocache
     env:
       GOCACHE: /gocache
+      # the changelog guard runs git diff inside the job container as
+      # root against the runner-user-owned checkout; the safe.directory
+      # entry the checkout action writes goes to a per-step temp HOME
+      # the container never sees, so the guard needs it here (the same
+      # env pattern release.yml passes to the goreleaser container)
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     timeout-minutes: 20
     # cancel superseded runs of this job on the same ref: a new push
     # to the same pull request stops the run the older push started.
