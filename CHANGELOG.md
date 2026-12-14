@@ -20,6 +20,16 @@ The private-development period, in the order the waves landed:
   the goreleaser archives with checksums, the tag-triggered release
   workflow with the artifact-execution smoke, the gitleaks
   full-history job and the CI-as-product legs.
+- Added: the surface-hardening wave: docs/bounds.md as the bounds
+  policy with a style guard, wall-clock idle deadlines on the
+  single-session ports, the printer line, receipt and file caps, the
+  control connection cap with the deadline-drop counter, the
+  transcript and ledger stop-and-signal ceilings with surfaced write
+  errors, activity and drop counters for every exposed surface, the
+  request-id echo and HEAD probes on the control plane, the
+  digest-pinned toolchain images with hardened compose, typed
+  constants for the wire error codes, and the python wheel license
+  mirror with the client frame-cap notes.
 
 <!-- v0.1.0 is cut at the publication flip (the founder's action):
      this section is renamed to [0.1.0] with its date then. -->

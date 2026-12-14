@@ -88,7 +88,9 @@ writes and counts unknown commands instead of executing them
 frame for unknown codes; the FSC refuses what it does not
 understand with one simulator-worded line; every line reader caps
 the line at 1024 bytes and drops the connection past it
-(`internal/fsc/fsc.go`, `internal/atg/atg.go`).
+(`internal/fsc/fsc.go`, `internal/atg/atg.go`). The bounds policy
+collects every cap with its shipped default and its past-bound
+behavior: `docs/bounds.md`.
 
 Graceful degradation: the fault plane (`POST /faults`) degrades each
 device on demand - the printer goes offline while receipts still

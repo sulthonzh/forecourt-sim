@@ -62,6 +62,8 @@ exit code observable.
 - Every listener binds 127.0.0.1 unless a flag says otherwise. The
   control plane has NO authentication: never expose it beyond the
   host. The rate limit is an abuse bound, not access control.
+- The bounds policy: docs/bounds.md lists every resource bound with
+  its shipped default and its past-bound behavior.
 - The station clock: `-clock-mode manual` stands still and advances
   only through the control plane; `real` (the default) follows wall
   time at `-clock-speed` and answers `advance_ms` with 400

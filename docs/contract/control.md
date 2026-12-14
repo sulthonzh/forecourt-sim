@@ -15,7 +15,7 @@ otherwise sits outside every bound) is closed by the read deadline.
 
 | Endpoint | Method | Request body | Response |
 |---|---|---|---|
-| /healthz | GET | none | {"ok":true} |
+| /healthz | GET | none | {"ok":true,"version":"dev"} |
 | /station | GET | none | the station document (station.json) |
 | /clock | GET | none | clockState |
 | /clock | POST | clockInput (advance_ms and/or speed; advance_ms is rejected outside manual clock mode) | clockState after the change |
