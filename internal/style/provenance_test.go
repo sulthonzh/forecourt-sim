@@ -57,3 +57,18 @@ func TestClientLicenseMatchesRoot(t *testing.T) {
 		t.Fatal("clients/typescript/LICENSE must be a byte-identical copy of the root LICENSE; re-copy it")
 	}
 }
+
+// TestClientNoticeMatchesRoot holds the TypeScript package's NOTICE
+// copy to the repository's root NOTICE (npm packs the package
+// directory, not the repository root, so the tarball can only carry
+// the attribution notice if the file sits next to package.json; the
+// copy exists for that reason and must never drift). The copy itself
+// is added by this step's implementation below; until it lands, the
+// read fails and the guard is this step's RED.
+func TestClientNoticeMatchesRoot(t *testing.T) {
+	root := readRepoFile(t, "NOTICE")
+	pkg := readRepoFile(t, filepath.Join("clients", "typescript", "NOTICE"))
+	if root != pkg {
+		t.Fatal("clients/typescript/NOTICE must be a byte-identical copy of the root NOTICE; re-copy it")
+	}
+}
