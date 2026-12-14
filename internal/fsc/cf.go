@@ -377,14 +377,15 @@ func newCFStream(header string, records []string) *cfStream {
 }
 
 // step answers one paced step for the received line. An empty line is
-// the computer's CRLF and paces the stream; the X character aborts.
-// Any other input is ignored. An empty return means the stream sends
-// nothing.
+// the computer's CRLF and paces the stream; the bare X character
+// aborts. Any other input (whitespace bearing lines included) is
+// ignored in both paths: only the bare forms act. An empty return
+// means the stream sends nothing.
 func (s *cfStream) step(line string) string {
 	if s.done {
 		return ""
 	}
-	if strings.TrimSpace(line) == "X" {
+	if line == "X" {
 		s.done = true
 		return "\\\r\n"
 	}
