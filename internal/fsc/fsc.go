@@ -357,17 +357,27 @@ func (c *Controller) serveConn(conn net.Conn) {
 	}
 	r := bufio.NewReaderSize(conn, maxLineLength+1)
 	for {
-		line, err := r.ReadString('\n')
-		if len(line) > maxLineLength {
-			// a line past the cap drops the connection, like the
-			// gauge port drops an over-long frame
-			c.notify("line_too_long")
+		var line []byte
+		for {
+			chunk, err := r.ReadSlice('\n')
+			if len(line)+len(chunk) > maxLineLength {
+				// the running length passed the cap: drop the
+				// connection now, newline or not (the
+				// accumulation itself stays bounded, like the
+				// gauge port drops an over-long frame)
+				c.notify("line_too_long")
+				return
+			}
+			line = append(line, chunk...)
+			if err == nil {
+				break
+			}
+			if err == bufio.ErrBufferFull {
+				continue
+			}
 			return
 		}
-		if err != nil {
-			return
-		}
-		out := s.Feed(strings.TrimRight(line, "\r\n"))
+		out := s.Feed(strings.TrimRight(string(line), "\r\n"))
 		if len(out) > 0 {
 			if _, err := conn.Write(out); err != nil {
 				return

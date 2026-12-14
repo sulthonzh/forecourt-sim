@@ -274,3 +274,68 @@ func readAtLeast(conn net.Conn, buf []byte, n int) (int, error) {
 	}
 	return total, nil
 }
+
+// TestOverLengthLineWithoutNewlineDrops: a newline-free stream past
+// the line cap drops the connection mid-accumulation (SEC-1): the
+// running length passing the cap is the drop, newline or not.
+func TestOverLengthLineWithoutNewlineDrops(t *testing.T) {
+	c, _ := newTestController(t)
+	var events []string
+	c.SetObserver(func(event string) { events = append(events, event) })
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		_ = c.ServeOn(l)
+		close(done)
+	}()
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 2048)
+	if _, err := readAtLeast(conn, buf, len("Password: ")); err != nil {
+		t.Fatalf("greeting: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for c.Connections() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the connection must be served")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if _, err := conn.Write([]byte(strings.Repeat("x", 2048))); err != nil {
+		t.Fatal(err)
+	}
+	// the newline never arrives: the cap must end the exchange
+	for {
+		if _, err := conn.Read(buf); err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Fatal("the newline-free over-length stream must drop the connection: no close within 5s")
+			}
+			break
+		}
+	}
+	for c.Connections() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the dropped connection must release the port")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	_ = l.Close()
+	<-done
+
+	sawDrop := false
+	for _, ev := range events {
+		if ev == "line_too_long" {
+			sawDrop = true
+		}
+	}
+	if !sawDrop {
+		t.Fatalf("the observer must see line_too_long, got %v", events)
+	}
+}
