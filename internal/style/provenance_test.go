@@ -76,3 +76,17 @@ func TestClientNoticeMatchesRoot(t *testing.T) {
 		t.Fatal("clients/typescript/NOTICE must be a byte-identical copy of the root NOTICE; re-copy it")
 	}
 }
+
+// TestPyLicenseMatchesRoot holds the Python package's LICENSE copy to
+// the repository's root LICENSE (a wheel builds from the package
+// directory, so the license text can only ride the wheel if the file
+// sits next to pyproject.toml; the copy exists for that reason and
+// must never drift). A drift means one of the two files changed
+// without re-copying the other.
+func TestPyLicenseMatchesRoot(t *testing.T) {
+	root := readRepoFile(t, "LICENSE")
+	pkg := readRepoFile(t, filepath.Join("clients", "python", "LICENSE"))
+	if root != pkg {
+		t.Fatal("clients/python/LICENSE must be a byte-identical copy of the root LICENSE; re-copy it")
+	}
+}

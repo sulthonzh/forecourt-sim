@@ -65,6 +65,13 @@ same value. A `timeout` from `next_event()` means no event arrived
 within the socket timeout: expected on a quiet station, poll again;
 after a network fault, reconnect.
 
+## The frame cap
+
+A frame over 1 MiB is counted and silently dropped by the station
+(no answer, no error). The cap counts characters (code units), not
+bytes; the ASCII protocol boundary is pinned by tests, and the
+station's byte cap is the enforcement authority.
+
 ## Events
 
 Events are a pull queue, not callbacks: `next_event()` blocks for the
