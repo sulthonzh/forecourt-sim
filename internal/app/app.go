@@ -334,6 +334,10 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	// dropped over-length frames on the two byte-faithful surfaces
 	s.fscCtrl.SetObserver(func(event string) {
 		switch event {
+		case "msg_in":
+			s.m.msgIn("fsc")
+		case "msg_out":
+			s.m.msgOut("fsc")
 		case "unknown_command":
 			s.m.unknownCmd("fsc")
 		case "line_too_long":
@@ -344,6 +348,10 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	})
 	s.atg.SetObserver(func(event string) {
 		switch event {
+		case "msg_in":
+			s.m.msgIn("atg")
+		case "msg_out":
+			s.m.msgOut("atg")
 		case "unknown_code":
 			s.m.unknownCmd("atg")
 		case "buffer_overflow":
@@ -400,6 +408,9 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			if respErrorCode(env) == "unknown_type" {
 				s.m.unknownCmd("fcc")
 			}
+		},
+		OnMuteDrop: func() {
+			s.m.muteDropped()
 		},
 	}
 	s.fccSvc.SetHooks(hooks)

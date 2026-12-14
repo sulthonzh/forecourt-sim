@@ -45,6 +45,8 @@ type stationMetrics struct {
 	transcriptRecords *metrics.CounterVec
 	transcriptBytes   *metrics.CounterVec
 	transcriptDropped *metrics.CounterVec
+	// fccMuteDropped counts frames dropped at the mute queue cap.
+	fccMuteDropped *metrics.CounterVec
 
 	// deviceConnections reads the live device connection counts.
 	deviceConnections *metrics.GaugeFamily
@@ -93,6 +95,8 @@ func newStationMetrics() *stationMetrics {
 			"transcript bytes written, line breaks included"),
 		transcriptDropped: metrics.NewCounterVec("forecourt_sim_transcript_dropped_total",
 			"transcript records refused past the byte ceiling"),
+		fccMuteDropped: metrics.NewCounterVec("forecourt_sim_fcc_mute_dropped_total",
+			"frames dropped at the mute queue cap, oldest dropped"),
 		deviceConnections: metrics.NewGaugeFamily("forecourt_sim_device_connections",
 			"live device connections per listener", "listener"),
 		controlInflight: metrics.NewGaugeFamily("forecourt_sim_control_inflight",
@@ -165,6 +169,7 @@ func (s *Station) metricsText() []byte {
 		s.m.transcriptRecords.Family(),
 		s.m.transcriptBytes.Family(),
 		s.m.transcriptDropped.Family(),
+		s.m.fccMuteDropped.Family(),
 		s.m.deviceConnections.Family(),
 		s.m.controlInflight.Family(),
 		s.m.fccMuteQueueDepth.Family(),
@@ -195,6 +200,9 @@ func (m *stationMetrics) writeDrop(listener string) {
 func (m *stationMetrics) shedCount(listener string) int64 {
 	return m.shed.With(listener).Value()
 }
+
+// muteDropped counts one frame dropped at the mute queue cap.
+func (m *stationMetrics) muteDropped() { m.fccMuteDropped.With().Inc() }
 
 // transcriptRecord counts one transcript record written.
 func (m *stationMetrics) transcriptRecord() { m.transcriptRecords.With().Inc() }

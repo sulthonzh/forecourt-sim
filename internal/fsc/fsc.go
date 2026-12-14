@@ -403,6 +403,7 @@ func (c *Controller) serveConn(conn net.Conn) {
 			line = append(line, chunk...)
 			if err == nil {
 				c.markActivity()
+				c.notify("msg_in")
 				break
 			}
 			if err == bufio.ErrBufferFull {
@@ -421,6 +422,7 @@ func (c *Controller) serveConn(conn net.Conn) {
 			if _, err := conn.Write(out); err != nil {
 				return
 			}
+			c.notify("msg_out")
 		}
 		if s.closed {
 			return

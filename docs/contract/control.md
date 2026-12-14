@@ -80,7 +80,15 @@ oversized_dropped_total (surface), events_broadcast_total
 (listener), control_requests_total
 (endpoint, method, status), device_connections (listener),
 control_inflight, fcc_mute_queue_depth, fcc_muted and
-printer_unknown_commands. The scrape is answered before the router's
+printer_unknown_commands, plus the wave-5 series:
+last_activity_seconds (listener: the wall-clock second of the last
+completed read on fsc and atg), fcc_mute_dropped_total,
+printer_dropped_receipts_total, control_read_deadline_drops_total,
+transcript_records_total, transcript_bytes_total and
+transcript_dropped_total. The connections_shed_total family covers
+every listener including control, and the oversized_dropped_total
+family covers every surface including printer. The scrape is
+answered before the router's
 dispatch: it writes no transcript record, consumes no station
 sequence number, and a scrape during a recorded run leaves the
 transcript byte-identical to a run without one. POST /metrics

@@ -168,6 +168,10 @@ type Hooks struct {
 	// record per emission through it, independent of connection
 	// count.
 	OnEmit func(env contract.Envelope)
+	// OnMuteDrop fires when the mute queue passes its cap and the
+	// oldest frame drops, at both drop sites (the event fan-out and
+	// the response queue).
+	OnMuteDrop func()
 }
 
 // SetHooks installs frame observers.
@@ -249,6 +253,9 @@ func (s *Service) emitToSinks(env contract.Envelope) {
 			sink.queue = append(sink.queue, env)
 			if len(sink.queue) > muteQueueCap {
 				sink.queue = sink.queue[1:]
+				if hooks.OnMuteDrop != nil {
+					hooks.OnMuteDrop()
+				}
 			}
 			sink.mu.Unlock()
 			continue
@@ -264,6 +271,9 @@ func (s *Service) sinkFor(conn server.Conn) *tcpSink {
 }
 
 func (s *Service) queueFor(conn server.Conn, env contract.Envelope) {
+	s.mu.Lock()
+	hooks := s.hooks
+	s.mu.Unlock()
 	sink := s.sinkFor(conn)
 	if sink == nil {
 		return
@@ -272,6 +282,9 @@ func (s *Service) queueFor(conn server.Conn, env contract.Envelope) {
 	sink.queue = append(sink.queue, env)
 	if len(sink.queue) > muteQueueCap {
 		sink.queue = sink.queue[1:]
+		if hooks.OnMuteDrop != nil {
+			hooks.OnMuteDrop()
+		}
 	}
 	sink.mu.Unlock()
 }

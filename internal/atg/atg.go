@@ -243,10 +243,12 @@ func (g *Gauge) serveConn(c net.Conn) {
 		}
 		buf = append(buf, b)
 		if b == ETX {
+			g.notify("msg_in")
 			if resp := g.Handle(buf); resp != nil {
 				if _, err := c.Write(resp); err != nil {
 					return
 				}
+				g.notify("msg_out")
 			}
 			buf = buf[:0]
 			continue
