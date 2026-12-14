@@ -36,8 +36,10 @@ The private-development period, in the order the waves landed:
   and transport sources, the claim extensions (TLS2 error frame and
   layout scoping, the HLD implementing clause, the escape reword),
   the profile selection guide with the single-citation risk list,
-  the fp citation re-points, and the socket CF and wire-branch test
-  batch.
+  the fp citation re-points, the socket CF and wire-branch test
+  batch, the alarm history display row now printing the product
+  name, and the CF abort and pacing whitespace handling unified to
+  one bare-input rule.
 
 <!-- v0.1.0 is cut at the publication flip (the founder's action):
      this section is renamed to [0.1.0] with its date then. -->

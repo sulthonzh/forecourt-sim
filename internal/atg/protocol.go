@@ -21,7 +21,7 @@ import (
 const (
 	SOH = 0x01 // start of header
 	ETX = 0x03 // end of text
-	ESC = 0x1B // escape halts a response in progress
+	ESC = 0x1B // escape discards the request in progress
 
 	// lenSecurity is the length of the optional security code. A
 	// payload of twelve or more characters opens with it; the
