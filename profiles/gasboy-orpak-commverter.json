@@ -12,7 +12,7 @@
         "max_rate": "9600 bit/s for most serial modules"
       },
       "source": {
-        "doc": "8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424",
+        "doc": "8 Port CommVerter manual MDE-4820K",
         "locator": "specification table",
         "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
       }
@@ -24,7 +24,7 @@
         "note": "Ethernet to the station controller"
       },
       "source": {
-        "doc": "8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424",
+        "doc": "8 Port CommVerter manual MDE-4820K",
         "locator": "overview",
         "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
       }
@@ -35,7 +35,7 @@
       "claim": "The converter is a universal hardware interface between the controller Ethernet and device serial interfaces; about 45 dispenser makes map to a board in its pump table",
       "faithfulness": "behaviour-model",
       "source": {
-        "doc": "8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424",
+        "doc": "8 Port CommVerter manual MDE-4820K",
         "locator": "pump table",
         "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
       }
@@ -44,7 +44,7 @@
       "claim": "Per-make protocol lives in the pump server module of the station automation; the manual ends its table with a note to contact Gasboy Professional Services for full communication parameters",
       "faithfulness": "transport-parameters",
       "source": {
-        "doc": "8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424",
+        "doc": "8 Port CommVerter manual MDE-4820K",
         "locator": "notes",
         "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
       }

@@ -292,3 +292,23 @@ func TestCFStreamAbort(t *testing.T) {
 		t.Fatalf("an aborted stream must stay silent, got %q", got)
 	}
 }
+
+// TestCFStreamWhitespaceLinesAreIgnored: a whitespace-bearing line
+// behaves identically in both paced paths: a spaces line never paces
+// and a spaces padded X never aborts. The bare CRLF paces and the
+// bare X aborts (docs/contract/fsc.md's bare CRLF letter).
+func TestCFStreamWhitespaceLinesAreIgnored(t *testing.T) {
+	s := newCFStream("H\r\n", []string{"r1\r\n", "r2\r\n"})
+	if got := s.step("   "); got != "" {
+		t.Fatalf("a spaces line must not pace, got %q", got)
+	}
+	if got := s.step("  X"); got != "" {
+		t.Fatalf("a spaces padded X must not abort, got %q", got)
+	}
+	if got := s.step(""); got != "H\r\nr1\r\n" {
+		t.Fatalf("the stream must still open on the bare CRLF, got %q", got)
+	}
+	if got := s.step("X"); got != "\\\r\n" {
+		t.Fatalf("the bare X must still abort, got %q", got)
+	}
+}

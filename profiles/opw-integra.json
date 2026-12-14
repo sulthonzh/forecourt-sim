@@ -15,6 +15,24 @@
         "locator": "SiteSentinel Integra end of life notice",
         "url": "https://www.doverfuelingsolutions.com/na/en/legal-pages/product-notices.html"
       }
+    },
+    {
+      "name": "SiteSentinel TCP listeners",
+      "kind": "tcp",
+      "parameters": {
+        "scp_350_port": 2377,
+        "tls_350_port": 2374,
+        "tls_250_port": 2375,
+        "pv4_pos_port": 2372,
+        "gilbarco_block_port": 2373,
+        "wayne_idpos_port": 35555,
+        "pv4_pump_port": 2472
+      },
+      "source": {
+        "doc": "SiteSentinel iSite Configuration Manual M1601 Rev 2",
+        "locator": "POS and pump interface port mappings, pp. 60, 109, 113",
+        "url": "https://www.opwglobal.com/docs/libraries/opw-fms/manuals/opw-fms-obsolete-manuals/m1601_sitesentinel_isite_configuration_manual.pdf?Status=Master&sfvrsn=8a7b767d_8"
+      }
     }
   ],
   "claims": [

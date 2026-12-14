@@ -275,3 +275,80 @@ func TestPrinterBoundDefaults(t *testing.T) {
 		t.Fatalf("maxReceipts default: want 10000, got %d", maxReceipts)
 	}
 }
+
+// TestCutParameterConsumedNotInspected: every GS V parameter cuts
+// alike: the m byte is consumed and counted but never inspected, so
+// full (0) and partial (1) are indistinguishable on the wire and in
+// the receipt (the byte count covers the m byte in both).
+func TestCutParameterConsumedNotInspected(t *testing.T) {
+	p0 := New("")
+	rc0 := feed(p0, []byte{0x1B, 0x40, 'A', 0x0A, 0x1D, 0x56, 0x00})
+	p1 := New("")
+	rc1 := feed(p1, []byte{0x1B, 0x40, 'A', 0x0A, 0x1D, 0x56, 0x01})
+	if len(rc0) != 1 || len(rc1) != 1 {
+		t.Fatalf("every m value must cut: got %d and %d receipts", len(rc0), len(rc1))
+	}
+	if rc0[0].Bytes != rc1[0].Bytes {
+		t.Fatalf("the m byte must count identically whatever its value: %d vs %d", rc0[0].Bytes, rc1[0].Bytes)
+	}
+}
+
+// TestAlignParamPastTwoIgnoredSilently: ESC a with n above 2 leaves
+// the alignment alone and is not counted unknown.
+func TestAlignParamPastTwoIgnoredSilently(t *testing.T) {
+	p := New("")
+	feed(p, []byte{0x1B, 0x40, 0x1B, 0x61, 0x05, 'X', 0x0A})
+	meta := p.currentMeta()
+	if len(meta) != 1 || meta[0].align != 0 {
+		t.Fatalf("n above 2 must leave the left alignment, got %+v", meta)
+	}
+	if st := p.Status(); st.UnknownCommands != 0 {
+		t.Fatalf("the ignored alignment must not count unknown, got %d", st.UnknownCommands)
+	}
+}
+
+// TestBoldParamTwoTurnsBoldOff: ESC E with n = 2 turns bold off like
+// every value other than 1.
+func TestBoldParamTwoTurnsBoldOff(t *testing.T) {
+	p := New("")
+	feed(p, []byte{0x1B, 0x40, 0x1B, 0x45, 0x01, 'B', 0x0A})
+	if !p.boldNow() {
+		t.Fatal("ESC E 1 must turn bold on")
+	}
+	feed(p, []byte{0x1B, 0x45, 0x02})
+	if p.boldNow() {
+		t.Fatal("ESC E 2 must turn bold off")
+	}
+}
+
+// TestNonASCIIAndCarriageReturnCountedUnknown: bytes outside the
+// printable range (0x80) and the carriage return (0x0D) drop from the
+// line and each count unknown.
+func TestNonASCIIAndCarriageReturnCountedUnknown(t *testing.T) {
+	p := New("")
+	feed(p, []byte{0x1B, 0x40, 'A', 0x80, 'B', 0x0D, 0x0A})
+	if p.currentLines()[0] != "AB" {
+		t.Fatalf("the non printable bytes must not print: %+v", p.currentLines())
+	}
+	if st := p.Status(); st.UnknownCommands != 2 || st.Lines != 1 {
+		t.Fatalf("0x80 and CR must each count unknown: %+v", st)
+	}
+}
+
+// TestTrailingPartialCommandNeverCloses: a command whose tail never
+// arrives closes nothing at the end of the stream; the pending bytes
+// complete on the next write (the reassembly rule).
+func TestTrailingPartialCommandNeverCloses(t *testing.T) {
+	p := New("")
+	rc := feed(p, []byte{0x1B, 0x40, 'A', 0x0A, 0x1D})
+	if len(rc) != 0 {
+		t.Fatalf("a trailing partial command must close nothing, got %d receipts", len(rc))
+	}
+	if st := p.Status(); st.Cuts != 0 {
+		t.Fatalf("no cut may be counted, got %+v", st)
+	}
+	rc = feed(p, []byte{0x56, 0x00})
+	if len(rc) != 1 {
+		t.Fatalf("the pending bytes must complete the cut on the next write, got %d receipts", len(rc))
+	}
+}

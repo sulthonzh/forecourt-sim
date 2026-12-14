@@ -43,6 +43,8 @@ formats:
 ## Profiles and faithfulness
 
 - profiles.md: the profile file format
+- profiles-guide.md: which profile to pick per class, the vendor
+  twins, and the single-citation risk list (the integrator)
 - faithfulness-matrix.md: generated table of every profile, its
   status and the faithfulness level of each claim (CI fails when it
   drifts)

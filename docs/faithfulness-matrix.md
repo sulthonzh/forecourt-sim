@@ -6,59 +6,59 @@ this repository implements the wire format; no profile is
 vendor-verified. Profile statuses: data-only, partial,
 implemented, blocked.
 
-| id | vendor | class | status | faithfulness | sources |
-|---|---|---|---|---|---|
-| beijing-sanki | Beijing Sanki Petroleum Technology | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| bennett | Bennett | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| blue-sky | Wenzhou Blue Sky | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| castles | Castles Technology | payment_terminal | data-only | transport-parameters | Castles technical support documents page |
-| cetil | Cetil | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| changlong | Wenzhou Changlong | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| donghwa-prime | Donghwa Prime | dispenser | data-only | transport-parameters, behaviour-model | PTS-1 controller technical guide, revision R08 (2024-06-12); Donghwa Prime product page |
-| dover-fusion | Dover Fueling Solutions | controller | blocked | behaviour-model | DFS Fusion automation server version 3 product page; DFS Fusion Prizma product page |
-| escpos | Seiko Epson | printer | implemented | byte-faithful, behaviour-model | python-escpos (MIT) summarising the Epson ESC/POS command reference; escpos-php (MIT); Epson ESC/POS Command Reference for TM Printers, Revision 3.40; Epson SB-m30 ESC/POS Command Reference, Rev B (M10001101) |
-| franklin-ts550 | Franklin Electric | tank_gauge | partial | transport-parameters, byte-faithful, behaviour-model | Radiant POS technical bulletin; Franklin Fueling System Programming Guide; FFS 000-0536 Rev A, MODBUS installation and setup on the evo console (vendor literature link returns the site 404 page) |
-| gasboy-orpak-commverter | Gasboy / Orpak | controller | data-only | behaviour-model, transport-parameters | 8 Port CommVerter manual MDE-4820K, Gilbarco portal document 9424 |
-| gilbarco-doms-pss5000 | Gilbarco Veeder-Root | controller | blocked | transport-parameters, behaviour-model | DOMS booklet, Gilbarco portal document 11883; Invenco DOMS Supported Devices sheet, Gilbarco portal document 11881; Doms 2026 deck, Gilbarco portal document 12210 |
-| gilbarco-epsilon | Gilbarco Veeder-Root | controller | blocked | behaviour-model | Epsilon Site Controller page, gilbarco.com |
-| gilbarco-passport-dbox | Gilbarco Veeder-Root | controller | data-only | behaviour-model, transport-parameters | Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621; CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161; Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A |
-| gilbarco-two-wire | Gilbarco Veeder-Root | dispenser | data-only | transport-parameters | Passport Competitive Pump and CRIND guide MDE-4318D; 8 Port CommVerter manual MDE-4820K |
-| hongyang | Hongyang | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| ingenico-axium | Ingenico (via NMI) | payment_terminal | data-only | transport-parameters, behaviour-model | NMI article on the Axium SmartPOS; Ingenico Axium developer documentation overview; Ingenico Axium get started documentation; Ingenico Axium Transaction API documentation; Ingenico Axium API management documentation; Ingenico Axium basket and customer screen display API documentation |
-| invenco-icf-p2828 | Invenco by GVR | controller | data-only | behaviour-model, transport-parameters | Controller for Forecourt flyer P-2828, Gilbarco portal document 11335; FlexPay 6 P1-100 D-CL guide MDE-5843A, Gilbarco portal document 11738; FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A |
-| invenco-infx | Invenco by GVR | controller | blocked | behaviour-model | Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682; FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A |
-| itl-enabler | Innovation ITL | controller | data-only | behaviour-model | ITL Connect Pumps support page |
-| korea-ene | Korea EnE | dispenser | data-only | transport-parameters, behaviour-model | PTS-1 controller technical guide, revision R08 (2024-06-12); Korea EnE company page on tradeKorea |
-| langfeng | Zhejiang LanFeng | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| midco | Midco | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| midtrans | Midtrans | payment_gateway | data-only | transport-parameters, behaviour-model | Midtrans MPM API reference; Midtrans GoPay QRIS POS integration page |
-| nicepay | NICEPay | payment_terminal | data-only | transport-parameters | NICEPay EDC guidance |
-| nuovo-pignone | Nuovo Pignone | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| opw-integra | OPW | tank_gauge | data-only | behaviour-model, transport-parameters | OPW product notices page; SiteSentinel iSite Configuration Manual M1601 Rev 2 |
-| opw-petrovend-fsc3000 | OPW | controller | partial | behaviour-model, byte-faithful, transport-parameters | Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17; PetroVend FSC3000 (Suncor) Installation, Operation and Maintenance M1700-SUN Rev 1.1 |
-| opw-sitesentinel-nano | OPW | tank_gauge | data-only | transport-parameters, behaviour-model | SiteSentinel Nano configuration guide; SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3 |
-| orpak-sitemat360 | Orpak Systems (Invenco by GVR) | controller | blocked | behaviour-model | SiteOmat360 user manual, Gilbarco portal document 4085 |
-| pax | PAX Technology | payment_terminal | data-only | transport-parameters, behaviour-model | PAXSTORE Developer Guide; PAX press release on Bank Mandiri; PAXSTORE Developer Guide V2.10 |
-| petrotec-pcc4 | Petrotec / Postec | controller | data-only | behaviour-model | Postec Communications Controller brochure, Gilbarco portal document 3935; IFSF active certifications list |
-| qris | Bank Indonesia / ASPI | payment_gateway | data-only | transport-parameters, behaviour-model | Bank Indonesia QRIS product page; Bank Indonesia QRIS education deck; Bank Indonesia press release 28/159/DKom; ASPI request form for the QRIS standard |
-| rohe-box69 | Rohé Automation (Tokheim group) | controller | data-only | behaviour-model, transport-parameters | Box69 brochure |
-| schlumberger | Schlumberger | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| station-controller | STATION (stationdispenser.com) | controller | data-only | transport-parameters | STATION forecourt controller product page |
-| tatsuno | Tatsuno | dispenser | data-only | transport-parameters, behaviour-model | 8 Port CommVerter manual MDE-4820K; Tatsuno Europe dispenser installation manual IN040-EN; IFSF active certifications list |
-| technotrade-pts1 | Technotrade LLC | controller | blocked | behaviour-model, transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12); PTS-1 product page, technotrade.ua |
-| technotrade-pts2 | Technotrade LLC | controller | blocked | transport-parameters, behaviour-model | PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17) |
-| tokheim-dispenser | Tokheim | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
-| tokheim-fuel-pos | Dover Fueling Solutions (Tokheim) | controller | blocked | behaviour-model | DFS news: site automation contracts by Shell |
-| tominaga | Tominaga | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| veeder-root-tls-hld | Veeder-Root | tank_gauge | partial | behaviour-model, transport-parameters | TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
-| veeder-root-tls2 | Veeder-Root | tank_gauge | partial | transport-parameters, behaviour-model, byte-faithful | Serial Interface Manual for TLS2, 577013-767 Rev H; TLS-250 Serial Interface Manual; TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
-| veeder-root-tls3xx | Veeder-Root | tank_gauge | data-only | behaviour-model, transport-parameters | TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC; TLS-300 Additional Port Addendum, 577013-491 Rev A |
-| veeder-root-tls450plus | Veeder-Root | tank_gauge | partial | transport-parameters, behaviour-model | POS Application Guide 577013-401 Rev N; TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J; Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles |
-| verifone | Verifone | payment_terminal | data-only | behaviour-model, transport-parameters | Verifone integration paradigms documentation; Verifone POS Cloud getting started; Commander Central User Guide, Site Configuration, Forecourt overview; Commander Central User Guide, Site Configuration, Forecourt, Fuel Configuration; Commander Central User Guide, Site Configuration, Forecourt, DCR Configuration; Commander 57.02.00 Release Notes, Dispenser Manufacturers Supported by Processor/Brand; Commander 57.02.00 Release Notes, What's New In Version 57.02.00 |
-| wayne-dart | Dresser Wayne | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K; PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| wayne-us-cl | Dresser Wayne | dispenser | data-only | transport-parameters | FlexPay 6 P1-100 D-CL guide MDE-5843A; PTS-1 controller technical guide, revision R08 (2024-06-12) |
-| xendit | Xendit | payment_gateway | data-only | transport-parameters | Xendit QR Codes API reference |
-| zhengcheng | Zcheng | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| id | vendor | device | class | status | faithfulness | sources |
+|---|---|---|---|---|---|---|
+| beijing-sanki | Beijing Sanki Petroleum Technology | dispenser link (SANKI NG) | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| bennett | Bennett | dispenser link (Bennett) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| blue-sky | Wenzhou Blue Sky | dispenser link (Blue Sky) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| castles | Castles Technology | payment terminals | payment_terminal | data-only | transport-parameters | Castles technical support documents page |
+| cetil | Cetil | dispenser link (Cetil registers) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| changlong | Wenzhou Changlong | dispenser link (Changlong) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| donghwa-prime | Donghwa Prime | dispenser links (5000, 6000, 8000 series) | dispenser | data-only | transport-parameters, behaviour-model | PTS-1 controller technical guide, revision R08 (2024-06-12); Donghwa Prime product page |
+| dover-fusion | Dover Fueling Solutions | Fusion V3 and Fusion Prizma | controller | blocked | behaviour-model | DFS Fusion automation server version 3 product page; DFS Fusion Prizma product page; Wayne Fusion Forecourt System brochure WFS140006-B |
+| escpos | Seiko Epson | ESC/POS receipt printer command set | printer | implemented | byte-faithful, behaviour-model | python-escpos (MIT) summarising the Epson ESC/POS command reference; escpos-php (MIT); Epson ESC/POS Command Reference for TM Printers, Revision 3.40; Epson SB-m30 ESC/POS Command Reference, Rev B (M10001101); Epson ESC/POS command reference (public) |
+| franklin-ts550 | Franklin Electric | TS-550 evo tank gauge | tank_gauge | partial | transport-parameters, byte-faithful, behaviour-model | Radiant POS technical bulletin; Franklin Fueling System Programming Guide; FFS 000-0536 Rev A, MODBUS installation and setup on the evo console (vendor literature link returns the site 404 page) |
+| gasboy-orpak-commverter | Gasboy / Orpak | 8 Port CommVerter | controller | data-only | behaviour-model, transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| gilbarco-doms-pss5000 | Gilbarco Veeder-Root | DOMS PSS 5000 forecourt controller | controller | blocked | transport-parameters, behaviour-model | DOMS booklet, Gilbarco portal document 11883; Invenco DOMS Supported Devices sheet, Gilbarco portal document 11881; Doms 2026 deck, Gilbarco portal document 12210 |
+| gilbarco-epsilon | Gilbarco Veeder-Root | Epsilon Site Controller | controller | blocked | behaviour-model | Epsilon Site Controller page, gilbarco.com |
+| gilbarco-passport-dbox | Gilbarco Veeder-Root | Passport D-Box dispenser distribution | controller | data-only | behaviour-model, transport-parameters | Passport Competitive Pump and CRIND guide MDE-4318D, Gilbarco portal document 9621; CFN Gilbarco Pump PC Interface MDE-4634, Gilbarco portal document 8161; Passport Conexxus Mobile Payment Configuration and Troubleshooting Guide MDE-5570A; D-Box to VeriFone Commander adapter kit MDE-5234B, Gilbarco portal document 5446 |
+| gilbarco-two-wire | Gilbarco Veeder-Root | two-wire dispenser link | dispenser | data-only | transport-parameters | Passport Competitive Pump and CRIND guide MDE-4318D; FlexPay 6 P1-100 D-CL guide MDE-5843A; PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| hongyang | Hongyang | dispenser link (Hongyang) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| ingenico-axium | Ingenico (via NMI) | Axium SmartPOS connection | payment_terminal | data-only | transport-parameters, behaviour-model | NMI article on the Axium SmartPOS; Ingenico Axium developer documentation overview; Ingenico Axium get started documentation; Ingenico Axium Transaction API documentation; Ingenico Axium API management documentation; Ingenico Axium basket and customer screen display API documentation |
+| invenco-icf-p2828 | Invenco by GVR | Controller for Forecourt P-2828 | controller | data-only | behaviour-model, transport-parameters | Controller for Forecourt flyer P-2828, Gilbarco portal document 11335; FlexPay 6 P1-100 D-CL guide MDE-5843A, Gilbarco portal document 11738; FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A |
+| invenco-infx | Invenco by GVR | iNFX Universal Forecourt Controller | controller | blocked | behaviour-model | Universal Forecourt Controller flyer P-2862, Gilbarco portal document 11682; FlexPay 6 A1-05 (G6-300) and A2-09 (G6-400) Printer Troubleshooting Guide MDE-5930A |
+| itl-enabler | Innovation ITL | Enabler controller pump connections | controller | data-only | behaviour-model | ITL Connect Pumps support page |
+| korea-ene | Korea EnE | dispenser links (Korea EnE, LG EnE) | dispenser | data-only | transport-parameters, behaviour-model | PTS-1 controller technical guide, revision R08 (2024-06-12); Korea EnE company page on tradeKorea |
+| langfeng | Zhejiang LanFeng | dispenser link (Langfeng) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| midco | Midco | dispenser link (Midco) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K; PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| midtrans | Midtrans | QRIS charge API | payment_gateway | data-only | transport-parameters, behaviour-model | Midtrans MPM API reference; Midtrans GoPay QRIS POS integration page |
+| nicepay | NICEPay | EDC integration | payment_terminal | data-only | transport-parameters | NICEPay EDC documentation |
+| nuovo-pignone | Nuovo Pignone | dispenser link (Nuovo Pignone) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| opw-integra | OPW | SiteSentinel Integra 100 and 500 tank gauges | tank_gauge | data-only | behaviour-model, transport-parameters | OPW product notices page; SiteSentinel iSite Configuration Manual M1601 Rev 2 |
+| opw-petrovend-fsc3000 | OPW | Petro Vend FSC3000 fuel site controller | controller | partial | behaviour-model, byte-faithful, transport-parameters | Petro Vend FSC3000 Command-Line Configuration Guide M00-051.00 Rev 17; PetroVend FSC3000 (Suncor) Installation, Operation and Maintenance M1700-SUN Rev 1.1 |
+| opw-sitesentinel-nano | OPW | SiteSentinel Nano tank gauge | tank_gauge | data-only | transport-parameters, behaviour-model | SiteSentinel Nano configuration guide; SiteSentinel Nano Tank Gauge System Operator's Guide M2012 Rev 3 |
+| orpak-sitemat360 | Orpak Systems (Invenco by GVR) | SiteOmat360 | controller | blocked | behaviour-model | SiteOmat360 user manual, Gilbarco portal document 4085 |
+| pax | PAX Technology | PAXSTORE developer programme | payment_terminal | data-only | transport-parameters, behaviour-model | PAXSTORE Developer Guide; PAX press release on Bank Mandiri; PAXSTORE Developer Guide V2.10 |
+| petrotec-pcc4 | Petrotec / Postec | PCC4 communications controller | controller | data-only | behaviour-model | Postec Communications Controller brochure, Gilbarco portal document 3935; IFSF active certifications list |
+| qris | Bank Indonesia / ASPI | QRIS national QR payment standard | payment_gateway | data-only | transport-parameters, behaviour-model | Bank Indonesia QRIS product page; Bank Indonesia QRIS education deck; Bank Indonesia press release 28/159/DKom; ASPI request form for the QRIS standard |
+| rohe-box69 | Rohé Automation (Tokheim group) | Box69 forecourt controller | controller | data-only | behaviour-model, transport-parameters | Box69 brochure |
+| schlumberger | Schlumberger | dispenser link (Schlumberger) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
+| station-controller | STATION (stationdispenser.com) | STATION forecourt controller | controller | data-only | transport-parameters | STATION forecourt controller product page |
+| tatsuno | Tatsuno | dispenser links (Tatsuno) | dispenser | data-only | transport-parameters, behaviour-model | Tatsuno Europe dispenser installation manual IN040-EN; IFSF active certifications list |
+| technotrade-pts1 | Technotrade LLC | PTS-1 controller | controller | blocked | behaviour-model, transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12); PTS-1 product page, technotrade.ua |
+| technotrade-pts2 | Technotrade LLC | PTS-2 forecourt controller | controller | blocked | transport-parameters, behaviour-model | PTS-2 Forecourt Controller Technical Guide, revision R12 (2026-04-17) |
+| tokheim-dispenser | Tokheim | dispenser links (Tokheim) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K; Passport Competitive Pump and CRIND guide MDE-4318D |
+| tokheim-fuel-pos | Dover Fueling Solutions (Tokheim) | Tokheim Fuel POS | controller | blocked | behaviour-model | DFS news: site automation contracts by Shell |
+| tominaga | Tominaga | dispenser link (Tominaga) | dispenser | data-only | transport-parameters | PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| veeder-root-tls-hld | Veeder-Root | TLS-HLD liquid distribution system console | tank_gauge | partial | behaviour-model, transport-parameters | TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
+| veeder-root-tls2 | Veeder-Root | TLS2 tank gauge | tank_gauge | partial | transport-parameters, behaviour-model, byte-faithful | Serial Interface Manual for TLS2, 577013-767 Rev H; TLS-250 Serial Interface Manual; TLS-HLD Liquid Distribution System Setup Manual, 577013-785 Rev A |
+| veeder-root-tls3xx | Veeder-Root | TLS-3XX console family (TLS-300, TLS-350, TLS-350 Plus, TLS-350R, TLS-350J) | tank_gauge | data-only | behaviour-model, transport-parameters | TLS-3XX Series Consoles Operator's Manual, 576013-610 Rev AC; TLS-300 Additional Port Addendum, 577013-491 Rev A |
+| veeder-root-tls450plus | Veeder-Root | TLS-450PLUS tank gauge | tank_gauge | partial | transport-parameters, behaviour-model | POS Application Guide 577013-401 Rev N; TCP/IP Interface Module guide 577013-776 Rev F; TLS-450PLUS/TLS4 Operator's Manual, 577014-110 Rev J; Software Release Version 11.G, TLS-450PLUS and TLS4 Series Consoles; EDIM programming technical notification, Gilbarco portal document 11769 |
+| verifone | Verifone | semi-integrated payment devices | payment_terminal | data-only | behaviour-model, transport-parameters | Verifone integration paradigms documentation; Verifone POS Cloud getting started; Commander Central User Guide, Site Configuration, Forecourt overview; Commander Central User Guide, Site Configuration, Forecourt, Fuel Configuration; Commander Central User Guide, Site Configuration, Forecourt, DCR Configuration; Commander 57.02.00 Release Notes, Dispenser Manufacturers Supported by Processor/Brand; Commander 57.02.00 Release Notes, What's New In Version 57.02.00 |
+| wayne-dart | Dresser Wayne | DART dispenser link | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K; PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| wayne-us-cl | Dresser Wayne | US current loop dispenser link | dispenser | data-only | transport-parameters | FlexPay 6 P1-100 D-CL guide MDE-5843A; PTS-1 controller technical guide, revision R08 (2024-06-12) |
+| xendit | Xendit | QR codes API | payment_gateway | data-only | transport-parameters | Xendit QR Codes API reference |
+| zhengcheng | Zcheng | dispenser link (Zcheng) | dispenser | data-only | transport-parameters | 8 Port CommVerter manual MDE-4820K |
 
 Statuses in use: blocked, data-only, implemented, partial.
 

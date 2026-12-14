@@ -240,3 +240,57 @@ func TestTankReportsRejectNonNumericSelector(t *testing.T) {
 		}
 	}
 }
+
+// TestFullInventoryReportUnknownTankFilledWithQuestionMarks: the I231
+// unknown-tank record carries the question mark fill like I201's,
+// with the thirteen float fields question marked.
+func TestFullInventoryReportUnknownTankFilledWithQuestionMarks(t *testing.T) {
+	g := newGauge(t)
+	_, data := packedData(t, g.Handle([]byte("\x01i23199\x03")))
+	if len(data) != 10+2+1+4+2+13*8 {
+		t.Fatalf("want one unknown-tank record, got %q", data)
+	}
+	rec := data[10:]
+	if rec[0:2] != "99" || rec[2] != '?' || rec[3:7] != "????" || rec[7:9] != "0D" {
+		t.Fatalf("the unknown tank record must carry the question mark fill: %q", rec)
+	}
+	if strings.Count(rec[9:], "????????") != 13 {
+		t.Fatalf("the thirteen float fields must be question marks: %q", rec[9:])
+	}
+}
+
+// TestDeliveryReportUnknownTankAnswersTTQuestionMarkZeroZero: the
+// I202 unknown-tank form is TT?00, the zero delivery count.
+func TestDeliveryReportUnknownTankAnswersTTQuestionMarkZeroZero(t *testing.T) {
+	g := newGauge(t)
+	_, data := packedData(t, g.Handle([]byte("\x01i20299\x03")))
+	if want := "2701010000" + "99?00"; data != want {
+		t.Fatalf("want the TT?00 record %q, got %q", want, data)
+	}
+}
+
+// TestNumericUnknownSelectorsAnswerDateOnlyBodies: I204, I205 and
+// I206 with a numeric selector no configured tank carries answer the
+// date and nothing else (the unknown tank has no shift, status or
+// alarm history; only I201, I202 and I231 carry an unknown-tank fill).
+func TestNumericUnknownSelectorsAnswerDateOnlyBodies(t *testing.T) {
+	g := newGauge(t)
+	for _, req := range []string{"\x01i20499\x03", "\x01i20599\x03", "\x01i20699\x03"} {
+		_, data := packedData(t, g.Handle([]byte(req)))
+		if want := "2701010000"; data != want {
+			t.Fatalf("%q: want the date only %q, got %q", req, want, data)
+		}
+	}
+}
+
+// TestRelayStatusIgnoresTheSelector: I406 carries no relay state, so
+// the selector changes nothing: every selector answers the date only.
+func TestRelayStatusIgnoresTheSelector(t *testing.T) {
+	g := newGauge(t)
+	for _, req := range []string{"\x01i40600\x03", "\x01i40601\x03", "\x01i40699\x03"} {
+		_, data := packedData(t, g.Handle([]byte(req)))
+		if want := "2701010000"; data != want {
+			t.Fatalf("%q: want the date only %q, got %q", req, want, data)
+		}
+	}
+}

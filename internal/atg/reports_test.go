@@ -198,3 +198,19 @@ func TestAlarmRefiresAfterRecoveryAndRelapse(t *testing.T) {
 		t.Fatalf("want three history records, got %q", non)
 	}
 }
+
+// TestAlarmHistoryDisplayPrintsTheProductName: the alarm history row
+// prints the product name like its sibling alarm rows (the packed
+// layouts carry no description column, the display layout does), and
+// never the literal PRODUCT word.
+func TestAlarmHistoryDisplayPrintsTheProductName(t *testing.T) {
+	g := newGaugeWithDoc(t, lowStationDoc())
+	g.Handle([]byte("\x01i10100\x03")) // sync: the tank low alarm occurs
+	resp := g.Handle([]byte("\x01I11200\x03"))
+	if !bytes.Contains(resp, []byte("Gasoline 95")) {
+		t.Fatalf("the alarm history row must print the product name like its sibling rows: %q", resp)
+	}
+	if bytes.Contains(resp, []byte(" T 1 PRODUCT")) {
+		t.Fatalf("the row must not carry the literal PRODUCT word: %q", resp)
+	}
+}

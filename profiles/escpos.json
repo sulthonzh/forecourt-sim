@@ -5,9 +5,10 @@
   "class": "printer",
   "transport": [
     {
-      "name": "serial or tcp",
+      "name": "tcp",
       "kind": "tcp",
       "parameters": {
+        "note": "the repository's printer listener port is station configuration, not part of the command set (default and flags in README and RUNBOOK)",
         "stage_a_subset": "init, text, line feed, feed, bold, align, cut",
         "wire": "raw byte stream, no responses"
       },
@@ -56,7 +57,7 @@
       }
     },
     {
-      "claim": "Code-verified scope of this repository's printer implementation: exactly initialize (ESC @), print-and-feed (ESC d), bold (ESC E), alignment (ESC a), cut (GS V, full or partial), line feed (LF) and printable ASCII 32 to 126 text lines; unknown commands are counted, not executed",
+      "claim": "Code-verified scope of this repository's printer implementation: exactly initialize (ESC @), print-and-feed (ESC d), bold (ESC E), alignment (ESC a), cut (GS V), line feed (LF) and printable ASCII 32 to 126 text lines; unknown commands are counted, not executed; the parameter edges the implementation keeps: the cut parameter is consumed but never inspected, so every cut behaves as a full cut and full and partial are indistinguishable; bold turns on only for parameter value 1 and off for every other value, invalid ones included; alignment follows values 0, 1 and 2 and silently ignores anything above 2 without counting it unknown; the feed parameter is consumed while feeds have no observable effect; a line feed on an empty buffer records no line, so blank lines are dropped",
       "faithfulness": "byte-faithful",
       "source": {
         "doc": "Epson ESC/POS Command Reference for TM Printers, Revision 3.40",

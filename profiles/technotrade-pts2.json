@@ -64,6 +64,6 @@
     "probe_ports": 3,
     "probes_max": 20
   },
-  "blocked_reason": "the command vocabulary of jsonPTS and UniPump ships only with the sold kit (order code PTS2-SDK-001; the controller is priced 950 USD on the vendor page)",
+  "blocked_reason": "the command vocabulary of jsonPTS and UniPump ships only with the sold kit",
   "unblocked_by": "purchase of PTS2-SDK-001 and a founder licence review of the kit terms"
 }

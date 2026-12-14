@@ -349,3 +349,47 @@ func TestReadIdleTimeoutDefault(t *testing.T) {
 		t.Fatalf("ReadIdleTimeout default: want 15m, got %s", ReadIdleTimeout)
 	}
 }
+
+// TestResetClearsTheBuffer: Reset empties the transaction buffer (the
+// station restore rewinds the sequence, so the abandoned timeline's
+// transactions must not dedupe the reused numbers).
+func TestResetClearsTheBuffer(t *testing.T) {
+	c, _ := newTestController(t)
+	c.Observe(txnEnvelope(7))
+	c.Observe(txnEnvelope(9))
+	if got := len(c.buffered()); got != 2 {
+		t.Fatalf("two transactions buffered, got %d", got)
+	}
+	c.Reset()
+	if got := len(c.buffered()); got != 0 {
+		t.Fatalf("the buffer must be empty after Reset, got %d", got)
+	}
+	c.Observe(txnEnvelope(7))
+	if got := len(c.buffered()); got != 1 {
+		t.Fatalf("the reused transaction id must buffer again, got %d", got)
+	}
+}
+
+// TestZeroStampTransactionMatchesNothingAndRenders: a buffered
+// transaction with an unparsable stamp matches no date condition (the
+// zero time matches nothing) and the single display form renders the
+// zero time conventions instead of failing.
+func TestZeroStampTransactionMatchesNothingAndRenders(t *testing.T) {
+	s, c, _ := newTestSession(t)
+	s.Feed("hello")
+	zero := testTxn(7)
+	zero.Ts = "not a stamp"
+	raw, err := json.Marshal(zero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Observe(contract.Envelope{V: 1, Type: "event.transaction", Data: raw})
+
+	if got := showBody(t, s, "SHOW TRANSACTIONS WH DAT=JAN 1,2027"); got != "NO TRANSACTIONS\r\n" {
+		t.Fatalf("the zero stamp must match no date condition, got %q", got)
+	}
+	out := showBody(t, s, "SHOW TRANS 7")
+	if !strings.Contains(out, "DATE: JAN 01,0001") || !strings.Contains(out, "TIME: 12:00 AM") {
+		t.Fatalf("the zero stamp must render the zero time conventions, got %q", out)
+	}
+}

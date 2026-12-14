@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
 )
 
@@ -178,5 +179,35 @@ func TestHLDSecurityChangeRejectsNonNumeric(t *testing.T) {
 	want := []byte{SOH, '9', '9', '9', '9', ETX}
 	if !bytes.Equal(resp, want) {
 		t.Fatalf("a non numeric new code must answer the 9999 frame:\n got %q\nwant %q", resp, want)
+	}
+}
+
+// noTanksDoc is the station document without tanks: the console's
+// empty site.
+func noTanksDoc() contract.StationDocument {
+	doc := stationDoc()
+	doc.Tanks = nil
+	return doc
+}
+
+// newHLDNoTanks boots the tls-hld gauge over the empty site.
+func newHLDNoTanks(t *testing.T) *Gauge {
+	t.Helper()
+	st, err := core.Load(noTanksDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := clock.New(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2027)
+	return New(st, clk, ProfileTLSHLD)
+}
+
+// TestHLDStatusNoTanksConfigured: a station without tanks answers the
+// single NO TANKS CONFIGURED line the console documents.
+func TestHLDStatusNoTanksConfigured(t *testing.T) {
+	g := newHLDNoTanks(t)
+	resp := g.Handle(hldFrameBytes("I20500"))
+	want := hldFrame("I20500", "NO TANKS CONFIGURED")
+	if !bytes.Equal(resp, want) {
+		t.Fatalf("the empty site must answer NO TANKS CONFIGURED:\n got %q\nwant %q", resp, want)
 	}
 }

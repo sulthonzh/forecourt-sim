@@ -183,6 +183,47 @@ func TestMatrixCoversEveryProfileAndStatus(t *testing.T) {
 	}
 }
 
+// matrixRow returns the matrix table row for one profile id,
+// pipe-split into trimmed fields.
+func matrixRow(t *testing.T, matrix, id string) []string {
+	t.Helper()
+	for _, line := range strings.Split(matrix, "\n") {
+		if strings.HasPrefix(line, "| "+id+" |") {
+			fields := strings.Split(strings.Trim(line, "|"), "|")
+			for i := range fields {
+				fields[i] = strings.TrimSpace(fields[i])
+			}
+			return fields
+		}
+	}
+	t.Fatalf("matrix has no row for %s", id)
+	return nil
+}
+
+// TestMatrixCarriesTheDeviceColumnAndTransportSources: the generated
+// table carries the device one-liner and the sources column
+// aggregates the transport citations the claims do not name
+// (issue #179).
+func TestMatrixCarriesTheDeviceColumnAndTransportSources(t *testing.T) {
+	all := loadAll(t)
+	matrix := profiles.Matrix(all)
+	if !strings.Contains(matrix, "| id | vendor | device | class | status | faithfulness | sources |") {
+		t.Fatal("the matrix table must carry the device column")
+	}
+	for _, p := range all {
+		row := matrixRow(t, matrix, p.ID)
+		if len(row) != 7 || row[0] != p.ID || row[1] != p.Vendor || row[2] != p.Device {
+			t.Fatalf("%s: the row must carry id, vendor and device: %v", p.ID, row)
+		}
+	}
+	if row := matrixRow(t, matrix, "veeder-root-tls450plus"); !strings.Contains(row[6], "EDIM programming technical notification") {
+		t.Fatalf("the tls450plus sources must aggregate the transport-only EDIM notification: %s", row[6])
+	}
+	if row := matrixRow(t, matrix, "dover-fusion"); !strings.Contains(row[6], "Wayne Fusion Forecourt System brochure WFS140006-B") {
+		t.Fatalf("the dover-fusion sources must aggregate the transport-only brochure: %s", row[6])
+	}
+}
+
 func claimText(p profiles.Profile) string {
 	var sb strings.Builder
 	for _, c := range p.Claims {
