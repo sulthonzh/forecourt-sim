@@ -64,7 +64,7 @@ func TestChangelogGuardTrips(t *testing.T) {
 }
 
 // changelogChangedFiles returns the repository files that changed
-// between base and the working tree. The triple-dot form diffs from
+// between base and the committed HEAD. The triple-dot form diffs from
 // the merge base, which is the pull request's fork point in CI and
 // the parent commit for the local arms.
 func changelogChangedFiles(t *testing.T, base string) []string {

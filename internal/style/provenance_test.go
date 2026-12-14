@@ -18,11 +18,12 @@ import (
 // target's recipe (targetRecipe) and the ci.yml arm only the go
 // job's block (jobBlock), so a stray mention in a comment or another
 // target cannot satisfy the pin. Every active line carrying a
-// "go build" invocation must carry the flag. (The helpers already
-// jobBlock and activeLines.) The activeLines helper takes the scoped
-// text and returns the comment-stripped text (a string), so the
-// check splits it on newlines; a block with zero go-build lines
-// fails the seen guard rather than passing vacuously.
+// "go build" invocation must carry the flag. The helpers (jobBlock
+// and targetRecipe, both returning the scoped text as a string, and
+// activeLines returning the comment-stripped text) live in
+// gates_test.go alongside readRepoFile, so the check splits the
+// returned text on newlines; a block with zero go-build lines fails
+// the seen guard rather than passing vacuously.
 func TestBuildvcsEverywhere(t *testing.T) {
 	check := func(file, why, scoped string) {
 		seen := false
@@ -52,9 +53,8 @@ func TestBuildvcsEverywhere(t *testing.T) {
 // copy to the repository's root LICENSE (npm packs the package
 // directory, not the repository root, so the tarball can only carry
 // the license text if the file sits next to package.json; the copy
-// exists for that reason and must never drift). The copy itself is
-// added by this step's implementation below; until it lands, the
-// read fails and the guard is this step's RED.
+// exists for that reason and must never drift). A drift means one of
+// the two files changed without re-copying the other.
 func TestClientLicenseMatchesRoot(t *testing.T) {
 	root := readRepoFile(t, "LICENSE")
 	pkg := readRepoFile(t, filepath.Join("clients", "typescript", "LICENSE"))
@@ -67,9 +67,8 @@ func TestClientLicenseMatchesRoot(t *testing.T) {
 // copy to the repository's root NOTICE (npm packs the package
 // directory, not the repository root, so the tarball can only carry
 // the attribution notice if the file sits next to package.json; the
-// copy exists for that reason and must never drift). The copy itself
-// is added by this step's implementation below; until it lands, the
-// read fails and the guard is this step's RED.
+// copy exists for that reason and must never drift). A drift means
+// one of the two files changed without re-copying the other.
 func TestClientNoticeMatchesRoot(t *testing.T) {
 	root := readRepoFile(t, "NOTICE")
 	pkg := readRepoFile(t, filepath.Join("clients", "typescript", "NOTICE"))
