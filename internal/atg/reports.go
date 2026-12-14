@@ -342,7 +342,7 @@ func (g *Gauge) alarmHistoryDisplay(title string, priority bool) []string {
 			state = "CLEAR"
 		}
 		lines = append(lines, fmt.Sprintf(" T %d %-20s %-14s %-6s %s",
-			r.alarm.tankNo, "PRODUCT", alarmTypeName(r.alarm.typeno), state, alarmDate(r.ts)))
+			r.alarm.tankNo, g.productName(r.alarm.tankID), alarmTypeName(r.alarm.typeno), state, alarmDate(r.ts)))
 	}
 	return lines
 }
