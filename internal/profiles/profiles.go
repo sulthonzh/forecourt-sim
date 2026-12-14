@@ -90,7 +90,9 @@ func LoadDir(dir string) ([]Profile, error) {
 }
 
 // Matrix renders the faithfulness matrix document: one table row per
-// profile and a summary of the statuses and faithfulness levels in use.
+// profile and a summary of the statuses and faithfulness levels in
+// use. The sources column aggregates every citation of the profile,
+// claims and transports alike.
 func Matrix(all []Profile) string {
 	var sb strings.Builder
 	sb.WriteString("# Faithfulness matrix\n\n")
@@ -99,8 +101,8 @@ func Matrix(all []Profile) string {
 	sb.WriteString("this repository implements the wire format; no profile is\n")
 	sb.WriteString("vendor-verified. Profile statuses: data-only, partial,\n")
 	sb.WriteString("implemented, blocked.\n\n")
-	sb.WriteString("| id | vendor | class | status | faithfulness | sources |\n")
-	sb.WriteString("|---|---|---|---|---|---|\n")
+	sb.WriteString("| id | vendor | device | class | status | faithfulness | sources |\n")
+	sb.WriteString("|---|---|---|---|---|---|---|\n")
 	statuses := map[string]bool{}
 	levels := map[string]bool{}
 	for _, p := range all {
@@ -119,9 +121,15 @@ func Matrix(all []Profile) string {
 				docs = append(docs, c.Source.Doc)
 			}
 		}
+		for _, tr := range p.Transport {
+			if !dseen[tr.Source.Doc] {
+				dseen[tr.Source.Doc] = true
+				docs = append(docs, tr.Source.Doc)
+			}
+		}
 		statuses[p.Status] = true
-		fmt.Fprintf(&sb, "| %s | %s | %s | %s | %s | %s |\n",
-			p.ID, p.Vendor, p.Class, p.Status,
+		fmt.Fprintf(&sb, "| %s | %s | %s | %s | %s | %s | %s |\n",
+			p.ID, p.Vendor, p.Device, p.Class, p.Status,
 			strings.Join(levelsSeen, ", "), strings.Join(docs, "; "))
 	}
 	var st []string
