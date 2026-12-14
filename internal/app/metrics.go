@@ -46,6 +46,9 @@ type stationMetrics struct {
 	// printerUnknownCommands reads the printer's unknown command
 	// count (a gauge: a reset restores the printer counters).
 	printerUnknownCommands *metrics.GaugeFamily
+	// lastActivity reads the wall-clock second of the last
+	// completed read per single-session listener.
+	lastActivity *metrics.GaugeFamily
 
 	inflight atomic.Int64
 }
@@ -78,6 +81,8 @@ func newStationMetrics() *stationMetrics {
 			"the fcc_mute fault state (1 on, 0 off)"),
 		printerUnknownCommands: metrics.NewGaugeFamily("forecourt_sim_printer_unknown_commands",
 			"unknown printer commands counted by the parser"),
+		lastActivity: metrics.NewGaugeFamily("forecourt_sim_last_activity_seconds",
+			"wall-clock unix seconds of the last completed read per listener", "listener"),
 	}
 }
 
@@ -114,6 +119,12 @@ func (s *Station) registerGauges() {
 	m.printerUnknownCommands.Observe(nil, func() int64 {
 		return s.printer.Status().UnknownCommands
 	})
+	m.lastActivity.Observe([]string{"fsc"}, func() int64 {
+		return s.fscCtrl.LastActivityUnix()
+	})
+	m.lastActivity.Observe([]string{"atg"}, func() int64 {
+		return s.atg.LastActivityUnix()
+	})
 }
 
 // metricsText renders every metric family of the station (the
@@ -132,6 +143,7 @@ func (s *Station) metricsText() []byte {
 		s.m.fccMuteQueueDepth.Family(),
 		s.m.fccMuted.Family(),
 		s.m.printerUnknownCommands.Family(),
+		s.m.lastActivity.Family(),
 	})
 }
 

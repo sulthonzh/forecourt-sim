@@ -494,6 +494,13 @@ to two output files.
   `-control-rate-limit`.
 - A second gauge or FSC client seems stuck: both listeners serve
   one session at a time; the second client waits in the backlog.
+- A wedged gauge or FSC session (a client connected and went
+  silent): the wall-clock idle deadline closes it after 15 minutes
+  and the port frees. Read the signs in /metrics:
+  `forecourt_sim_last_activity_seconds{listener="fsc"|"atg"}`
+  stops moving while `forecourt_sim_messages_total` for the
+  surface stays flat, and the oplog carries one `idle_timeout`
+  line at the drop. No restart needed.
 - `./bin/forecourt-sim` will not execute on your mac: the container
   built a linux binary. Run it on linux or inside a container.
 - 22 rejected device connections: the NDJSON listeners cap at 64

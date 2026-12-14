@@ -3,7 +3,9 @@ package fsc
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,13 @@ const (
 	// than a security boundary.
 	defaultPassword = "hello"
 )
+
+// ReadIdleTimeout is the wall-clock idle deadline of the command
+// line port: a connection that completes no read for this long is
+// closed and the single session slot frees. Simulator policy, not
+// device fidelity: the virtual idle drop and the lockout stay on the
+// virtual clock. Package-level so tests can shorten it.
+var ReadIdleTimeout = 15 * time.Minute
 
 // Options configures one FSC3000 controller simulator.
 type Options struct {
@@ -108,6 +117,11 @@ type Controller struct {
 	// time).
 	observer func(event string)
 	conns    int
+
+	// activity is the wall-clock unix second of the last completed
+	// read (0 when none), the gauge the station exposes as
+	// forecourt_sim_last_activity_seconds.
+	activity int64
 }
 
 // New builds a controller on top of the station core and the virtual
@@ -287,6 +301,21 @@ func (c *Controller) Connections() int {
 	return c.conns
 }
 
+// LastActivityUnix is the wall-clock second of the last completed
+// read on this port (0 when no read has completed).
+func (c *Controller) LastActivityUnix() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.activity
+}
+
+// markActivity stamps the wall clock after one completed read.
+func (c *Controller) markActivity() {
+	c.mu.Lock()
+	c.activity = time.Now().Unix()
+	c.mu.Unlock()
+}
+
 // notify hands one anomaly event to the observer.
 func (c *Controller) notify(event string) {
 	c.mu.Lock()
@@ -359,6 +388,9 @@ func (c *Controller) serveConn(conn net.Conn) {
 	for {
 		var line []byte
 		for {
+			if err := conn.SetReadDeadline(time.Now().Add(ReadIdleTimeout)); err != nil {
+				return
+			}
 			chunk, err := r.ReadSlice('\n')
 			if len(line)+len(chunk) > maxLineLength {
 				// the running length passed the cap: drop the
@@ -370,10 +402,17 @@ func (c *Controller) serveConn(conn net.Conn) {
 			}
 			line = append(line, chunk...)
 			if err == nil {
+				c.markActivity()
 				break
 			}
 			if err == bufio.ErrBufferFull {
+				c.markActivity()
 				continue
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				// the wall-clock idle deadline fired: the
+				// silent session drops and the slot frees
+				c.notify("idle_timeout")
 			}
 			return
 		}

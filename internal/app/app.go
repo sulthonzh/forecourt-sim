@@ -330,6 +330,8 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			s.m.unknownCmd("fsc")
 		case "line_too_long":
 			s.m.oversized("fsc")
+		case "idle_timeout":
+			s.log.Log("warn", "idle_timeout", map[string]any{"listener": "fsc", "idle": fsc.ReadIdleTimeout.String()})
 		}
 	})
 	s.atg.SetObserver(func(event string) {
@@ -338,6 +340,8 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			s.m.unknownCmd("atg")
 		case "buffer_overflow":
 			s.m.oversized("atg")
+		case "idle_timeout":
+			s.log.Log("warn", "idle_timeout", map[string]any{"listener": "atg", "idle": atg.ReadIdleTimeout.String()})
 		}
 	})
 	if o.ControlRateLimit > 0 {

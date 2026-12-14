@@ -339,3 +339,13 @@ func TestOverLengthLineWithoutNewlineDrops(t *testing.T) {
 		t.Fatalf("the observer must see line_too_long, got %v", events)
 	}
 }
+
+// TestReadIdleTimeoutDefault pins the shipped idle deadline: fifteen
+// wall-clock minutes, generous for an interactive operator and a slow
+// poller. The mechanism test (the e2e slowloris leg) injects a short
+// value; this test fails the day the shipped value drifts.
+func TestReadIdleTimeoutDefault(t *testing.T) {
+	if ReadIdleTimeout != 15*time.Minute {
+		t.Fatalf("ReadIdleTimeout default: want 15m, got %s", ReadIdleTimeout)
+	}
+}

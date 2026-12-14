@@ -2,9 +2,12 @@ package atg
 
 import (
 	"bufio"
+	"errors"
 	"net"
+	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
@@ -24,6 +27,12 @@ const (
 	defaultProfile   = ProfileTLS2
 	maxRequestBuffer = 1024 // the console buffer is 128 characters; stay generous
 )
+
+// ReadIdleTimeout is the wall-clock idle deadline of the gauge port:
+// a connection that completes no read for this long is closed and
+// the single session slot frees. Simulator policy, not device
+// fidelity. Package-level so tests can shorten it.
+var ReadIdleTimeout = 15 * time.Minute
 
 // Gauge is the tank gauge simulator. It reads the station core and
 // the virtual clock and answers the serial format over TCP. The real
@@ -65,6 +74,11 @@ type Gauge struct {
 	obsMu    sync.Mutex
 	observer func(event string)
 	conns    int
+
+	// activity is the wall-clock unix second of the last completed
+	// read (0 when none), the gauge the station exposes as
+	// forecourt_sim_last_activity_seconds.
+	activity int64
 }
 
 // New builds a gauge on top of the station core and the virtual
@@ -127,6 +141,21 @@ func (g *Gauge) Connections() int {
 	g.obsMu.Lock()
 	defer g.obsMu.Unlock()
 	return g.conns
+}
+
+// LastActivityUnix is the wall-clock second of the last completed
+// read on this port (0 when no read has completed).
+func (g *Gauge) LastActivityUnix() int64 {
+	g.obsMu.Lock()
+	defer g.obsMu.Unlock()
+	return g.activity
+}
+
+// markActivity stamps the wall clock after one completed read.
+func (g *Gauge) markActivity() {
+	g.obsMu.Lock()
+	g.activity = time.Now().Unix()
+	g.obsMu.Unlock()
 }
 
 // notify hands one anomaly event to the observer.
@@ -195,10 +224,19 @@ func (g *Gauge) serveConn(c net.Conn) {
 	r := bufio.NewReader(c)
 	var buf []byte
 	for {
-		b, err := r.ReadByte()
-		if err != nil {
+		if err := c.SetReadDeadline(time.Now().Add(ReadIdleTimeout)); err != nil {
 			return
 		}
+		b, err := r.ReadByte()
+		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				// the wall-clock idle deadline fired: the
+				// silent session drops and the slot frees
+				g.notify("idle_timeout")
+			}
+			return
+		}
+		g.markActivity()
 		if b == ESC {
 			buf = buf[:0]
 			continue
