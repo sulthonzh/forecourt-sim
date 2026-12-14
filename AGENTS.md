@@ -59,3 +59,37 @@ The steps in that order:
   Public repositories ride the hosted minutes, and the engine runners
   must never serve pull requests from a public repository, because a
   fork carries its own workflow file.
+
+Four flip gates, recorded by the round-4 rehearsal (these
+refine the runner-switch bullet above; the odoo job and the
+actionlint label pin are its two named exceptions):
+
+- History-scan gate: the CI secrets job (gitleaks over the full
+  history) must be green on the commit the flip publishes. A gitleaks
+  hit is a stop and a fix, never an ignore.
+- Push scope: MAIN-ONLY. The flip pushes main and nothing else. The
+  remote-only branches fix/round3-resolve-wave and
+  renovate/typescript-7.x are stale; they never travel (proved
+  against a scratch repository during the round-4 rehearsal: one
+  branch, main, after the push).
+- The odoo-integration job stays self-hosted at the flip: its engine
+  dependency (the docker socket mount) is real, so the runner switch
+  moves the remaining ci.yml jobs AND .github/workflows/release.yml
+  to ubuntu-latest while odoo-integration retains
+  runs-on: [self-hosted, Linux, X64, svr1]; the job skips via the
+  repository Actions variable odoo_integration_disabled set to true
+  (a planning-time skip: never queued on a retired runner, never run
+  on a hosted one; unset, the job runs on the engine runner as
+  always); the flip no longer breaks it. .github/actionlint.yaml
+  KEEPS its labels: ["svr1"] pin: the odoo job's self-hosted runs-on
+  stays, and dropping the pin would leave actionlint failing the go
+  job's workflow lint on the unknown label at the flip.
+- The private vulnerability reporting channel is enabled on flip
+  day: the feature is public-repository-only (the API returns 404
+  on private repos, parent-verified during the wave), so the
+  enablement cannot land while the repository is private. At the
+  flip: Settings -> Code security -> Private vulnerability
+  reporting (or the API PUT
+  repos/sulthonzh/forecourt-sim/private-vulnerability-reporting,
+  admin access), verified with the GET readback; SECURITY.md
+  already documents the channel and the response SLA.
