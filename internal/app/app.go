@@ -134,6 +134,10 @@ type Station struct {
 	payConns   connSet
 	printConns connSet
 
+	// controlConns tracks the live control plane connections (the
+	// cap of the wrapped listener).
+	controlConns connSet
+
 	m *stationMetrics
 
 	listenersMu sync.Mutex
@@ -270,25 +274,26 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	st.AttachClock(clk)
 	s := &Station{
-		o:          o,
-		doc:        doc,
-		clk:        clk,
-		core:       st,
-		byFp:       map[string]*fp.Machine{},
-		dispenser:  map[string]*dispenser.Dispenser{},
-		term:       payment.New(clk),
-		printer:    printer.New(o.DataDir),
-		gauge:      map[string]oracle.Reading{},
-		faults:     map[string]bool{},
-		dispConns:  connSet{m: map[int64]server.Conn{}},
-		payConns:   connSet{m: map[int64]server.Conn{}},
-		printConns: connSet{m: map[int64]server.Conn{}},
-		listeners:  map[string]net.Listener{},
-		snapshots:  map[string]snapshotEntry{},
-		speed:      o.Speed,
-		recPath:    o.Record,
-		m:          newStationMetrics(),
-		log:        o.Log,
+		o:            o,
+		doc:          doc,
+		clk:          clk,
+		core:         st,
+		byFp:         map[string]*fp.Machine{},
+		dispenser:    map[string]*dispenser.Dispenser{},
+		term:         payment.New(clk),
+		printer:      printer.New(o.DataDir),
+		gauge:        map[string]oracle.Reading{},
+		faults:       map[string]bool{},
+		dispConns:    connSet{m: map[int64]server.Conn{}},
+		payConns:     connSet{m: map[int64]server.Conn{}},
+		printConns:   connSet{m: map[int64]server.Conn{}},
+		controlConns: connSet{m: map[int64]server.Conn{}},
+		listeners:    map[string]net.Listener{},
+		snapshots:    map[string]snapshotEntry{},
+		speed:        o.Speed,
+		recPath:      o.Record,
+		m:            newStationMetrics(),
+		log:          o.Log,
 	}
 	if o.Record != "" {
 		scenario := o.Scenario
@@ -555,13 +560,21 @@ func (s *Station) startListeners() error {
 			return fmt.Errorf("control plane: %w", err)
 		}
 		s.listeners["control"] = l
+		cl := &controlListener{Listener: l, st: s}
 		srv := &http.Server{
 			Handler:           s.ControlRouter(),
 			ReadHeaderTimeout: controlReadTimeout,
 			ReadTimeout:       controlReadTimeout,
+			ConnState: func(c net.Conn, cs http.ConnState) {
+				if cc, ok := c.(*controlConn); ok {
+					if cs == http.StateClosed || cs == http.StateHijacked {
+						s.controlConns.remove(cc)
+					}
+				}
+			},
 		}
 		s.controlSrv = srv
-		go srv.Serve(l)
+		go srv.Serve(cl)
 	}
 	start := func(name, addr string, fn func(net.Listener)) error {
 		if addr == "" {

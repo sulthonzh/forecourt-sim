@@ -36,6 +36,9 @@ type stationMetrics struct {
 	// printerDroppedReceipts counts receipt cuts past the per-run
 	// ceiling (no file minted).
 	printerDroppedReceipts *metrics.CounterVec
+	// controlDeadlineDrops counts control connections a read
+	// deadline closed (the slowloris defense firing).
+	controlDeadlineDrops *metrics.CounterVec
 
 	// deviceConnections reads the live device connection counts.
 	deviceConnections *metrics.GaugeFamily
@@ -76,6 +79,8 @@ func newStationMetrics() *stationMetrics {
 			"answered control plane requests", "endpoint", "method", "status"),
 		printerDroppedReceipts: metrics.NewCounterVec("forecourt_sim_printer_dropped_receipts_total",
 			"receipt cuts past the per-run ceiling, no file minted"),
+		controlDeadlineDrops: metrics.NewCounterVec("forecourt_sim_control_read_deadline_drops_total",
+			"control connections closed by the read deadline"),
 		deviceConnections: metrics.NewGaugeFamily("forecourt_sim_device_connections",
 			"live device connections per listener", "listener"),
 		controlInflight: metrics.NewGaugeFamily("forecourt_sim_control_inflight",
@@ -144,6 +149,7 @@ func (s *Station) metricsText() []byte {
 		s.m.writeDrops.Family(),
 		s.m.controlRequests.Family(),
 		s.m.printerDroppedReceipts.Family(),
+		s.m.controlDeadlineDrops.Family(),
 		s.m.deviceConnections.Family(),
 		s.m.controlInflight.Family(),
 		s.m.fccMuteQueueDepth.Family(),
@@ -173,6 +179,12 @@ func (m *stationMetrics) writeDrop(listener string) {
 // shedCount is the shed count of one listener (the tests).
 func (m *stationMetrics) shedCount(listener string) int64 {
 	return m.shed.With(listener).Value()
+}
+
+// controlDeadlineDrop counts one control connection a read deadline
+// closed.
+func (m *stationMetrics) controlDeadlineDrop() {
+	m.controlDeadlineDrops.With().Inc()
 }
 
 // printerReceiptDrop counts one receipt cut past the per-run
