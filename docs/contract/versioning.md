@@ -67,4 +67,8 @@ v on the data plane and in the product tag on the control plane.
 
 Until the public flip there is no badge (the repository is private):
 the maintained signal is the release train itself, the changelog, the
-tagged draft releases, and the verified security advisory channel.
+tagged draft releases, and SECURITY.md. The private vulnerability
+reporting channel is public-repository-only (its API returns 404
+while the repository is private), so the flip procedure enables it
+on the day the repository becomes public; the fourth flip gate in
+AGENTS.md carries the exact steps.
