@@ -344,6 +344,13 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			s.log.Log("warn", "idle_timeout", map[string]any{"listener": "atg", "idle": atg.ReadIdleTimeout.String()})
 		}
 	})
+	s.printer.SetObserver(func(event string) {
+		switch event {
+		case "receipt_dropped":
+			s.m.printerReceiptDrop()
+			s.log.Log("warn", "receipt_dropped", map[string]any{"listener": "printer"})
+		}
+	})
 	if o.ControlRateLimit > 0 {
 		s.limiter = control.NewLimiter(o.ControlRateLimit, time.Now)
 	}
@@ -1152,12 +1159,18 @@ func (s *Station) acceptPrinter(l net.Listener) {
 				if n > 0 {
 					data := make([]byte, n)
 					copy(data, buf[:n])
-					closed := s.printer.Write(data)
+					closed, oversized := s.printer.Write(data)
 					if s.rec != nil {
 						s.rec.raw("printer_in", "printer", c.ID(), data)
 						for _, rc := range closed {
 							s.rec.receipt("printer", c.ID(), rc)
 						}
+					}
+					if oversized {
+						// the line cap: drop the feeding
+						// connection and count the anomaly
+						s.m.oversized("printer")
+						return
 					}
 				}
 				if err != nil {

@@ -216,7 +216,8 @@ func ReplayFile(path string) (Report, error) {
 				return rep, fmt.Errorf("printer_in raw: %w", err)
 			}
 			_ = st.NextSeq() // the input record consumed one sequence
-			for _, rc := range st.Printer().Write(rawBytes) {
+			closed, _ := st.Printer().Write(rawBytes)
+			for _, rc := range closed {
 				_ = st.NextSeq() // one per printer_out record
 				produce("printer_out", contract.Envelope{V: 1, Type: "printer_out", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(rc))})
 			}

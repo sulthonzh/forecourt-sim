@@ -17,6 +17,16 @@ type lineInfo struct {
 	bold  bool
 }
 
+// The bounds of the parser: the line cap bounds one line of
+// printable bytes, the receipt-lines cap bounds one open receipt (a
+// real printer's page length: the receipt auto-cuts), and the
+// receipt ceiling bounds the files minted per run (docs/bounds.md).
+const (
+	maxLineBytes    = 4096
+	maxReceiptLines = 2048
+	maxReceipts     = 10000
+)
+
 // Printer parses the ESC/POS subset:
 //
 //	1B 40     initialize
@@ -51,6 +61,19 @@ type Printer struct {
 	byteCount int64
 	lastID    int64
 	pending   []byte // a trailing partial command waiting for its bytes
+
+	// lineFull marks a line that passed the line cap: the excess is
+	// dropped until the line ends, and the accept loop drops the
+	// feeding connection (the flag travels out as the write's
+	// oversized result).
+	lineFull bool
+	// droppedReceipts counts cuts past the per-run receipt ceiling
+	// (no file minted for them).
+	droppedReceipts int64
+	// observer receives the bounds events (receipt_dropped); it
+	// fires after mu releases, the printer never calls out while
+	// holding its lock.
+	observer func(event string)
 }
 
 // New returns a printer; receipts are written under dataDir when it is
@@ -59,12 +82,24 @@ func New(dataDir string) *Printer {
 	return &Printer{dataDir: dataDir}
 }
 
-// Write consumes raw bytes and returns every receipt the write closed.
-// A command split across writes (its prefix ended the previous write)
-// completes when its remaining bytes arrive.
-func (p *Printer) Write(b []byte) []contract.Receipt {
+// Write consumes raw bytes and returns every receipt the write
+// closed plus whether the write pushed the current line past the
+// line cap: the caller (the accept loop) drops the feeding
+// connection when it is true. A command split across writes (its
+// prefix ended the previous write) completes when its remaining
+// bytes arrive.
+func (p *Printer) Write(b []byte) ([]contract.Receipt, bool) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	var events []string
+	closed, oversized := p.write(b, &events)
+	p.mu.Unlock()
+	p.fire(events)
+	return closed, oversized
+}
+
+// write is the parse loop under mu. The bounds events queue in
+// events and fire after the unlock.
+func (p *Printer) write(b []byte, events *[]string) ([]contract.Receipt, bool) {
 	if len(p.pending) > 0 {
 		combined := make([]byte, 0, len(p.pending)+len(b))
 		combined = append(combined, p.pending...)
@@ -73,6 +108,7 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 		b = combined
 	}
 	var closed []contract.Receipt
+	oversized := false
 	i := 0
 	for i < len(b) {
 		c := b[i]
@@ -91,7 +127,7 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 			if i+need > len(b) {
 				// keep the partial command for the next write
 				p.pending = append(p.pending, b[i:]...)
-				return closed
+				return closed, oversized
 			}
 			p.byteCount += 2
 			cmd, param := c, b[i+1]
@@ -101,6 +137,7 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 				switch param {
 				case '@':
 					p.buf = p.buf[:0]
+					p.lineFull = false
 					p.align = 0
 					p.bold = false
 				case 'd', 'E', 'a':
@@ -109,7 +146,7 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 					p.byteCount++
 					switch param {
 					case 'd':
-						p.flushLine()
+						p.flushLine(&closed, events)
 					case 'E':
 						p.bold = n == 1
 					case 'a':
@@ -124,9 +161,7 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 				if param == 'V' {
 					i++
 					p.byteCount++
-					if rc := p.cut(); rc != nil {
-						closed = append(closed, *rc)
-					}
+					p.cut(&closed, events)
 				} else {
 					p.unknown++
 				}
@@ -134,10 +169,21 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 		case 0x0A:
 			p.byteCount++
 			i++
-			p.flushLine()
+			p.flushLine(&closed, events)
 		default:
 			if c >= 32 && c <= 126 {
-				p.buf = append(p.buf, c)
+				if !p.lineFull {
+					p.buf = append(p.buf, c)
+					if len(p.buf) > maxLineBytes {
+						// the line passed the cap mid-line:
+						// the excess is dropped from here on
+						// and the accept loop drops the
+						// feeding connection
+						p.buf = p.buf[:maxLineBytes]
+						p.lineFull = true
+						oversized = true
+					}
+				}
 			} else {
 				p.unknown++
 			}
@@ -145,25 +191,35 @@ func (p *Printer) Write(b []byte) []contract.Receipt {
 			i++
 		}
 	}
-	return closed
+	return closed, oversized
 }
 
-// flushLine ends the current line if it holds content.
-func (p *Printer) flushLine() {
+// flushLine ends the current line if it holds content. A receipt at
+// its line cap auto-cuts first (a real printer's page length) and
+// the new line starts the fresh receipt; the auto-cut lands in out,
+// and a cut past the receipt ceiling queues the receipt_dropped
+// event through events.
+func (p *Printer) flushLine(out *[]contract.Receipt, events *[]string) {
 	if len(p.buf) == 0 {
 		return
 	}
 	line := string(p.buf)
 	p.buf = p.buf[:0]
+	p.lineFull = false
+	if len(p.lines) >= maxReceiptLines {
+		p.cut(out, events)
+	}
 	p.lines = append(p.lines, line)
 	p.meta = append(p.meta, lineInfo{align: p.align, bold: p.bold})
 	p.linesTotal++
 }
 
 // cut closes the current receipt, writes its files and resets the
-// open-receipt state.
-func (p *Printer) cut() *contract.Receipt {
-	p.flushLine()
+// open-receipt state. A cut past the per-run receipt ceiling still
+// closes for the client but mints no file: the data directory stays
+// bounded, the drop counts and reaches the observer.
+func (p *Printer) cut(out *[]contract.Receipt, events *[]string) {
+	p.flushLine(out, events)
 	p.seq++
 	p.cuts++
 	rc := contract.Receipt{
@@ -173,11 +229,18 @@ func (p *Printer) cut() *contract.Receipt {
 		Bytes:     int(p.byteCount),
 	}
 	p.lastID = p.seq
-	p.writeReceipt(&rc)
+	if p.seq > maxReceipts {
+		p.droppedReceipts++
+		if events != nil {
+			*events = append(*events, "receipt_dropped")
+		}
+	} else {
+		p.writeReceipt(&rc)
+	}
 	p.lines = nil
 	p.meta = nil
 	p.byteCount = 0
-	return &rc
+	*out = append(*out, rc)
 }
 
 func (p *Printer) writeReceipt(rc *contract.Receipt) {
@@ -205,6 +268,40 @@ func (p *Printer) writeReceipt(rc *contract.Receipt) {
 		sb = append(sb, '\n')
 	}
 	os.WriteFile(filepath.Join(p.dataDir, "receipt-"+strconv.FormatInt(rc.ReceiptID, 10)+".txt"), sb, 0o644)
+}
+
+// SetObserver installs the bounds observer: it receives
+// receipt_dropped (a cut past the per-run ceiling, no file minted).
+// A nil observer (the default) removes it.
+func (p *Printer) SetObserver(fn func(event string)) {
+	p.mu.Lock()
+	p.observer = fn
+	p.mu.Unlock()
+}
+
+// fire hands the queued bounds events to the observer after the
+// unlock.
+func (p *Printer) fire(events []string) {
+	if len(events) == 0 {
+		return
+	}
+	p.mu.Lock()
+	fn := p.observer
+	p.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	for _, ev := range events {
+		fn(ev)
+	}
+}
+
+// droppedReceiptCount is how many cuts past the per-run ceiling
+// closed without minting files (the tests).
+func (p *Printer) droppedReceiptCount() int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.droppedReceipts
 }
 
 // Status is the printer device state.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +17,11 @@ import (
 )
 
 func feed(p *Printer, b []byte) []contract.Receipt {
-	return p.Write(b)
+	rc, oversized := p.Write(b)
+	if oversized {
+		panic("feed hit the line cap")
+	}
+	return rc
 }
 
 func TestHelloLine(t *testing.T) {
@@ -176,7 +181,7 @@ func TestConcurrentStatusAndWrite(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			b := append([]byte{0x1B, 0x40}, []byte(fmt.Sprintf("R%d\n", i))...)
-			p.Write(append(b, cut...))
+			_, _ = p.Write(append(b, cut...))
 		}(i)
 	}
 	wg.Wait()
@@ -196,5 +201,77 @@ func TestSplitAlignKeepsItsParameter(t *testing.T) {
 	meta := p.currentMeta()
 	if len(meta) != 1 || meta[0].align != 1 {
 		t.Fatalf("align split across writes must apply: %+v", meta)
+	}
+}
+
+// TestReceiptLineCapAutoCuts: the 2049th line auto-cuts the full
+// receipt (a real printer's page length) and printing continues on a
+// fresh receipt.
+func TestReceiptLineCapAutoCuts(t *testing.T) {
+	p := New("")
+	var b []byte
+	for i := 0; i < maxReceiptLines; i++ {
+		b = append(b, "Lx\n"...)
+	}
+	b = append(b, "y\n"...)
+	b = append(b, 0x1D, 'V', 0)
+	closed, oversized := p.Write(b)
+	if oversized {
+		t.Fatal("this stream must not trip the line cap")
+	}
+	if len(closed) != 2 {
+		t.Fatalf("the 2049th line must auto-cut the full receipt: got %d receipts", len(closed))
+	}
+	if len(closed[0].Lines) != maxReceiptLines {
+		t.Fatalf("the auto-cut receipt must hold the cap of lines, got %d", len(closed[0].Lines))
+	}
+	if len(closed[1].Lines) != 1 {
+		t.Fatalf("the fresh receipt must carry the 2049th line, got %d lines", len(closed[1].Lines))
+	}
+}
+
+// TestReceiptCeilingMintsNoFilePastIt: the 10001st cut still closes
+// for the client but mints no files, counts one dropped receipt and
+// fires the observer once.
+func TestReceiptCeilingMintsNoFilePastIt(t *testing.T) {
+	dir := t.TempDir()
+	p := New(dir)
+	var events []string
+	p.SetObserver(func(event string) { events = append(events, event) })
+	cut := []byte{0x1D, 'V', 0}
+	var b []byte
+	for i := 0; i < maxReceipts+1; i++ {
+		b = append(b, cut...)
+	}
+	closed, _ := p.Write(b)
+	if len(closed) != maxReceipts+1 {
+		t.Fatalf("every cut still closes: got %d receipts", len(closed))
+	}
+	if got := p.droppedReceiptCount(); got != 1 {
+		t.Fatalf("the cut past the ceiling must count one dropped receipt, got %d", got)
+	}
+	if len(events) != 1 || events[0] != "receipt_dropped" {
+		t.Fatalf("the observer must see one receipt_dropped, got %v", events)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "receipt-"+strconv.Itoa(maxReceipts+1)+".json")); !os.IsNotExist(err) {
+		t.Fatalf("the receipt past the ceiling must mint no file: stat err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "receipt-1.json")); err != nil {
+		t.Fatalf("the receipts under the ceiling stay minted: %v", err)
+	}
+}
+
+// TestPrinterBoundDefaults pin the shipped bounds (docs/bounds.md):
+// the line cap, the receipt-lines cap and the per-run receipt
+// ceiling.
+func TestPrinterBoundDefaults(t *testing.T) {
+	if maxLineBytes != 4096 {
+		t.Fatalf("maxLineBytes default: want 4096, got %d", maxLineBytes)
+	}
+	if maxReceiptLines != 2048 {
+		t.Fatalf("maxReceiptLines default: want 2048, got %d", maxReceiptLines)
+	}
+	if maxReceipts != 10000 {
+		t.Fatalf("maxReceipts default: want 10000, got %d", maxReceipts)
 	}
 }
