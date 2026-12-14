@@ -431,11 +431,14 @@ func (g *Gauge) tankFloats(t contract.Tank) string {
 }
 
 // tankRecord is one packed I201 record: TT, the product code, the
-// status bits, the field count and the probe floats. A record for a
-// tank the console does not know is filled with question marks.
-func (g *Gauge) tankRecord(no int, t contract.Tank, known bool) string {
+// status bits, the field count and the probe floats. The selector is
+// the wire tank number the caller selected: a record for a known tank
+// re-derives the number from the tank itself (the selector equals it
+// by construction), a record for a tank the console does not know is
+// filled with question marks and prints the selector verbatim.
+func (g *Gauge) tankRecord(selector int, t contract.Tank, known bool) string {
 	if !known {
-		return fmt.Sprintf("%02d?", no) + "????07" + strings.Repeat("????????", 7)
+		return fmt.Sprintf("%02d?", selector) + "????07" + strings.Repeat("????????", 7)
 	}
 	rec := fmt.Sprintf("%02d%c", g.tankNo(t.ID), g.productCode(t.ProductID))
 	rec += FormatStatusBits(0) // delivery and leak test in progress are not modelled
