@@ -22,8 +22,7 @@
       "name": "inventory polling over TCP",
       "kind": "tcp",
       "parameters": {
-        "port": 10001,
-        "note": "TLS-3XX consoles with the TCP/IP module"
+        "port": 10001
       },
       "source": {
         "doc": "TCP/IP Interface Module guide 577013-776 Rev F",
@@ -78,6 +77,15 @@
         "doc": "POS Application Guide 577013-401 Rev N",
         "locator": "inventory protocol section",
         "url": "https://docs.veeder.com/gold/download.cfm?doc_id=845"
+      }
+    },
+    {
+      "claim": "The TCP/IP Interface Module guide documents inventory polling over TCP port 10001 for the TLS-3XX consoles fitted with that module; this console's own POS Application Guide publishes the same port for its TCP inventory polling",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "TCP/IP Interface Module guide 577013-776 Rev F",
+        "locator": "example section",
+        "url": "https://docs.veeder.com/gold/download.cfm?doc_id=9829"
       }
     },
     {

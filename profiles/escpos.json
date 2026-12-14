@@ -5,9 +5,10 @@
   "class": "printer",
   "transport": [
     {
-      "name": "serial or tcp",
+      "name": "tcp",
       "kind": "tcp",
       "parameters": {
+        "note": "the repository's printer listener port is station configuration, not part of the command set (default and flags in README and RUNBOOK)",
         "stage_a_subset": "init, text, line feed, feed, bold, align, cut",
         "wire": "raw byte stream, no responses"
       },

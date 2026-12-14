@@ -30,12 +30,21 @@
       }
     },
     {
-      "claim": "The Invenco pump interface board names the same 45 mA / 1.8 mA levels; the Technotrade guide lists Gilbarco two-wire at 5787 bit/s",
+      "claim": "The Invenco pump interface board names the same 45 mA / 1.8 mA levels",
       "faithfulness": "transport-parameters",
       "source": {
-        "doc": "8 Port CommVerter manual MDE-4820K",
-        "locator": "current loop table",
-        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=9424"
+        "doc": "FlexPay 6 P1-100 D-CL guide MDE-5843A",
+        "locator": "board levels",
+        "url": "https://docs.gilbarco.com/gold/download.cfm?doc_id=11738"
+      }
+    },
+    {
+      "claim": "The Technotrade guide lists Gilbarco two-wire at 5787 bit/s",
+      "faithfulness": "transport-parameters",
+      "source": {
+        "doc": "PTS-1 controller technical guide, revision R08 (2024-06-12)",
+        "locator": "dispenser protocol list",
+        "url": "https://www.technotrade.lat/wp-content/uploads/2026/07/PTS-1-controller-technical-guide.pdf"
       }
     }
   ],

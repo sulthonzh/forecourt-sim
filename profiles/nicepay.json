@@ -24,9 +24,9 @@
       "claim": "The merchant must have its own application, which hands off to the NICEPAY Jump App by a URL scheme with a real-time notification for the QRIS payment method; the QR stays valid 5 to 19 minutes",
       "faithfulness": "transport-parameters",
       "source": {
-        "doc": "NICEPay EDC guidance",
+        "doc": "NICEPay EDC documentation",
         "locator": "EDC flow",
-        "url": "https://docs.nicepay.co.id/en/nicepay-edc-guidance"
+        "url": "https://docs.nicepay.co.id/en/nicepay-edc"
       }
     }
   ],
