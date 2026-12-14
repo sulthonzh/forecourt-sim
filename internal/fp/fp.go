@@ -233,7 +233,8 @@ func (m *Machine) armAuth() {
 	m.authTimer = m.clk.After(120000000000, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		// row 9: the expiry only touches an idle authorised point
+		// the authorisation expiry is a simulator policy: it only
+		// touches an idle authorised point
 		if m.state == "IDLE" && m.authorised {
 			m.authorised = false
 			m.preset = contract.Preset{Kind: "none"}
@@ -250,10 +251,12 @@ func (m *Machine) disarmAuth() {
 	m.authDue = -1
 }
 
-// Authorise applies rows 3, 5, 7 and 12: fresh authorise, authorise
-// with the nozzle already up, preset update on an authorised point,
-// and resume of a suspended fill. An amount preset on a product priced
-// zero is refused (the clamp would divide by zero).
+// Authorise applies the request.authorise transitions of the
+// controller message table (docs/contract/controller.md): a fresh
+// authorise, an authorise with the nozzle already up, and the resume
+// of a suspended fill; request.preset's authorised-point update also
+// lands here. An amount preset on a product priced zero is refused
+// (the clamp would divide by zero).
 func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID string) (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -266,7 +269,8 @@ func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID stri
 	price := m.price
 	if m.state != "FILLING" {
 		// a fresh capture; a running transaction keeps the price
-		// captured at its first authorise (controller contract row 18)
+		// captured at its first authorise (the semantics note in
+		// docs/contract/controller.md)
 		captured, err := m.station.Authorise(m.id, m.nozzleID, preset)
 		if err != nil {
 			return contract.AcceptedResult{}, err
@@ -280,15 +284,18 @@ func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID stri
 	// authorise; the re-authorise only updates preset and user
 	if !m.authorised {
 		if m.state == "NOZZLE" {
-			// row 5: authorise with the nozzle up starts the flow
+			// request.authorise with the nozzle up starts the flow
+			// (the controller message table)
 			m.authorised = true
 			m.startFill()
 		} else {
-			// row 3: idle authorise keeps the point idle
+			// request.authorise at IDLE keeps the point idle (the
+			// controller message table)
 			m.authorised = true
 		}
 	} else if m.suspended && m.state == "FILLING" {
-		// row 12: resume
+		// request.authorise resumes a suspended fill (the controller
+		// message table)
 		m.suspended = false
 	}
 	m.preset = preset
@@ -306,7 +313,7 @@ func (m *Machine) startFill() {
 }
 
 // UpdatePreset is request.preset: change the preset of an authorised
-// point (row 7 behaviour).
+// point (the controller message table).
 func (m *Machine) UpdatePreset(preset contract.Preset) (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -321,7 +328,9 @@ func (m *Machine) UpdatePreset(preset contract.Preset) (contract.AcceptedResult,
 	return contract.AcceptedResult{Accepted: true, UnitPriceMinor: m.price}, nil
 }
 
-// KeypadPreset sets the volume on a full-tank authorisation (row 8).
+// KeypadPreset sets the volume on a full-tank authorisation (the
+// full tank preset kind of request.authorise in the controller
+// message table).
 func (m *Machine) KeypadPreset(volumeML contract.VolumeML) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -331,7 +340,8 @@ func (m *Machine) KeypadPreset(volumeML contract.VolumeML) {
 	}
 }
 
-// Stop suspends a running fill (row 11).
+// Stop suspends a running fill (request.stop in the controller
+// message table).
 func (m *Machine) Stop() (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -342,7 +352,8 @@ func (m *Machine) Stop() (contract.AcceptedResult, error) {
 	return contract.AcceptedResult{Accepted: true}, nil
 }
 
-// Lock goes OFFLINE (row 2); a running fill closes its transaction.
+// Lock goes OFFLINE (request.lock / unlock in the controller message
+// table); a running fill closes its transaction.
 func (m *Machine) Lock() (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -358,7 +369,8 @@ func (m *Machine) Lock() (contract.AcceptedResult, error) {
 	return contract.AcceptedResult{Accepted: true}, nil
 }
 
-// Unlock returns an OFFLINE point to IDLE (row 1).
+// Unlock returns an OFFLINE point to IDLE (request.lock / unlock in
+// the controller message table).
 func (m *Machine) Unlock() (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -369,8 +381,9 @@ func (m *Machine) Unlock() (contract.AcceptedResult, error) {
 	return contract.AcceptedResult{Accepted: true}, nil
 }
 
-// Clear acknowledges a delivered transaction (row 17): the point
-// lands on IDLE with the pending flag cleared and the widget reset.
+// Clear acknowledges a delivered transaction (request.clear in the
+// controller message table): the point lands on IDLE with the
+// pending flag cleared and the widget reset.
 func (m *Machine) Clear() (contract.AcceptedResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -387,7 +400,9 @@ func (m *Machine) Clear() (contract.AcceptedResult, error) {
 	return contract.AcceptedResult{Accepted: true}, nil
 }
 
-// NozzleUp applies rows 4 and 4a.
+// NozzleUp applies the nozzle-up transitions: an authorised point
+// starts its fill, an unauthorised point sits at NOZZLE
+// (request.nozzle_up / nozzle_down in the controller message table).
 func (m *Machine) NozzleUp() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -405,7 +420,10 @@ func (m *Machine) NozzleUp() {
 	}
 }
 
-// NozzleDown applies rows 6, 14 and 17.
+// NozzleDown applies the nozzle-down transitions (request.nozzle_up
+// / nozzle_down in the controller message table): a running fill
+// closes its transaction, the other states clear the pending
+// acknowledgment.
 func (m *Machine) NozzleDown() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -433,14 +451,18 @@ func (m *Machine) NozzleDown() {
 	}
 }
 
-// TagRead stores a tag; the next transaction carries it (row 19).
+// TagRead stores a tag; the next transaction carries it in its
+// transactionData tag columns (event.transaction in the controller
+// message table).
 func (m *Machine) TagRead(tag string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tag = tag
 }
 
-// FillZero closes a running fill with volume 0 (row 15, page 64).
+// FillZero closes a running fill with volume 0; the operation is
+// repo-owned (the PTS-2 page 64 row it paraphrases was never
+// committed to this repository).
 func (m *Machine) FillZero() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -452,7 +474,8 @@ func (m *Machine) FillZero() {
 	m.closeTxn("")
 }
 
-// FlowTick is one 100 ms flow step (row 10); the station drives all
+// FlowTick is one 100 ms flow step (the cadence is the simulator's
+// flow policy, not a contract row); the station drives all
 // machines in fuelling-point order from a single ticker.
 func (m *Machine) FlowTick() {
 	m.mu.Lock()
@@ -519,7 +542,8 @@ func (m *Machine) FlowTick() {
 		m.closeTxn("")
 		return
 	}
-	// row 10: the widget goes out every 1000 ms
+	// event.fp_state goes out every 1000 ms (the controller message
+	// table)
 	if m.tick%10 == 0 {
 		m.emitState()
 	}
