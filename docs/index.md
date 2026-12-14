@@ -13,6 +13,9 @@ Markdown.
 - ARCHITECTURE.md: the system map, the invariants, the ten
   resilience patterns, the honest approximation list (the integrator
   and the contributor).
+- bounds.md: every resource bound: the name, the shipped default,
+  the unit and the past-bound behavior (the integrator and the
+  operator).
 - AGENTS.md: the hard rules and the publication procedure (any agent
   working in the repository).
 - NOTICE: the legal disclaimers and the vendor catalogue.

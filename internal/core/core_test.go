@@ -353,3 +353,59 @@ func TestAlarmFidelitySurvivesSnapshotRestore(t *testing.T) {
 }
 
 func ptrVolume(v contract.VolumeML) *contract.VolumeML { return &v }
+
+// TestAuthoriseAtExactlyZeroAvailable: the authorisation gate refuses
+// at available == 0 (stock exactly equals the open-sale draw). The
+// boundary rides the subtraction path (stock - openSale), and preset
+// "none" passes no volume guard, so only the avail <= 0 check can
+// produce the answer - a mutant that relaxes it to avail < 0 would
+// authorise here.
+func TestAuthoriseAtExactlyZeroAvailable(t *testing.T) {
+	s, err := Load(defaultDoc(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// T1 opens at 20000000 mL; the open sale holds all of it.
+	s.SetOpenDelivered("T1", 20000000)
+	if s.Available("T1") != 0 {
+		t.Fatalf("precondition: available must be exactly 0, got %d", s.Available("T1"))
+	}
+	for _, tc := range []struct{ fp, nozzle string }{
+		{"FP1", "FP1.1"},
+		{"FP2", "FP2.1"},
+	} {
+		if _, err := s.Authorise(tc.fp, tc.nozzle, contract.Preset{Kind: "none"}); codeOf(t, err) != "stock_shortage" {
+			t.Fatalf("%s/%s at available 0 must answer stock_shortage, got %v", tc.fp, tc.nozzle, err)
+		}
+	}
+}
+
+// TestImpliedVolumeHalfRemainderBoundary: (amount*1000 + price/2) /
+// price rounds to nearest, so the exact half remainder is where the
+// rounding term decides the millilitre. The exported ImpliedVolume is
+// the path FlowTick's clamp rides (fp.go's limitVolume), so a dropped
+// rounding term reaches the wire transaction volume.
+func TestImpliedVolumeHalfRemainderBoundary(t *testing.T) {
+	cases := []struct {
+		amount contract.MinorUnits
+		price  contract.MinorUnits
+		want   contract.VolumeML
+	}{
+		// 10005 * 1000 = 10005000 = 1000*10000 + 5000: the exact
+		// half remainder of price 10000. The rounding term lifts the
+		// delivered volume to 1001; a mutant that drops it truncates
+		// to 1000.
+		{10005, 10000, 1001},
+		// one below the boundary truncates: remainder 4000 < 5000.
+		{10004, 10000, 1000},
+		// exactly on the boundary with a smaller price: 155 * 1000 =
+		// 155000 = 77*2000 + 1000, the exact half remainder of 2000:
+		// rounds up to 78.
+		{155, 2000, 78},
+	}
+	for _, tc := range cases {
+		if got := ImpliedVolume(tc.amount, tc.price); got != tc.want {
+			t.Fatalf("ImpliedVolume(%d, %d): want %d, got %d", tc.amount, tc.price, tc.want, got)
+		}
+	}
+}

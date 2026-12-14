@@ -134,6 +134,10 @@ type Station struct {
 	payConns   connSet
 	printConns connSet
 
+	// controlConns tracks the live control plane connections (the
+	// cap of the wrapped listener).
+	controlConns connSet
+
 	m *stationMetrics
 
 	listenersMu sync.Mutex
@@ -270,26 +274,30 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	}
 	st.AttachClock(clk)
 	s := &Station{
-		o:          o,
-		doc:        doc,
-		clk:        clk,
-		core:       st,
-		byFp:       map[string]*fp.Machine{},
-		dispenser:  map[string]*dispenser.Dispenser{},
-		term:       payment.New(clk),
-		printer:    printer.New(o.DataDir),
-		gauge:      map[string]oracle.Reading{},
-		faults:     map[string]bool{},
-		dispConns:  connSet{m: map[int64]server.Conn{}},
-		payConns:   connSet{m: map[int64]server.Conn{}},
-		printConns: connSet{m: map[int64]server.Conn{}},
-		listeners:  map[string]net.Listener{},
-		snapshots:  map[string]snapshotEntry{},
-		speed:      o.Speed,
-		recPath:    o.Record,
-		m:          newStationMetrics(),
-		log:        o.Log,
+		o:            o,
+		doc:          doc,
+		clk:          clk,
+		core:         st,
+		byFp:         map[string]*fp.Machine{},
+		dispenser:    map[string]*dispenser.Dispenser{},
+		term:         payment.New(clk),
+		printer:      printer.New(o.DataDir),
+		gauge:        map[string]oracle.Reading{},
+		faults:       map[string]bool{},
+		dispConns:    connSet{m: map[int64]server.Conn{}},
+		payConns:     connSet{m: map[int64]server.Conn{}},
+		printConns:   connSet{m: map[int64]server.Conn{}},
+		controlConns: connSet{m: map[int64]server.Conn{}},
+		listeners:    map[string]net.Listener{},
+		snapshots:    map[string]snapshotEntry{},
+		speed:        o.Speed,
+		recPath:      o.Record,
+		m:            newStationMetrics(),
+		log:          o.Log,
 	}
+	// the core surfaces its ledger write errors through the same
+	// oplog (nil stays silent)
+	st.Log = s.log
 	if o.Record != "" {
 		scenario := o.Scenario
 		if scenario != "" && !strings.HasSuffix(scenario, ".json") {
@@ -297,7 +305,7 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		} else if scenario != "" {
 			scenario = filepath.Base(scenario)
 		}
-		rec, err := newTranscript(o.Record, o.Seed, epochConstant, scenario, o.FillMode, s.doc, func() string { return s.now() }, s.nextSeq)
+		rec, err := newTranscript(o.Record, o.Seed, epochConstant, scenario, o.FillMode, s.doc, func() string { return s.now() }, s.nextSeq, s.m, s.log)
 		if err != nil {
 			return nil, fmt.Errorf("record: %w", err)
 		}
@@ -326,22 +334,65 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	// dropped over-length frames on the two byte-faithful surfaces
 	s.fscCtrl.SetObserver(func(event string) {
 		switch event {
+		case "msg_in":
+			s.m.msgIn("fsc")
+		case "msg_out":
+			s.m.msgOut("fsc")
 		case "unknown_command":
 			s.m.unknownCmd("fsc")
 		case "line_too_long":
 			s.m.oversized("fsc")
+		case "idle_timeout":
+			s.log.Log("warn", "idle_timeout", map[string]any{"listener": "fsc", "idle": fsc.ReadIdleTimeout.String()})
 		}
 	})
 	s.atg.SetObserver(func(event string) {
 		switch event {
+		case "msg_in":
+			s.m.msgIn("atg")
+		case "msg_out":
+			s.m.msgOut("atg")
 		case "unknown_code":
 			s.m.unknownCmd("atg")
 		case "buffer_overflow":
 			s.m.oversized("atg")
+		case "idle_timeout":
+			s.log.Log("warn", "idle_timeout", map[string]any{"listener": "atg", "idle": atg.ReadIdleTimeout.String()})
+		}
+	})
+	s.printer.SetObserver(func(event string) {
+		switch event {
+		case "receipt_dropped":
+			s.m.printerReceiptDrop()
+			s.log.Log("warn", "receipt_dropped", map[string]any{"listener": "printer"})
 		}
 	})
 	if o.ControlRateLimit > 0 {
 		s.limiter = control.NewLimiter(o.ControlRateLimit, time.Now)
+	}
+	// the operation log rides the server package's silent-by-default
+	// hook: the latent handler-error path logs the raw error through
+	// it instead of putting it on the wire (a nil logger inside the
+	// closure stays silent, the oplog package's contract)
+	server.OnHandlerError = func(c server.Conn, env contract.Envelope, err error) {
+		s.log.Log("error", "handler_error", map[string]any{
+			"conn":  c.ID(),
+			"type":  env.Type,
+			"error": err.Error(),
+		})
+	}
+	if o.ClockMode == "manual" {
+		// a manual-clock station stamps the latent handler-error
+		// frames from the station clock too: no wall time lands on a
+		// deterministic station.
+		nowFn := s.now
+		server.Now = func() string { return nowFn() }
+	} else {
+		// a wall-clock station restores the package default: the
+		// override is package state, and without the reset a manual
+		// station's stamp would leak into every later station in
+		// the same process (the test binaries)
+		server.Now = func() string { return time.Now().UTC().Format(contract.TsLayout) }
 	}
 	s.registerGauges()
 	// Every controller event reaches the command line transaction
@@ -378,9 +429,12 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 			if strings.HasPrefix(env.Type, "event.") {
 				s.m.broadcast("fcc")
 			}
-			if respErrorCode(env) == "unknown_type" {
+			if respErrorCode(env) == contract.CodeUnknownType {
 				s.m.unknownCmd("fcc")
 			}
+		},
+		OnMuteDrop: func() {
+			s.m.muteDropped()
 		},
 	}
 	s.fccSvc.SetHooks(hooks)
@@ -544,13 +598,21 @@ func (s *Station) startListeners() error {
 			return fmt.Errorf("control plane: %w", err)
 		}
 		s.listeners["control"] = l
+		cl := &controlListener{Listener: l, st: s}
 		srv := &http.Server{
 			Handler:           s.ControlRouter(),
 			ReadHeaderTimeout: controlReadTimeout,
 			ReadTimeout:       controlReadTimeout,
+			ConnState: func(c net.Conn, cs http.ConnState) {
+				if cc, ok := c.(*controlConn); ok {
+					if cs == http.StateClosed || cs == http.StateHijacked {
+						s.controlConns.remove(cc)
+					}
+				}
+			},
 		}
 		s.controlSrv = srv
-		go srv.Serve(l)
+		go srv.Serve(cl)
 	}
 	start := func(name, addr string, fn func(net.Listener)) error {
 		if addr == "" {
@@ -759,7 +821,7 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	}
 	if env.V != 1 {
 		s.m.msgOut("dispenser")
-		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		resp := s.errorFrame(env.ID, contract.CodeUnsupportedVersion, "contract version is 1")
 		if s.rec != nil {
 			s.rec.frame("disp_out", "dispenser", c.ID(), resp)
 		}
@@ -777,7 +839,7 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 		return
 	}
 	resp, events := s.dispatchDispenser(env)
-	if respErrorCode(resp) == "unknown_type" {
+	if respErrorCode(resp) == contract.CodeUnknownType {
 		s.m.unknownCmd("dispenser")
 	}
 	// stamp before store: the memory holds the exact bytes the wire
@@ -790,10 +852,16 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	}
 	_ = c.WriteFrame(resp)
 	for i := range events {
-		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
+		stamped := s.stamp(&events[i])
+		// the record precedes the broadcast: a subscriber reading
+		// the wire never observes an event whose transcript record
+		// is not flushed yet (the same happens-before seam the
+		// response records fixed in wave 2b). The stamp still lands
+		// first: the record and the wire carry the same envelope.
 		if s.rec != nil {
-			s.rec.frame("disp_out", "dispenser", c.ID(), events[i])
+			s.rec.frame("disp_out", "dispenser", c.ID(), stamped)
 		}
+		s.broadcastDevice(&s.dispConns, "dispenser", stamped)
 	}
 }
 
@@ -805,7 +873,7 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	}
 	if env.V != 1 {
 		s.m.msgOut("payment")
-		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		resp := s.errorFrame(env.ID, contract.CodeUnsupportedVersion, "contract version is 1")
 		if s.rec != nil {
 			s.rec.frame("pay_out", "payment", c.ID(), resp)
 		}
@@ -823,7 +891,7 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 		return
 	}
 	resp, events := s.dispatchPayment(env)
-	if respErrorCode(resp) == "unknown_type" {
+	if respErrorCode(resp) == contract.CodeUnknownType {
 		s.m.unknownCmd("payment")
 	}
 	// stamp before store: the memory holds the exact bytes the wire
@@ -836,10 +904,14 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	}
 	_ = c.WriteFrame(resp)
 	for i := range events {
-		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
+		stamped := s.stamp(&events[i])
+		// record before broadcast, the dispenser seam's twin; the
+		// stamp still lands first so the record and the wire carry
+		// the same envelope
 		if s.rec != nil {
-			s.rec.frame("pay_out", "payment", c.ID(), events[i])
+			s.rec.frame("pay_out", "payment", c.ID(), stamped)
 		}
+		s.broadcastDevice(&s.payConns, "payment", stamped)
 	}
 }
 
@@ -858,7 +930,7 @@ func (s *Station) wireErrFrame(id string, err error) contract.Envelope {
 	if ce, ok := err.(*core.Error); ok {
 		return s.errorFrame(id, ce.Code, ce.Message)
 	}
-	return s.errorFrame(id, "bad_request", err.Error())
+	return s.errorFrame(id, contract.CodeBadRequest, err.Error())
 }
 
 func (s *Station) now() string { return s.clk.Now().UTC().Format(contract.TsLayout) }
@@ -881,20 +953,26 @@ func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Env
 // dispOf resolves the dispenser a request names (fuelling_point,
 // dispenser, or nozzle field when no id was given; only a
 // single-dispenser station answers for any id, a multi-dispenser
-// station requires a known id).
-func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
+// station requires a known id). A corrupt payload surfaces the decode
+// error: the caller answers bad_request, never a misleading
+// not_found.
+func (s *Station) dispOf(env contract.Envelope) (*dispenser.Dispenser, error) {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
 		Dispenser     string `json:"dispenser"`
 		Nozzle        string `json:"nozzle"`
 	}
-	_ = json.Unmarshal(env.Data, &probe)
+	if err := json.Unmarshal(env.Data, &probe); err != nil {
+		// a corrupt payload is a bad_request (the plane's other
+		// decoders agree), never a misleading not_found
+		return nil, err
+	}
 	id := probe.FuellingPoint
 	if id == "" {
 		id = probe.Dispenser
 	}
 	if d := s.dispenser[id]; d != nil {
-		return d
+		return d, nil
 	}
 	// a nozzle names its fuelling point only when no id was given
 	// (get_price and get_totals payloads carry only the nozzle); an
@@ -902,14 +980,14 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	if id == "" && probe.Nozzle != "" {
 		for _, m := range s.fps {
 			if m.NozzleID() == probe.Nozzle {
-				return s.dispenser[m.ID()]
+				return s.dispenser[m.ID()], nil
 			}
 		}
 	}
 	if len(s.fps) == 1 {
-		return s.dispenser[s.fps[0].ID()]
+		return s.dispenser[s.fps[0].ID()], nil
 	}
-	return nil
+	return nil, nil
 }
 
 // dispenserTypeKnown reports whether the type belongs to the
@@ -932,29 +1010,32 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 	if env.Type == "request.set_price" {
 		var r contract.PriceData
 		if json.Unmarshal(env.Data, &r) != nil {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		if err := s.core.SetPrice(r.ProductID, r.UnitPriceMinor); err != nil {
 			return s.wireErrFrame(env.ID, err), nil
 		}
 		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
 	}
-	d := s.dispOf(env)
+	d, dispErr := s.dispOf(env)
+	if dispErr != nil {
+		return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
+	}
 	if d == nil && dispenserTypeKnown(env.Type) {
-		return s.wireErrFrame(env.ID, &core.Error{Code: "not_found", Message: "unknown fuelling point or dispenser"}), nil
+		return s.wireErrFrame(env.ID, &core.Error{Code: contract.CodeNotFound, Message: "unknown fuelling point or dispenser"}), nil
 	}
 	decode := func(into any) bool { return json.Unmarshal(env.Data, into) == nil }
 	switch env.Type {
 	case "request.get_status":
 		var r contract.DispenserRef
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		return s.okFrame(env.ID, d.GetStatus()), nil
 	case "request.authorise":
 		var r contract.AuthoriseData
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := d.Authorise(r)
 		if err != nil {
@@ -964,7 +1045,7 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 	case "request.preset":
 		var r contract.PresetData
 		if !decode(&r) || r.Preset == nil {
-			return s.errorFrame(env.ID, "bad_request", "preset needs a preset"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "preset needs a preset"), nil
 		}
 		res, err := d.UpdatePreset(*r.Preset)
 		if err != nil {
@@ -992,7 +1073,7 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 	case "request.get_price":
 		var r contract.NozzleRef
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := d.GetPrice(r.Nozzle)
 		if err != nil {
@@ -1002,7 +1083,7 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 	case "request.get_totals":
 		var r contract.TotalsQuery
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := d.GetTotals(r.Nozzle)
 		if err != nil {
@@ -1010,14 +1091,14 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 		}
 		return s.okFrame(env.ID, res), nil
 	default:
-		return s.errorFrame(env.ID, "unknown_type", "no such request type on the dispenser"), nil
+		return s.errorFrame(env.ID, contract.CodeUnknownType, "no such request type on the dispenser"), nil
 	}
 }
 
 func (s *Station) dispPointOp(env contract.Envelope, op func(*dispenser.Dispenser) (contract.AcceptedResult, error)) (contract.Envelope, []contract.Envelope) {
 	var r contract.FpRef
 	if err := json.Unmarshal(env.Data, &r); err != nil || s.dispenser[r.FuellingPoint] == nil {
-		return s.errorFrame(env.ID, "bad_request", "unknown dispenser"), nil
+		return s.errorFrame(env.ID, contract.CodeBadRequest, "unknown dispenser"), nil
 	}
 	d := s.dispenser[r.FuellingPoint]
 	res, err := op(d)
@@ -1036,12 +1117,11 @@ func (s *Station) drainDispenser(d *dispenser.Dispenser) []contract.Envelope { r
 // the replay engine stamps the transport seq itself (recording.go).
 func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
 	if env.V != 1 {
-		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		resp := s.errorFrame(env.ID, contract.CodeUnsupportedVersion, "contract version is 1")
 		return &resp, nil
 	}
 	if env.ID != "" {
 		if stored, ok := mem.Lookup(env.ID); ok {
-			stored := stored
 			return &stored, nil
 		}
 	}
@@ -1056,12 +1136,11 @@ func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*cont
 // the same gate, lookup and dispatch order as Dispense.
 func (s *Station) Pay(env contract.Envelope, mem *server.ConnMemory) (*contract.Envelope, []contract.Envelope) {
 	if env.V != 1 {
-		resp := s.errorFrame(env.ID, "unsupported_version", "contract version is 1")
+		resp := s.errorFrame(env.ID, contract.CodeUnsupportedVersion, "contract version is 1")
 		return &resp, nil
 	}
 	if env.ID != "" {
 		if stored, ok := mem.Lookup(env.ID); ok {
-			stored := stored
 			return &stored, nil
 		}
 	}
@@ -1078,7 +1157,7 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	case "request.sale":
 		var r contract.SaleData
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := s.term.Sale(r)
 		if err != nil {
@@ -1088,7 +1167,7 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	case "request.status":
 		var r contract.ReferenceQuery
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := s.term.Status(r.Reference)
 		if err != nil {
@@ -1098,7 +1177,7 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	case "request.reversal":
 		var r contract.ReferenceQuery
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := s.term.Reversal(r.Reference)
 		if err != nil {
@@ -1108,7 +1187,7 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 	case "request.qr_present":
 		var r contract.QRPresentData
 		if !decode(&r) {
-			return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+			return s.errorFrame(env.ID, contract.CodeBadRequest, "malformed"), nil
 		}
 		res, err := s.term.QRPresent(r)
 		if err != nil {
@@ -1116,7 +1195,7 @@ func (s *Station) dispatchPayment(env contract.Envelope) (contract.Envelope, []c
 		}
 		return s.okFrame(env.ID, res), s.term.TakeEvents()
 	default:
-		return s.errorFrame(env.ID, "unknown_type", "no such request type on the payment terminal"), nil
+		return s.errorFrame(env.ID, contract.CodeUnknownType, "no such request type on the payment terminal"), nil
 	}
 }
 
@@ -1148,12 +1227,18 @@ func (s *Station) acceptPrinter(l net.Listener) {
 				if n > 0 {
 					data := make([]byte, n)
 					copy(data, buf[:n])
-					closed := s.printer.Write(data)
+					closed, oversized := s.printer.Write(data)
 					if s.rec != nil {
 						s.rec.raw("printer_in", "printer", c.ID(), data)
 						for _, rc := range closed {
 							s.rec.receipt("printer", c.ID(), rc)
 						}
+					}
+					if oversized {
+						// the line cap: drop the feeding
+						// connection and count the anomaly
+						s.m.oversized("printer")
+						return
 					}
 				}
 				if err != nil {
@@ -1276,13 +1361,13 @@ func (s *Station) StartScenario(name string) error {
 	default:
 		b, err := os.ReadFile(name)
 		if err != nil {
-			return &core.Error{Code: "not_found", Message: "unknown scenario " + name}
+			return &core.Error{Code: contract.CodeNotFound, Message: "unknown scenario " + name}
 		}
 		raw = b
 	}
 	var sc contract.Scenario
 	if err := json.Unmarshal(raw, &sc); err != nil {
-		return &core.Error{Code: "bad_request", Message: "scenario decode: " + err.Error()}
+		return &core.Error{Code: contract.CodeBadRequest, Message: "scenario decode: " + err.Error()}
 	}
 	s.scenarioMu.Lock()
 	s.scenario = sc
@@ -1445,7 +1530,7 @@ func (s *Station) Restore(id string) error {
 	entry, ok := s.snapshots[id]
 	s.snapshotMu.Unlock()
 	if !ok {
-		return &core.Error{Code: "not_found", Message: "unknown snapshot " + id}
+		return &core.Error{Code: contract.CodeNotFound, Message: "unknown snapshot " + id}
 	}
 	s.restoreState(entry.state)
 	s.log.Log("info", "station_restored", map[string]any{"snapshot": id})
@@ -1455,7 +1540,7 @@ func (s *Station) Restore(id string) error {
 // ResetInitial restores the state captured at boot.
 func (s *Station) ResetInitial() error {
 	if s.initial == nil {
-		return &core.Error{Code: "bad_request", Message: "the station has not started"}
+		return &core.Error{Code: contract.CodeBadRequest, Message: "the station has not started"}
 	}
 	s.restoreState(s.initial)
 	s.log.Log("info", "station_restored", map[string]any{"snapshot": "initial"})
@@ -1602,7 +1687,7 @@ func (s *Station) ApplyAction(a contract.Action) error {
 func (s *Station) authorise(fuellingPoint, nozzleID string, preset contract.Preset, userID string) error {
 	m := s.byFp[fuellingPoint]
 	if m == nil {
-		return &core.Error{Code: "bad_request", Message: "unknown fuelling point " + fuellingPoint}
+		return &core.Error{Code: contract.CodeBadRequest, Message: "unknown fuelling point " + fuellingPoint}
 	}
 	_, err := m.Authorise(nozzleID, preset, userID)
 	return err
@@ -1613,7 +1698,7 @@ func (s *Station) applyAction(a contract.Action) error {
 	case "authorise", "preset", "stop", "lock", "unlock", "clear", "nozzle_up", "nozzle_down", "keypad_preset", "tag_read", "fill_zero", "set_fill_mode":
 		m := s.byFp[a.FuellingPoint]
 		if m == nil {
-			return &core.Error{Code: "bad_request", Message: "unknown fuelling point " + a.FuellingPoint}
+			return &core.Error{Code: contract.CodeBadRequest, Message: "unknown fuelling point " + a.FuellingPoint}
 		}
 		switch a.Type {
 		case "authorise":
@@ -1647,7 +1732,7 @@ func (s *Station) applyAction(a contract.Action) error {
 			m.NozzleDown()
 		case "keypad_preset":
 			if a.VolumeML == nil {
-				return &core.Error{Code: "bad_request", Message: "keypad_preset needs volume_ml"}
+				return &core.Error{Code: contract.CodeBadRequest, Message: "keypad_preset needs volume_ml"}
 			}
 			m.KeypadPreset(*a.VolumeML)
 		case "tag_read":
@@ -1656,7 +1741,7 @@ func (s *Station) applyAction(a contract.Action) error {
 			m.FillZero()
 		case "set_fill_mode":
 			if a.Mode != "realtime" && a.Mode != "instant" {
-				return &core.Error{Code: "bad_request", Message: "mode must be realtime or instant"}
+				return &core.Error{Code: contract.CodeBadRequest, Message: "mode must be realtime or instant"}
 			}
 			for _, mm := range s.fps {
 				mm.SetFillMode(a.Mode)
@@ -1671,16 +1756,16 @@ func (s *Station) applyAction(a contract.Action) error {
 		return s.term.QRScan(a.Reference)
 	case "delivery":
 		if a.Tank == "" || a.VolumeML == nil {
-			return &core.Error{Code: "bad_request", Message: "delivery needs tank and volume_ml"}
+			return &core.Error{Code: contract.CodeBadRequest, Message: "delivery needs tank and volume_ml"}
 		}
 		return s.core.Deliver(a.Tank, *a.VolumeML)
 	case "set_price":
 		if a.ProductID == "" || a.UnitPriceMinor == nil {
-			return &core.Error{Code: "bad_request", Message: "set_price needs product_id and unit_price_minor"}
+			return &core.Error{Code: contract.CodeBadRequest, Message: "set_price needs product_id and unit_price_minor"}
 		}
 		return s.core.SetPrice(a.ProductID, *a.UnitPriceMinor)
 	default:
-		return &core.Error{Code: "bad_request", Message: "unknown action type " + a.Type}
+		return &core.Error{Code: contract.CodeBadRequest, Message: "unknown action type " + a.Type}
 	}
 }
 
@@ -1704,7 +1789,7 @@ func (s *Station) Faults() map[string]bool {
 // SetFault applies one fault.
 func (s *Station) SetFault(kind string, on bool) error {
 	if kind != "fcc_mute" && kind != "printer_offline" && kind != "gauge_stale" {
-		return &core.Error{Code: "bad_request", Message: "unknown fault " + kind}
+		return &core.Error{Code: contract.CodeBadRequest, Message: "unknown fault " + kind}
 	}
 	s.faultsMu.Lock()
 	s.faults[kind] = on

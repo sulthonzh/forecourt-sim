@@ -130,9 +130,9 @@ func control(t *testing.T, st *app.Station, method, path string, body any) map[s
 	var status int
 	var out any
 	if method == "GET" {
-		status, out = r.Get(path)
+		status, out = r.Get(path, "")
 	} else {
-		status, out = r.Post(path, raw)
+		status, out = r.Post(path, raw, "")
 	}
 	if status != 200 {
 		t.Fatalf("%s %s: status %d", method, path, status)

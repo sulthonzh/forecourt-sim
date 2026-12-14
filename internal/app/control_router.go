@@ -13,6 +13,20 @@ import (
 // msDuration converts milliseconds to a duration.
 func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
 
+// parseDetailRunes caps the json parse detail appended to a
+// malformed-body message: the integrator sees which byte failed, the
+// message stays bounded no matter what the decoder reports.
+const parseDetailRunes = 120
+
+// clipRunes bounds s to its first max runes.
+func clipRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
 // ControlRouter builds the control plane HTTP router over this
 // station, recording request and response pairs when recording runs
 // and counting every answered request, with the inflight gauge
@@ -20,31 +34,31 @@ func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millis
 // limited rejections never reach the wrappers, so they write no
 // transcript record.
 func (s *Station) ControlRouter() *control.Router {
-	get := func(path string) (int, any) { return s.controlGet(path) }
-	post := func(path string, body []byte) (int, any) { return s.controlPost(path, body) }
+	get := func(path, rid string) (int, any) { return s.controlGet(path) }
+	post := func(path string, body []byte, rid string) (int, any) { return s.controlPost(path, body) }
 	if s.rec != nil {
-		get = func(path string) (int, any) {
+		get = func(path, rid string) (int, any) {
 			pre := s.now()
 			status, out := s.controlGet(path)
-			s.rec.controlPairAt(pre, "GET", path, nil, status, out)
+			s.rec.controlPairAt(pre, "GET", path, rid, nil, status, out)
 			return status, out
 		}
-		post = func(path string, body []byte) (int, any) {
+		post = func(path string, body []byte, rid string) (int, any) {
 			pre := s.now()
 			status, out := s.controlPost(path, body)
-			s.rec.controlPairAt(pre, "POST", path, body, status, out)
+			s.rec.controlPairAt(pre, "POST", path, rid, body, status, out)
 			return status, out
 		}
 	}
-	getInflight := func(path string) (int, any) {
+	getInflight := func(path, rid string) (int, any) {
 		s.m.inflightEnter()
 		defer s.m.inflightLeave()
-		return get(path)
+		return get(path, rid)
 	}
-	postInflight := func(path string, body []byte) (int, any) {
+	postInflight := func(path string, body []byte, rid string) (int, any) {
 		s.m.inflightEnter()
 		defer s.m.inflightLeave()
-		return post(path, body)
+		return post(path, body, rid)
 	}
 	return &control.Router{
 		Get:     getInflight,
@@ -60,12 +74,12 @@ func (s *Station) ControlRouter() *control.Router {
 func (s *Station) errBody(err error) (int, any) {
 	if ce, ok := err.(*core.Error); ok {
 		code := control.StatusBadRequest
-		if ce.Code == "not_found" {
+		if ce.Code == contract.CodeNotFound {
 			code = control.StatusNotFound
 		}
 		return code, control.ErrorBody(ce.Code, ce.Message)
 	}
-	return control.StatusBadRequest, control.ErrorBody("bad_request", err.Error())
+	return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, err.Error())
 }
 
 func (s *Station) controlGet(path string) (int, any) {
@@ -97,7 +111,7 @@ func (s *Station) controlGet(path string) (int, any) {
 			},
 		}
 	default:
-		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
+		return control.StatusNotFound, control.ErrorBody(contract.CodeNotFound, "no such endpoint "+path)
 	}
 }
 
@@ -106,11 +120,11 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/clock":
 		var in contract.ClockInput
 		if err := json.Unmarshal(body, &in); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed clock input")
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "malformed clock input: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if in.AdvanceMS != nil {
 			if s.o.ClockMode != "manual" {
-				return control.StatusBadRequest, control.ErrorBody("bad_request", "advance_ms is only for the manual clock; the real clock follows wall time and only accepts speed changes")
+				return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "advance_ms is only for the manual clock; the real clock follows wall time and only accepts speed changes")
 			}
 			if err := s.clk.Advance(msDuration(*in.AdvanceMS)); err != nil {
 				return s.errBody(err)
@@ -118,7 +132,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		}
 		if in.Speed != nil {
 			if *in.Speed < 0.1 || *in.Speed > 100 {
-				return control.StatusBadRequest, control.ErrorBody("bad_request", "speed must be 0.1 to 100")
+				return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "speed must be 0.1 to 100")
 			}
 			s.setSpeed(*in.Speed)
 		}
@@ -126,10 +140,10 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/actions":
 		var a contract.Action
 		if err := json.Unmarshal(body, &a); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed action")
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "malformed action: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if deviceMessage(a.Type) {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "device messages are not control actions")
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "device messages are not control actions")
 		}
 		if err := s.ApplyAction(a); err != nil {
 			return s.errBody(err)
@@ -138,7 +152,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/faults":
 		var f contract.Fault
 		if err := json.Unmarshal(body, &f); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed fault")
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "malformed fault: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if err := s.SetFault(f.Type, f.On); err != nil {
 			return s.errBody(err)
@@ -148,8 +162,11 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		var in struct {
 			Name string `json:"name"`
 		}
-		if err := json.Unmarshal(body, &in); err != nil || in.Name == "" {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "scenarios need a name")
+		if err := json.Unmarshal(body, &in); err != nil {
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "scenarios need a name: "+clipRunes(err.Error(), parseDetailRunes))
+		}
+		if in.Name == "" {
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "scenarios need a name")
 		}
 		if err := s.StartScenario(in.Name); err != nil {
 			return s.errBody(err)
@@ -159,13 +176,17 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		var in struct {
 			Name string `json:"name"`
 		}
-		_ = json.Unmarshal(body, &in)
+		if err := json.Unmarshal(body, &in); err != nil {
+			// the discarded-decoder residual: a malformed snapshots
+			// body answers bad_request like the other decoders
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "malformed snapshot input: "+clipRunes(err.Error(), parseDetailRunes))
+		}
 		snap := s.Snapshot(in.Name)
 		return control.StatusOK, snap
 	case "/reset":
 		var in contract.ResetInput
 		if err := json.Unmarshal(body, &in); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed reset input")
+			return control.StatusBadRequest, control.ErrorBody(contract.CodeBadRequest, "malformed reset input: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		var err error
 		if in.SnapshotID == "" {
@@ -178,7 +199,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		}
 		return control.StatusOK, map[string]any{"restored": true, "clock_nanos": s.clk.Nanos()}
 	default:
-		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
+		return control.StatusNotFound, control.ErrorBody(contract.CodeNotFound, "no such endpoint "+path)
 	}
 }
 

@@ -631,3 +631,51 @@ func TestVersionFlagPrintsAndExits(t *testing.T) {
 		t.Fatalf("-version: want exit 0 and dev, got %d %q", code, out)
 	}
 }
+
+// TestBindFailureEmitsStartupFailedThenTheHint: a boot failure emits
+// the structured fatal_error operation-log line BEFORE the
+// plain-text hint, on the same stderr stream (the JSON contract of
+// RUNBOOK's log entry, kept for every reader that parses stderr).
+func TestBindFailureEmitsStartupFailedThenTheHint(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := occupied.Addr().String()
+	defer occupied.Close()
+	var sb strings.Builder
+	orig := stderrWriter
+	setStderr(&sb)
+	defer setStderr(orig)
+	code := Run([]string{
+		"station",
+		"-clock-mode", "manual",
+		"-fcc-addr", "127.0.0.1:0",
+		"-dispenser-addr", "127.0.0.1:0",
+		"-payment-addr", "127.0.0.1:0",
+		"-printer-addr", "127.0.0.1:0",
+		"-control-addr", addr,
+		"-atg-addr", "",
+	})
+	if code != 1 {
+		t.Fatalf("a bind failure must exit 1, got %d", code)
+	}
+	out := sb.String()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("a bind failure must emit the oplog line and the plain-text hint, got %q", out)
+	}
+	var op map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &op); err != nil {
+		t.Fatalf("the first stderr line of a bind failure must be the structured fatal_error line, got %q", lines[0])
+	}
+	if op["msg"] != "fatal_error" || op["level"] != "error" {
+		t.Fatalf("want the fatal_error error line, got %v", op)
+	}
+	if op["subcommand"] != "station" {
+		t.Fatalf("fatal_error must name the subcommand: %v", op)
+	}
+	if !strings.Contains(out, "station: control plane: ") {
+		t.Fatalf("the plain-text hint must follow the structured line, got %q", out)
+	}
+}

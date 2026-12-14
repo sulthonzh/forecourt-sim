@@ -15,7 +15,15 @@ import (
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 )
+
+// maxLedgerBytes is the ledger file byte ceiling: past it, the file
+// stops growing at a record boundary (never a partial record) and
+// one ledger_capped line signals the stop. The in-memory ledger (the
+// snapshots) keeps recording; the ceiling bounds the disk file.
+// Package var so tests can shorten it.
+var maxLedgerBytes int64 = 256 << 20
 
 // Error is a core failure carrying the wire error code the services
 // map onto a response.
@@ -59,6 +67,15 @@ type Station struct {
 	openSale  map[string]contract.VolumeML // tank id -> delivered of open sales
 	dataDir   string
 	clkRef    *clock.Clock
+
+	// Log is the operation log for the ledger file errors and the
+	// ceiling crossing (nil stays silent; the station wires it).
+	Log *oplog.Logger
+
+	// ledgerBytes and ledgerCapped track the ledger file: bytes
+	// written and whether the ceiling already stopped it.
+	ledgerBytes  int64
+	ledgerCapped bool
 }
 
 // Load builds the core from a station document. With a dataDir set,
@@ -135,10 +152,10 @@ func (s *Station) SetPrice(productID string, price contract.MinorUnits) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if price < 0 {
-		return errf("bad_request", "price must not be negative, got %d", price)
+		return errf(contract.CodeBadRequest, "price must not be negative, got %d", price)
 	}
 	if _, known := s.prices[productID]; !known {
-		return errf("not_found", "unknown product %s", productID)
+		return errf(contract.CodeNotFound, "unknown product %s", productID)
 	}
 	s.prices[productID] = price
 	return nil
@@ -239,22 +256,22 @@ func (s *Station) Authorise(fuellingPoint, nozzleID string, preset contract.Pres
 		break
 	}
 	if !nozzleKnown {
-		return 0, errf("not_found", "unknown fuelling point or nozzle %s/%s", fuellingPoint, nozzleID)
+		return 0, errf(contract.CodeNotFound, "unknown fuelling point or nozzle %s/%s", fuellingPoint, nozzleID)
 	}
 	productID := s.productOf[nozzleID]
 	price := s.prices[productID]
 	tankID := s.tankOf[nozzleID]
 	avail := s.available(tankID)
 	if avail <= 0 {
-		return 0, errf("stock_shortage", "tank %s has no available stock", tankID)
+		return 0, errf(contract.CodeStockShortage, "tank %s has no available stock", tankID)
 	}
 	if preset.Kind == "volume" && preset.VolumeML != nil && *preset.VolumeML > avail {
-		return 0, errf("stock_shortage", "preset %d exceeds available stock %d of tank %s", *preset.VolumeML, avail, tankID)
+		return 0, errf(contract.CodeStockShortage, "preset %d exceeds available stock %d of tank %s", *preset.VolumeML, avail, tankID)
 	}
 	if preset.Kind == "amount" && preset.AmountMinor != nil && price > 0 {
 		volume := impliedVolume(*preset.AmountMinor, price)
 		if volume > avail {
-			return 0, errf("stock_shortage", "preset %d exceeds available stock %d of tank %s", *preset.AmountMinor, avail, tankID)
+			return 0, errf(contract.CodeStockShortage, "preset %d exceeds available stock %d of tank %s", *preset.AmountMinor, avail, tankID)
 		}
 	}
 	return price, nil
@@ -293,11 +310,11 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 	defer s.mu.Unlock()
 	tankID := s.tankOf[txn.Nozzle]
 	if tankID == "" {
-		return errf("not_found", "unknown nozzle %s", txn.Nozzle)
+		return errf(contract.CodeNotFound, "unknown nozzle %s", txn.Nozzle)
 	}
 	stock := s.stock[tankID]
 	if stock <= 0 {
-		return errf("stock_shortage", "tank %s reads zero", tankID)
+		return errf(contract.CodeStockShortage, "tank %s reads zero", tankID)
 	}
 	if txn.TransactionID == 0 {
 		txn.TransactionID = s.nextTransactionID()
@@ -323,13 +340,13 @@ func (s *Station) Deliver(tankID string, ml contract.VolumeML) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ml <= 0 {
-		return errf("bad_request", "delivery must be positive, got %d", ml)
+		return errf(contract.CodeBadRequest, "delivery must be positive, got %d", ml)
 	}
 	if _, known := s.stock[tankID]; !known {
-		return errf("not_found", "unknown tank %s", tankID)
+		return errf(contract.CodeNotFound, "unknown tank %s", tankID)
 	}
 	if s.stock[tankID]+ml > s.capacity[tankID] {
-		return errf("tank_capacity", "delivery of %d overflows tank %s (capacity %d)", ml, tankID, s.capacity[tankID])
+		return errf(contract.CodeTankCapacity, "delivery of %d overflows tank %s (capacity %d)", ml, tankID, s.capacity[tankID])
 	}
 	s.stock[tankID] += ml
 	s.appendLedger(contract.LedgerRecord{Kind: "delivery", Tank: tankID, VolumeML: ml})
@@ -453,27 +470,47 @@ func (s *Station) appendLedger(rec contract.LedgerRecord) {
 		rec.Ts = s.clkRef.Now().UTC().Format(contract.TsLayout)
 	}
 	s.ledger = append(s.ledger, rec)
-	if s.dataDir != "" {
-		f, err := os.OpenFile(filepath.Join(s.dataDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		b, err := json.Marshal(rec)
-		if err != nil {
-			return
-		}
-		f.Write(append(b, '\n'))
+	if s.dataDir == "" {
+		return
 	}
+	if s.ledgerCapped {
+		return
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		// a record that cannot render surfaces, never vanishes
+		s.Log.Log("error", "ledger_marshal_error", map[string]any{"error": err.Error()})
+		return
+	}
+	if s.ledgerBytes+int64(len(b))+1 > maxLedgerBytes {
+		// the ceiling: the file stops at this record boundary and
+		// one line signals the stop
+		s.ledgerCapped = true
+		s.Log.Log("warn", "ledger_capped", map[string]any{"ceiling_bytes": maxLedgerBytes})
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(s.dataDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		s.Log.Log("error", "ledger_open_error", map[string]any{"error": err.Error()})
+		return
+	}
+	defer f.Close()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		s.Log.Log("error", "ledger_write_error", map[string]any{"error": err.Error()})
+		return
+	}
+	s.ledgerBytes += int64(len(b)) + 1
 }
 
 func (s *Station) writeLedgerFile() {
 	f, err := os.Create(filepath.Join(s.dataDir, "ledger.ndjson"))
 	if err != nil {
+		s.Log.Log("error", "ledger_open_error", map[string]any{"error": err.Error()})
 		return
 	}
 	defer f.Close()
 	w := bufio.NewWriter(f)
+	var bytes int64
 	for _, rec := range s.ledger {
 		b, err := json.Marshal(rec)
 		if err != nil {
@@ -481,6 +518,12 @@ func (s *Station) writeLedgerFile() {
 		}
 		w.Write(b)
 		w.WriteByte('\n')
+		bytes += int64(len(b)) + 1
 	}
-	w.Flush()
+	if err := w.Flush(); err != nil {
+		s.Log.Log("error", "ledger_write_error", map[string]any{"error": err.Error()})
+	}
+	// the rewrite is the restore's fresh start: the ceiling re-arms
+	s.ledgerBytes = bytes
+	s.ledgerCapped = false
 }

@@ -168,6 +168,10 @@ type Hooks struct {
 	// record per emission through it, independent of connection
 	// count.
 	OnEmit func(env contract.Envelope)
+	// OnMuteDrop fires when the mute queue passes its cap and the
+	// oldest frame drops, at both drop sites (the event fan-out and
+	// the response queue).
+	OnMuteDrop func()
 }
 
 // SetHooks installs frame observers.
@@ -249,6 +253,9 @@ func (s *Service) emitToSinks(env contract.Envelope) {
 			sink.queue = append(sink.queue, env)
 			if len(sink.queue) > muteQueueCap {
 				sink.queue = sink.queue[1:]
+				if hooks.OnMuteDrop != nil {
+					hooks.OnMuteDrop()
+				}
 			}
 			sink.mu.Unlock()
 			continue
@@ -264,6 +271,9 @@ func (s *Service) sinkFor(conn server.Conn) *tcpSink {
 }
 
 func (s *Service) queueFor(conn server.Conn, env contract.Envelope) {
+	s.mu.Lock()
+	hooks := s.hooks
+	s.mu.Unlock()
 	sink := s.sinkFor(conn)
 	if sink == nil {
 		return
@@ -272,6 +282,9 @@ func (s *Service) queueFor(conn server.Conn, env contract.Envelope) {
 	sink.queue = append(sink.queue, env)
 	if len(sink.queue) > muteQueueCap {
 		sink.queue = sink.queue[1:]
+		if hooks.OnMuteDrop != nil {
+			hooks.OnMuteDrop()
+		}
 	}
 	sink.mu.Unlock()
 }
@@ -282,7 +295,7 @@ func (s *Service) queueFor(conn server.Conn, env contract.Envelope) {
 // duplicate re-sends the original bytes verbatim.
 func (s *Service) process(mem *server.ConnMemory, env contract.Envelope) (*contract.Envelope, []contract.Envelope) {
 	if env.V != 1 {
-		resp := s.errorResp(env.ID, "unsupported_version", "contract version is 1")
+		resp := s.errorResp(env.ID, contract.CodeUnsupportedVersion, "contract version is 1")
 		resp.Ts = s.now()
 		s.stamp(resp)
 		return resp, nil
@@ -326,7 +339,7 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 	case "request.get_fp":
 		var r contract.FpRef
 		if err := decodeData(env.Data, &r); err != nil || s.byFP[r.FuellingPoint] == nil {
-			return s.errorResp(env.ID, "bad_request", "unknown fuelling point"), nil
+			return s.errorResp(env.ID, contract.CodeBadRequest, "unknown fuelling point"), nil
 		}
 		resp := okResp(env.ID, s.byFP[r.FuellingPoint].Status())
 		events := s.drain(r.FuellingPoint)
@@ -334,7 +347,7 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 	case "request.authorise":
 		var r contract.AuthoriseData
 		if err := decodeData(env.Data, &r); err != nil || s.byFP[r.FuellingPoint] == nil {
-			return s.errorResp(env.ID, "bad_request", "unknown fuelling point"), nil
+			return s.errorResp(env.ID, contract.CodeBadRequest, "unknown fuelling point"), nil
 		}
 		preset := contract.Preset{Kind: "none"}
 		if r.Preset != nil {
@@ -348,7 +361,7 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 	case "request.preset":
 		var r contract.PresetData
 		if err := decodeData(env.Data, &r); err != nil || s.byFP[r.FuellingPoint] == nil || r.Preset == nil {
-			return s.errorResp(env.ID, "bad_request", "preset needs a fuelling point and a preset"), nil
+			return s.errorResp(env.ID, contract.CodeBadRequest, "preset needs a fuelling point and a preset"), nil
 		}
 		res, err := s.byFP[r.FuellingPoint].UpdatePreset(*r.Preset)
 		if err != nil {
@@ -376,7 +389,7 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 	case "request.set_price":
 		var r contract.PriceData
 		if err := decodeData(env.Data, &r); err != nil {
-			return s.errorResp(env.ID, "bad_request", "malformed price data"), nil
+			return s.errorResp(env.ID, contract.CodeBadRequest, "malformed price data"), nil
 		}
 		if err := s.st.SetPrice(r.ProductID, r.UnitPriceMinor); err != nil {
 			return s.wireError(env.ID, err), nil
@@ -388,21 +401,21 @@ func (s *Service) dispatch(env contract.Envelope) (*contract.Envelope, []contrac
 	case "request.get_totals":
 		var r contract.TotalsQuery
 		if err := decodeData(env.Data, &r); err != nil || r.Nozzle == "" {
-			return s.errorResp(env.ID, "bad_request", "totals need a nozzle"), nil
+			return s.errorResp(env.ID, contract.CodeBadRequest, "totals need a nozzle"), nil
 		}
 		tot := s.st.Totals(r.Nozzle)
 		return okResp(env.ID, contract.TotalsResult{
 			Nozzle: r.Nozzle, VolumeTotalML: tot.VolumeTotalML, AmountTotalMinor: tot.AmountTotalMinor,
 		}), nil
 	default:
-		return s.errorResp(env.ID, "unknown_type", "no such request type on the controller"), nil
+		return s.errorResp(env.ID, contract.CodeUnknownType, "no such request type on the controller"), nil
 	}
 }
 
 func (s *Service) simplePointOp(env contract.Envelope, op func(*fp.Machine) (contract.AcceptedResult, error)) (*contract.Envelope, []contract.Envelope) {
 	var r contract.FpRef
 	if err := decodeData(env.Data, &r); err != nil || s.byFP[r.FuellingPoint] == nil {
-		return s.errorResp(env.ID, "bad_request", "unknown fuelling point"), nil
+		return s.errorResp(env.ID, contract.CodeBadRequest, "unknown fuelling point"), nil
 	}
 	res, err := op(s.byFP[r.FuellingPoint])
 	if err != nil {
@@ -431,7 +444,7 @@ func (s *Service) wireError(id string, err error) *contract.Envelope {
 	if ce, ok := err.(*core.Error); ok {
 		return s.errorResp(id, ce.Code, ce.Message)
 	}
-	return s.errorResp(id, "internal_error", err.Error())
+	return s.errorResp(id, contract.CodeInternalError, err.Error())
 }
 
 // Process runs one envelope in-process and returns the stamped

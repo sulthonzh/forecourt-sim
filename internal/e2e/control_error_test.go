@@ -18,9 +18,9 @@ func controlRaw(t *testing.T, st *app.Station, method, path string, body any) (i
 	var status int
 	var out any
 	if method == "GET" {
-		status, out = r.Get(path)
+		status, out = r.Get(path, "")
 	} else {
-		status, out = r.Post(path, raw)
+		status, out = r.Post(path, raw, "")
 	}
 	b, _ := json.Marshal(out)
 	var m map[string]any

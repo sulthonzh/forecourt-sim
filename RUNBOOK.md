@@ -62,6 +62,8 @@ exit code observable.
 - Every listener binds 127.0.0.1 unless a flag says otherwise. The
   control plane has NO authentication: never expose it beyond the
   host. The rate limit is an abuse bound, not access control.
+- The bounds policy: docs/bounds.md lists every resource bound with
+  its shipped default and its past-bound behavior.
 - The station clock: `-clock-mode manual` stands still and advances
   only through the control plane; `real` (the default) follows wall
   time at `-clock-speed` and answers `advance_ms` with 400
@@ -125,10 +127,11 @@ The binary, manual clock, a transcript and receipt files:
       --record run.ndjson --data rundir -fsc-addr auto
 
 The station writes JSON operation-log lines to stderr (first and
-last of a run):
+last of a run, and fatal_error when a boot fails):
 
     {"level":"info","listeners":["atg","control","dispenser","fcc","fsc","payment","printer"],"msg":"station_listening",...}
     {"level":"info","msg":"station_stopped",...}
+    {"level":"error","error":"control plane: listen tcp 127.0.0.1:17100: bind: address already in use","msg":"fatal_error","subcommand":"station",...}
 
 Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
 the transcript closes with its end record (a supervised stop makes
@@ -366,6 +369,15 @@ ordinals per distinct connID, and the emission's connID 0 is distinct
 from the client connection's), so the ordinal on the sole
 connection's `fcc_out` records differs from older transcripts.
 
+Growth duties on long runs: the transcript stops at 256 MiB (one
+`transcript_capped` oplog line; the file stays replayable and the
+end record still lands) and the ledger file stops at 256 MiB (one
+`ledger_capped` line; the in-memory ledger, and so the snapshots,
+keep every record). External rotation is the operator duty: archive
+and delete, or start a new run; the ceilings are the safety net, not
+a backup policy. The data directory also collects the printer
+receipt files, bounded at 10000 receipts per run (docs/bounds.md).
+
 ## Task 12: the recording proxy
 
 The recorder sits between a client and a target and writes the
@@ -492,6 +504,13 @@ to two output files.
   `-control-rate-limit`.
 - A second gauge or FSC client seems stuck: both listeners serve
   one session at a time; the second client waits in the backlog.
+- A wedged gauge or FSC session (a client connected and went
+  silent): the wall-clock idle deadline closes it after 15 minutes
+  and the port frees. Read the signs in /metrics:
+  `forecourt_sim_last_activity_seconds{listener="fsc"|"atg"}`
+  stops moving while `forecourt_sim_messages_total` for the
+  surface stays flat, and the oplog carries one `idle_timeout`
+  line at the drop. No restart needed.
 - `./bin/forecourt-sim` will not execute on your mac: the container
   built a linux binary. Run it on linux or inside a container.
 - 22 rejected device connections: the NDJSON listeners cap at 64

@@ -216,7 +216,8 @@ func ReplayFile(path string) (Report, error) {
 				return rep, fmt.Errorf("printer_in raw: %w", err)
 			}
 			_ = st.NextSeq() // the input record consumed one sequence
-			for _, rc := range st.Printer().Write(rawBytes) {
+			closed, _ := st.Printer().Write(rawBytes)
+			for _, rc := range closed {
 				_ = st.NextSeq() // one per printer_out record
 				produce("printer_out", contract.Envelope{V: 1, Type: "printer_out", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(rc))})
 			}
@@ -233,9 +234,9 @@ func ReplayFile(path string) (Report, error) {
 			var status int
 			var out any
 			if req.Method == "GET" {
-				status, out = router.Get(req.Path)
+				status, out = router.Get(req.Path, "")
 			} else {
-				status, out = router.Post(req.Path, []byte(req.Body))
+				status, out = router.Post(req.Path, []byte(req.Body), "")
 			}
 			_ = st.NextSeq() // the ctl_res record consumes one
 			produce("ctl_res", contract.Envelope{V: 1, Type: "ctl_res", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(map[string]any{"status": status, "body": out}))})

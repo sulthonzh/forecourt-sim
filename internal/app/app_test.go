@@ -95,9 +95,9 @@ func controlCall(t *testing.T, st *app.Station, method, path string, body any) m
 	var status int
 	var out any
 	if method == "GET" {
-		status, out = r.Get(path)
+		status, out = r.Get(path, "")
 	} else {
-		status, out = r.Post(path, raw)
+		status, out = r.Post(path, raw, "")
 	}
 	if status != 200 {
 		t.Fatalf("%s %s: status %d, body %v", method, path, status, out)
@@ -185,7 +185,7 @@ func TestPrinterOfflineFaultClosesTheListener(t *testing.T) {
 	defer stop()
 	addr := st.Addresses()["printer"]
 	r := st.ControlRouter()
-	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: true})); status != 200 {
+	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: true}), ""); status != 200 {
 		t.Fatal("set fault failed")
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -200,7 +200,7 @@ func TestPrinterOfflineFaultClosesTheListener(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: false})); status != 200 {
+	if status, _ := r.Post("/faults", marshal(t, contract.Fault{Type: "printer_offline", On: false}), ""); status != 200 {
 		t.Fatal("clear fault failed")
 	}
 	deadline = time.Now().Add(2 * time.Second)
@@ -320,7 +320,7 @@ func TestSpeedUpdateIsRaceFreeAgainstTheWallDriver(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, out := r.Post("/clock", b); status != 200 {
+		if status, out := r.Post("/clock", b, ""); status != 200 {
 			t.Fatalf("POST /clock: %d %v", status, out)
 		}
 	}
@@ -364,13 +364,13 @@ func TestClockAdvanceIsRejectedInRealClockMode(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	r := st.ControlRouter()
-	_, before := r.Get("/clock")
+	_, before := r.Get("/clock", "")
 	ms := int64(20000)
 	b, err := json.Marshal(contract.ClockInput{AdvanceMS: &ms})
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, out := r.Post("/clock", b)
+	status, out := r.Post("/clock", b, "")
 	if status != 400 {
 		t.Fatalf("advance in real mode: want 400, got %d %v", status, out)
 	}
@@ -389,7 +389,7 @@ func TestClockAdvanceIsRejectedInRealClockMode(t *testing.T) {
 	if e.Error.Code != "bad_request" {
 		t.Fatalf("advance in real mode: want error code bad_request, got %q (%s)", e.Error.Code, body)
 	}
-	_, after := r.Get("/clock")
+	_, after := r.Get("/clock", "")
 	nb := before.(contract.ClockState).Nanos
 	na := after.(contract.ClockState).Nanos
 	if na-nb >= 20*int64(time.Second) {

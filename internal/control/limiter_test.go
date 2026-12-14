@@ -132,7 +132,7 @@ func TestLimiterDisabledAtRateZero(t *testing.T) {
 func TestRouterRateLimitAnswers429(t *testing.T) {
 	_, tick := newFakeClock()
 	r := &control.Router{
-		Get:   func(path string) (int, any) { return control.StatusOK, map[string]any{"ok": true} },
+		Get:   func(path, rid string) (int, any) { return control.StatusOK, map[string]any{"ok": true} },
 		Limit: control.NewLimiter(1, tick),
 	}
 	req := httptest.NewRequest("GET", "/healthz", nil)

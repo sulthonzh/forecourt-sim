@@ -451,3 +451,57 @@ func TestNozzleOpsAnswerOnControllerWire(t *testing.T) {
 		t.Fatalf("nozzle_up on an unknown fuelling point must answer bad_request, got ok=%t err=%+v", res.OK, res.Error)
 	}
 }
+
+// TestMuteQueueOverflowCountsDrops: past the mute queue cap the
+// oldest frame drops and the drop reaches the OnMuteDrop hook at
+// both drop sites (OBS-7, #88).
+func TestMuteQueueOverflowCountsDrops(t *testing.T) {
+	svc := newService(t)
+	drops := 0
+	svc.SetHooks(Hooks{OnMuteDrop: func() { drops++ }})
+	l, err := svc.ServeObserved("127.0.0.1:0", server.Observer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for svc.SubscriberCount() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the subscriber did not register")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	svc.SetMute(true)
+
+	// site 1: the event fan-out (emitToSinks)
+	env := contract.Envelope{V: 1, Type: "event.ping"}
+	for i := 0; i < muteQueueCap+3; i++ {
+		svc.emitToSinks(env)
+	}
+	if drops != 3 {
+		t.Fatalf("the fan-out must count one drop per frame past the cap, got %d", drops)
+	}
+
+	// site 2: the response queue (queueFor)
+	svc.mu.Lock()
+	var sink *tcpSink
+	for _, sk := range svc.sinks {
+		sink = sk
+	}
+	svc.mu.Unlock()
+	if sink == nil {
+		t.Fatal("no subscriber sink registered")
+	}
+	base := drops
+	for i := 0; i < muteQueueCap+2; i++ {
+		svc.queueFor(sink.conn, env)
+	}
+	if got := drops - base; got != muteQueueCap+2 {
+		t.Fatalf("the response queue must count one drop per frame past the cap, got %d (want %d)", got, muteQueueCap+2)
+	}
+}

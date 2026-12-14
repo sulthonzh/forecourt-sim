@@ -33,6 +33,20 @@ type stationMetrics struct {
 	writeDrops *metrics.CounterVec
 	// controlRequests counts answered control plane requests.
 	controlRequests *metrics.CounterVec
+	// printerDroppedReceipts counts receipt cuts past the per-run
+	// ceiling (no file minted).
+	printerDroppedReceipts *metrics.CounterVec
+	// controlDeadlineDrops counts control connections a read
+	// deadline closed (the slowloris defense firing).
+	controlDeadlineDrops *metrics.CounterVec
+	// transcriptRecords/Bytes/Dropped count the transcript write
+	// path: records and bytes written, records refused past the
+	// ceiling.
+	transcriptRecords *metrics.CounterVec
+	transcriptBytes   *metrics.CounterVec
+	transcriptDropped *metrics.CounterVec
+	// fccMuteDropped counts frames dropped at the mute queue cap.
+	fccMuteDropped *metrics.CounterVec
 
 	// deviceConnections reads the live device connection counts.
 	deviceConnections *metrics.GaugeFamily
@@ -46,6 +60,9 @@ type stationMetrics struct {
 	// printerUnknownCommands reads the printer's unknown command
 	// count (a gauge: a reset restores the printer counters).
 	printerUnknownCommands *metrics.GaugeFamily
+	// lastActivity reads the wall-clock second of the last
+	// completed read per single-session listener.
+	lastActivity *metrics.GaugeFamily
 
 	inflight atomic.Int64
 }
@@ -68,6 +85,18 @@ func newStationMetrics() *stationMetrics {
 			"connections closed after a device write timed out, per listener", "listener"),
 		controlRequests: metrics.NewCounterVec("forecourt_sim_control_requests_total",
 			"answered control plane requests", "endpoint", "method", "status"),
+		printerDroppedReceipts: metrics.NewCounterVec("forecourt_sim_printer_dropped_receipts_total",
+			"receipt cuts past the per-run ceiling, no file minted"),
+		controlDeadlineDrops: metrics.NewCounterVec("forecourt_sim_control_read_deadline_drops_total",
+			"control connections closed by the read deadline"),
+		transcriptRecords: metrics.NewCounterVec("forecourt_sim_transcript_records_total",
+			"transcript records written"),
+		transcriptBytes: metrics.NewCounterVec("forecourt_sim_transcript_bytes_total",
+			"transcript bytes written, line breaks included"),
+		transcriptDropped: metrics.NewCounterVec("forecourt_sim_transcript_dropped_total",
+			"transcript records refused past the byte ceiling"),
+		fccMuteDropped: metrics.NewCounterVec("forecourt_sim_fcc_mute_dropped_total",
+			"frames dropped at the mute queue cap, oldest dropped"),
 		deviceConnections: metrics.NewGaugeFamily("forecourt_sim_device_connections",
 			"live device connections per listener", "listener"),
 		controlInflight: metrics.NewGaugeFamily("forecourt_sim_control_inflight",
@@ -78,6 +107,8 @@ func newStationMetrics() *stationMetrics {
 			"the fcc_mute fault state (1 on, 0 off)"),
 		printerUnknownCommands: metrics.NewGaugeFamily("forecourt_sim_printer_unknown_commands",
 			"unknown printer commands counted by the parser"),
+		lastActivity: metrics.NewGaugeFamily("forecourt_sim_last_activity_seconds",
+			"wall-clock unix seconds of the last completed read per listener", "listener"),
 	}
 }
 
@@ -114,6 +145,12 @@ func (s *Station) registerGauges() {
 	m.printerUnknownCommands.Observe(nil, func() int64 {
 		return s.printer.Status().UnknownCommands
 	})
+	m.lastActivity.Observe([]string{"fsc"}, func() int64 {
+		return s.fscCtrl.LastActivityUnix()
+	})
+	m.lastActivity.Observe([]string{"atg"}, func() int64 {
+		return s.atg.LastActivityUnix()
+	})
 }
 
 // metricsText renders every metric family of the station (the
@@ -127,11 +164,18 @@ func (s *Station) metricsText() []byte {
 		s.m.shed.Family(),
 		s.m.writeDrops.Family(),
 		s.m.controlRequests.Family(),
+		s.m.printerDroppedReceipts.Family(),
+		s.m.controlDeadlineDrops.Family(),
+		s.m.transcriptRecords.Family(),
+		s.m.transcriptBytes.Family(),
+		s.m.transcriptDropped.Family(),
+		s.m.fccMuteDropped.Family(),
 		s.m.deviceConnections.Family(),
 		s.m.controlInflight.Family(),
 		s.m.fccMuteQueueDepth.Family(),
 		s.m.fccMuted.Family(),
 		s.m.printerUnknownCommands.Family(),
+		s.m.lastActivity.Family(),
 	})
 }
 
@@ -155,6 +199,31 @@ func (m *stationMetrics) writeDrop(listener string) {
 // shedCount is the shed count of one listener (the tests).
 func (m *stationMetrics) shedCount(listener string) int64 {
 	return m.shed.With(listener).Value()
+}
+
+// muteDropped counts one frame dropped at the mute queue cap.
+func (m *stationMetrics) muteDropped() { m.fccMuteDropped.With().Inc() }
+
+// transcriptRecord counts one transcript record written.
+func (m *stationMetrics) transcriptRecord() { m.transcriptRecords.With().Inc() }
+
+// transcriptBytesN counts transcript bytes written.
+func (m *stationMetrics) transcriptBytesN(n int64) { m.transcriptBytes.With().Add(n) }
+
+// transcriptDrop counts one transcript record refused past the
+// ceiling.
+func (m *stationMetrics) transcriptDrop() { m.transcriptDropped.With().Inc() }
+
+// controlDeadlineDrop counts one control connection a read deadline
+// closed.
+func (m *stationMetrics) controlDeadlineDrop() {
+	m.controlDeadlineDrops.With().Inc()
+}
+
+// printerReceiptDrop counts one receipt cut past the per-run
+// ceiling.
+func (m *stationMetrics) printerReceiptDrop() {
+	m.printerDroppedReceipts.With().Inc()
 }
 
 // controlReq counts one answered control plane request.

@@ -34,6 +34,19 @@ func TestToolchainTagsPinned(t *testing.T) {
 		t.Fatalf("tools/compose-e2e/run.sh PYIMG default %s != Makefile PYIMG %s", runPyImg, pyImg)
 	}
 
+	// every pinned ref carries its manifest-list digest (wave 5
+	// SEC-7): a floating tag fails here. Renovate's pinDigests
+	// maintains the digests after this wave; the gitleaks image was
+	// already pinned and stays the shape to copy.
+	for name, img := range map[string]string{"GOIMG": goImg, "PYIMG": pyImg, "NODEIMG": nodeImg} {
+		if !strings.Contains(img, "@sha256:") {
+			t.Fatalf("%s must be digest-pinned (tag@sha256:...), got %s", name, img)
+		}
+	}
+	if !strings.Contains(runPyImg, "@sha256:") {
+		t.Fatalf("tools/compose-e2e/run.sh PYIMG default must be digest-pinned, got %s", runPyImg)
+	}
+
 	// full-line matches: a shorter prefix tag must not satisfy a
 	// longer one (round 3, hardening note a: golang:1.27 used to
 	// satisfy golang:1.27-bookworm). The go job declares its
@@ -67,6 +80,21 @@ func TestToolchainTagsPinned(t *testing.T) {
 	}
 	if !fromOK {
 		t.Fatalf("the Dockerfile build stage must run %s", goImg)
+	}
+	// every ci.yml job container carries the digest too: the go job's
+	// map-form image line and the python, typescript, odoo and
+	// gitleaks jobs' plain container: lines
+	for _, line := range strings.Split(ci, "\n") {
+		trimmed := strings.TrimSpace(line)
+		ref := ""
+		if v, ok := strings.CutPrefix(trimmed, "image: "); ok {
+			ref = strings.TrimSpace(v)
+		} else if v, ok := strings.CutPrefix(trimmed, "container: "); ok {
+			ref = strings.TrimSpace(v)
+		}
+		if ref != "" && !strings.Contains(ref, "@sha256:") {
+			t.Fatalf("every ci.yml job container must be digest-pinned (tag@sha256:...), got %q", trimmed)
+		}
 	}
 	// The go tarball the python job pulls for the live exchange must
 	// be the same Go line as the gate image.

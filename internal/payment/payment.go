@@ -87,7 +87,7 @@ func (t *Terminal) Sale(data contract.SaleData) (contract.SaleAccepted, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state == "awaiting_card" || t.state == "processing" {
-		return contract.SaleAccepted{}, &cardError{code: "bad_request", msg: "terminal is busy"}
+		return contract.SaleAccepted{}, &cardError{code: contract.CodeBadRequest, msg: "terminal is busy"}
 	}
 	t.state = "awaiting_card"
 	t.reference = data.Reference
@@ -119,7 +119,7 @@ func (t *Terminal) CardInserted(reference string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state != "awaiting_card" || reference != t.reference {
-		return &cardError{code: "bad_request", msg: "no awaiting card dialog for " + reference}
+		return &cardError{code: contract.CodeBadRequest, msg: "no awaiting card dialog for " + reference}
 	}
 	t.state = "processing"
 	t.clk.After(3000000000, func() {
@@ -222,7 +222,7 @@ func (t *Terminal) SetOutcome(reference, outcome string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if outcome != "approved" && outcome != "declined" {
-		return &cardError{code: "bad_request", msg: "outcome must be approved or declined"}
+		return &cardError{code: contract.CodeBadRequest, msg: "outcome must be approved or declined"}
 	}
 	if t.qrState == "pending" && reference == t.reference {
 		if t.qrTimer != nil {
@@ -240,7 +240,7 @@ func (t *Terminal) SetOutcome(reference, outcome string) error {
 		return nil
 	}
 	if reference != t.reference {
-		return &cardError{code: "not_found", Message: "unknown reference"}
+		return &cardError{code: contract.CodeNotFound, Message: "unknown reference"}
 	}
 	t.outcome = outcome
 	return nil
@@ -251,7 +251,7 @@ func (t *Terminal) Status(reference string) (contract.StatusResult, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if reference != t.reference {
-		return contract.StatusResult{}, &cardError{code: "not_found", Message: "unknown reference"}
+		return contract.StatusResult{}, &cardError{code: contract.CodeNotFound, Message: "unknown reference"}
 	}
 	if t.qrState != "" {
 		return contract.StatusResult{Reference: reference, State: t.qrState}, nil
@@ -265,7 +265,7 @@ func (t *Terminal) Reversal(reference string) (contract.ReversalResultData, erro
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.state != "unknown" || reference != t.reference {
-		return contract.ReversalResultData{}, &cardError{code: "bad_request", msg: "reversal needs an unknown outcome"}
+		return contract.ReversalResultData{}, &cardError{code: contract.CodeBadRequest, msg: "reversal needs an unknown outcome"}
 	}
 	t.state = "reversed"
 	t.emit("event.reversal_result", contract.ReversalResultData{Reference: reference, Outcome: "reversed"})
@@ -278,7 +278,7 @@ func (t *Terminal) QRPresent(data contract.QRPresentData) (contract.QRPresentRes
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.qrState != "" && t.qrState != "settled" && t.qrState != "failed" && t.qrState != "expired" {
-		return contract.QRPresentResult{}, &cardError{code: "bad_request", msg: "a QRIS dialog is already open"}
+		return contract.QRPresentResult{}, &cardError{code: contract.CodeBadRequest, msg: "a QRIS dialog is already open"}
 	}
 	t.qrState = "presented"
 	t.reference = data.Reference
@@ -312,7 +312,7 @@ func (t *Terminal) QRScan(reference string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.qrState != "presented" || reference != t.reference {
-		return &cardError{code: "bad_request", msg: "no presented dialog for " + reference}
+		return &cardError{code: contract.CodeBadRequest, msg: "no presented dialog for " + reference}
 	}
 	t.qrState = "scanned"
 	t.emit("event.qris_status", contract.QRISStatusData{

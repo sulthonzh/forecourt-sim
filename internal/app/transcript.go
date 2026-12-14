@@ -8,7 +8,16 @@ import (
 	"sync"
 
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 )
+
+// maxTranscriptBytes is the transcript byte ceiling: past it,
+// recording stops at a record boundary (never a partial record) and
+// the file stays valid replayable NDJSON. The end record bypasses
+// the ceiling: a transcript without it would not replay. Package
+// var so tests can shorten it; external rotation is the operator
+// duty (RUNBOOK), the ceiling is the safety net.
+var maxTranscriptBytes int64 = 256 << 20
 
 // transcript is the station's transcript writer (one JSON object per
 // line, header first, end last). The recording package reads the same
@@ -26,9 +35,20 @@ type transcript struct {
 	scenario string
 	fillMode string
 	doc      contract.StationDocument
+
+	// m is the station metrics (nil outside a station: the tests);
+	// log is the oplog (nil stays silent): the write errors and the
+	// cap crossing surface instead of vanishing.
+	m   *stationMetrics
+	log *oplog.Logger
+
+	records int64
+	bytes   int64
+	dropped int64
+	capped  bool
 }
 
-func newTranscript(path string, seed int64, epoch, scenario, fillMode string, doc contract.StationDocument, stamp func() string, seq func() int64) (*transcript, error) {
+func newTranscript(path string, seed int64, epoch, scenario, fillMode string, doc contract.StationDocument, stamp func() string, seq func() int64, m *stationMetrics, log *oplog.Logger) (*transcript, error) {
 	f, err := os.Create(path)
 	if err != nil {
 		return nil, err
@@ -37,6 +57,7 @@ func newTranscript(path string, seed int64, epoch, scenario, fillMode string, do
 		f: f, w: bufio.NewWriter(f), ords: map[string]map[int64]int64{},
 		stamp: stamp, seq: seq, seed: seed, epoch: epoch,
 		scenario: scenario, fillMode: fillMode, doc: doc,
+		m: m, log: log,
 	}, nil
 }
 
@@ -55,11 +76,44 @@ func (t *transcript) write(rec contract.TranscriptRecord) {
 	}
 	b, err := json.Marshal(rec)
 	if err != nil {
+		// a record that cannot render surfaces, never vanishes
+		t.log.Log("error", "transcript_marshal_error", map[string]any{"kind": rec.Kind, "error": err.Error()})
 		return
 	}
-	t.w.Write(b)
+	if t.capped {
+		t.dropped++
+		if t.m != nil {
+			t.m.transcriptDrop()
+		}
+		return
+	}
+	if t.bytes+int64(len(b))+1 > maxTranscriptBytes {
+		// the ceiling: recording stops at this record boundary
+		// (never a partial record); the end record at Close still
+		// lands, so the file stays replayable
+		t.capped = true
+		t.dropped++
+		if t.m != nil {
+			t.m.transcriptDrop()
+		}
+		t.log.Log("warn", "transcript_capped", map[string]any{"ceiling_bytes": maxTranscriptBytes})
+		return
+	}
+	if _, err := t.w.Write(b); err != nil {
+		t.log.Log("error", "transcript_write_error", map[string]any{"error": err.Error()})
+		return
+	}
 	t.w.WriteByte('\n')
-	t.w.Flush()
+	t.records++
+	t.bytes += int64(len(b)) + 1
+	if t.m != nil {
+		t.m.transcriptRecord()
+		t.m.transcriptBytesN(int64(len(b)) + 1)
+	}
+	if err := t.w.Flush(); err != nil {
+		t.log.Log("error", "transcript_flush_error", map[string]any{"error": err.Error()})
+		return
+	}
 }
 
 // ordinal maps one connection to its accept-order ordinal per listener.
@@ -105,12 +159,29 @@ func (t *transcript) Close() error {
 	defer t.mu.Unlock()
 	if !t.closed {
 		t.closed = true
+		// the end record bypasses the ceiling: replay refuses a
+		// transcript without it
 		if b, err := json.Marshal(contract.TranscriptRecord{Kind: "end", Ts: t.stamp(), Seq: t.seq()}); err == nil {
 			t.w.Write(b)
 			t.w.WriteByte('\n')
+		} else {
+			t.log.Log("error", "transcript_marshal_error", map[string]any{"kind": "end", "error": err.Error()})
 		}
 	}
-	return t.w.Flush()
+	ferr := t.w.Flush()
+	if ferr != nil {
+		t.log.Log("error", "transcript_flush_error", map[string]any{"error": ferr.Error()})
+	}
+	// the durability tail of the end record: the bytes reach disk
+	// before Close reports success (#85)
+	serr := t.f.Sync()
+	if serr != nil {
+		t.log.Log("error", "transcript_sync_error", map[string]any{"error": serr.Error()})
+	}
+	if ferr != nil {
+		return ferr
+	}
+	return serr
 }
 
 // frame records one outgoing wire envelope; the record's seq is the
@@ -160,7 +231,8 @@ func (t *transcript) receipt(listener string, connID int64, rc contract.Receipt)
 
 // controlPairAt records one control request and its response, both at
 // the pre-call station time (a clock POST moves time during the call).
-func (t *transcript) controlPairAt(ts, method, path string, body []byte, status int, resp any) {
+// rid is the request's X-Request-Id value (empty when absent).
+func (t *transcript) controlPairAt(ts, method, path, rid string, body []byte, status int, resp any) {
 	reqBody := json.RawMessage(body)
 	if len(body) == 0 {
 		reqBody = json.RawMessage(`{}`)
@@ -168,8 +240,10 @@ func (t *transcript) controlPairAt(ts, method, path string, body []byte, status 
 	req, _ := json.Marshal(map[string]any{"method": method, "path": path, "body": reqBody})
 	resBody, _ := json.Marshal(resp)
 	res, _ := json.Marshal(map[string]any{"status": status, "body": json.RawMessage(resBody)})
-	t.write(contract.TranscriptRecord{Kind: "ctl_req", Conn: 1, Ts: ts, Seq: t.seq(), Msg: req})
-	t.write(contract.TranscriptRecord{Kind: "ctl_res", Conn: 1, Ts: ts, Seq: t.seq(), Msg: res})
+	// rid rides on the record, not inside msg: the replay's pairwise
+	// comparison reads msg only, so the optional field is replay-safe
+	t.write(contract.TranscriptRecord{Kind: "ctl_req", Conn: 1, Ts: ts, Seq: t.seq(), Msg: req, Rid: rid})
+	t.write(contract.TranscriptRecord{Kind: "ctl_res", Conn: 1, Ts: ts, Seq: t.seq(), Msg: res, Rid: rid})
 }
 
 // envData is the envelope as the msg field of a record.

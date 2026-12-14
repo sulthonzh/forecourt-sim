@@ -414,3 +414,46 @@ func TestFlowJitterRange(t *testing.T) {
 		}
 	}
 }
+
+// TestAmountPresetDeliversTheRoundedBoundaryVolume: the amount
+// preset's delivered volume rides core.ImpliedVolume through
+// FlowTick's clamp (the same path the wire transaction sees). At the
+// exact half-remainder boundary (10005*1000 = 1000*10000 + 5000 at
+// price 10000) the rounding term decides: 1001 mL, not 1000.
+func TestAmountPresetDeliversTheRoundedBoundaryVolume(t *testing.T) {
+	m, _, _ := setup(t, 666)
+	m.SetFillMode("instant")
+	authFP1(t, m, contract.Preset{Kind: "amount", AmountMinor: amountPtr(10005)})
+	m.NozzleUp()
+	tickN(m, 1)
+	txn := lastTxn(t, m)
+	if txn.VolumeML != 1001 {
+		t.Fatalf("amount 10005 at price 10000 must deliver the rounded 1001 mL, got %d", txn.VolumeML)
+	}
+	if txn.AmountMinor != 10005 {
+		t.Fatalf("the instant fill closes exactly on the amount, got %d", txn.AmountMinor)
+	}
+}
+
+// TestKeypadPresetUnauthorisedIsANoOp: the authorised precondition
+// guards KeypadPreset. An unauthorised point ignores the keypad
+// volume - the preset does not arm and the state does not change. The
+// mutated direction is reachable through Import, which carries Preset
+// without the authorised flag (a restored snapshot).
+func TestKeypadPresetUnauthorisedIsANoOp(t *testing.T) {
+	m, _, _ := setup(t, 666)
+	m.KeypadPreset(5000)
+	if m.authorised || m.preset.VolumeML != nil {
+		t.Fatalf("a keypad preset on an unauthorised point must be a no-op: authorised=%t preset=%+v", m.authorised, m.preset)
+	}
+	// the snapshot-restored shape: authorised false with a
+	// full_tank preset carried by Export/Import
+	e := m.Export()
+	e.Authorised = false
+	e.Preset = contract.Preset{Kind: "full_tank"}
+	m.Import(e)
+	m.KeypadPreset(5000)
+	if m.authorised || m.preset.Kind != "full_tank" || m.preset.VolumeML != nil {
+		t.Fatalf("the restored full_tank preset must survive a keypad preset on an unauthorised point: authorised=%t preset=%+v", m.authorised, m.preset)
+	}
+}

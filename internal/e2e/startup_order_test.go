@@ -65,7 +65,7 @@ func TestScenarioArmedBeforeListenersBind(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		router.Post("/clock", body)
+		router.Post("/clock", body, "")
 		cancel()
 		<-done
 

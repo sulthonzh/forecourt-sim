@@ -23,7 +23,7 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
     container:
-      image: golang:1.27-bookworm
+      image: golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
       # persistent engine-local build cache: the directory bind-mounts
       # into the job container, so the suite stops rebuilding the whole
       # tree on every run (adversarial B6). actions/cache is not used on
@@ -90,7 +90,7 @@ jobs:
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
-    container: python:3.15-bookworm
+    container: python:3.15-bookworm@sha256:685b99956d784f6237ddf974377fde9aca9c8ebbc2a294fcc204c5e5d3b8db6c
     timeout-minutes: 10
     # cancel superseded runs: a new push to the same pull request
     # stops the run the older push started. The literal job id is
@@ -126,7 +126,7 @@ jobs:
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
-    container: node:26-bookworm
+    container: node:26-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
     timeout-minutes: 15
     # cancel superseded runs: a new push to the same pull request
     # stops the run the older push started. The literal job id is
@@ -205,7 +205,7 @@ jobs:
     # repository becomes public.
     if: vars.odoo_integration_disabled != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, svr1]
-    container: golang:1.27-bookworm
+    container: golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
     timeout-minutes: 30
     # serialise across runs: the test sweeps leftover containers and
     # networks labelled forecourt-sim-odoo-itest on the shared daemon

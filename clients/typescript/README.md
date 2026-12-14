@@ -86,6 +86,9 @@ Two station behaviors are easy to misread:
 - a rate-limited control request answers HTTP 429 with a Retry-After
   header; the client surfaces it as a `ControlError` carrying
   `status` 429 and `retryAfterMs` in milliseconds, not as a timeout.
+- the frame cap counts characters (code units), not bytes; the ASCII
+  protocol boundary is pinned by tests, and the station's byte cap is
+  the enforcement authority.
 
 ## Tests
 

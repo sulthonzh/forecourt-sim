@@ -88,6 +88,10 @@ type session struct {
 	lastEvents int
 	replay     bool
 	done       func()
+	// advance moves the station's manual clock one second (nil on
+	// sessions without a station handle); the duplicate cell uses it
+	// so the verbatim comparison pins the ts byte too.
+	advance func()
 }
 
 // openSession binds the matrix cell's path to the surface's real
@@ -105,6 +109,7 @@ func openSession(t *testing.T, st *app.Station, surface, path string) *session {
 	switch {
 	case surface == "controller" && path == "replay":
 		sess := &session{replay: true}
+		sess.advance = func() { _ = st.Clock().Advance(time.Second) }
 		sess.call = func(t *testing.T, env contract.Envelope) contract.Envelope {
 			t.Helper()
 			resp, evts := st.FCC().Process(mem, env)
@@ -127,7 +132,8 @@ func openSession(t *testing.T, st *app.Station, surface, path string) *session {
 				t.Helper()
 				return exchange(t, c, br, env)
 			},
-			done: func() { _ = c.Close() },
+			done:    func() { _ = c.Close() },
+			advance: func() { _ = st.Clock().Advance(time.Second) },
 		}
 	default:
 		call := st.Dispense
@@ -135,6 +141,7 @@ func openSession(t *testing.T, st *app.Station, surface, path string) *session {
 			call = st.Pay
 		}
 		sess := &session{replay: true}
+		sess.advance = func() { _ = st.Clock().Advance(time.Second) }
 		sess.call = func(t *testing.T, env contract.Envelope) contract.Envelope {
 			t.Helper()
 			resp, evts := call(env, mem)
@@ -277,7 +284,14 @@ func runShape(t *testing.T, sess *session, surface, shape string) {
 		// response re-sent verbatim (same bytes, same seq and ts on
 		// the live paths), no events from the duplicate (replay
 		// cells; the step-5 pin), the state holding the first user.
+		// The dispenser replay cell advances the manual clock before
+		// the duplicate: the verbatim re-send must keep the ORIGINAL
+		// ts, so the byte comparison pins ts too (a re-stamp
+		// regression fails exactly this cell).
 		first := sess.call(t, stateRequest(surface, "m-dup", "cashier-1", 50000, 1))
+		if surface == "dispenser" && sess.replay && sess.advance != nil {
+			sess.advance()
+		}
 		second := sess.call(t, stateRequest(surface, "m-dup", "cashier-1", 50000, 1))
 		assertVerbatim(t, first, second)
 		assertNoReplayEvents(t, sess)

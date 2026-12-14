@@ -25,8 +25,24 @@ const maxFrame = 1 << 20
 var WriteTimeout = 5 * time.Second
 
 // Now stamps the last-resort internal_error frames; the app can leave
-// the default because a deterministic run never produces one.
+// the default because a deterministic run never produces one. A
+// manual-clock station overrides it with the station clock at boot;
+// a wall-clock boot restores the default (the override is package
+// state, and a test binary loads stations of both modes in one
+// process).
 var Now = func() string { return time.Now().UTC().Format(contract.TsLayout) }
+
+// OnHandlerError receives the raw error of the latent handler-error
+// path; the wire message stays generic. The app wires the operation
+// log here at boot (a nil function stays silent, and a nil logger
+// inside the app stays silent too - the oplog package's contract).
+// The device and codec packages import no telemetry package; the app
+// owns the wiring.
+var OnHandlerError func(c Conn, env contract.Envelope, err error)
+
+// handlerErrorMessage is the generic wire message of the latent
+// handler-error path: raw Go error text never reaches the wire.
+const handlerErrorMessage = "internal error"
 
 // ErrFrameTooLarge is returned for lines beyond maxFrame.
 var ErrFrameTooLarge = errors.New("frame too large")
@@ -259,9 +275,18 @@ func serveConn(c *tcpConn, handler Handler) error {
 		}
 		resp, herr := handler(c, env, mem)
 		if herr != nil {
+			// latent path: no handler returns an error today, so
+			// this branch is verified by inspection and carries no
+			// dedicated RED (wave-5 ruling). The wire message is the
+			// generic constant; the raw error goes to the operation
+			// log through OnHandlerError, and the frame ts comes from
+			// Now so a manual-clock station stamps no wall time.
+			if OnHandlerError != nil {
+				OnHandlerError(c, env, herr)
+			}
 			data, _ := json.Marshal(contract.ResponseData{
 				OK:    false,
-				Error: &contract.Error{Code: "internal_error", Message: herr.Error()},
+				Error: &contract.Error{Code: contract.CodeInternalError, Message: handlerErrorMessage},
 			})
 			resp = &contract.Envelope{
 				V:    1,
