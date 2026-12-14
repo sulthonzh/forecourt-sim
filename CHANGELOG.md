@@ -30,6 +30,14 @@ The private-development period, in the order the waves landed:
   digest-pinned toolchain images with hardened compose, typed
   constants for the wire error codes, and the python wheel license
   mirror with the client frame-cap notes.
+- Added: the attestation and claims wave: the profile conventions
+  (faithfulness on non-behaviour facts, mirror hosting, parameter
+  keys), the citation normalization batch, the matrix device column
+  and transport sources, the claim extensions (TLS2 error frame and
+  layout scoping, the HLD implementing clause, the escape reword),
+  the profile selection guide with the single-citation risk list,
+  the fp citation re-points, and the socket CF and wire-branch test
+  batch.
 
 <!-- v0.1.0 is cut at the publication flip (the founder's action):
      this section is renamed to [0.1.0] with its date then. -->
