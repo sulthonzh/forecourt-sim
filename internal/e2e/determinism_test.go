@@ -81,7 +81,7 @@ func runGolden(t *testing.T, seed int64) ([]byte, int) {
 	router := st.ControlRouter()
 	for i := 0; i < 30; i++ {
 		ms := int64(1000)
-		router.Post("/clock", marshalInput(t, contract.ClockInput{AdvanceMS: &ms}))
+		router.Post("/clock", marshalInput(t, contract.ClockInput{AdvanceMS: &ms}), "")
 	}
 
 	// stop the station: listeners close, the accepted connections

@@ -231,7 +231,8 @@ func (t *transcript) receipt(listener string, connID int64, rc contract.Receipt)
 
 // controlPairAt records one control request and its response, both at
 // the pre-call station time (a clock POST moves time during the call).
-func (t *transcript) controlPairAt(ts, method, path string, body []byte, status int, resp any) {
+// rid is the request's X-Request-Id value (empty when absent).
+func (t *transcript) controlPairAt(ts, method, path, rid string, body []byte, status int, resp any) {
 	reqBody := json.RawMessage(body)
 	if len(body) == 0 {
 		reqBody = json.RawMessage(`{}`)
@@ -239,8 +240,10 @@ func (t *transcript) controlPairAt(ts, method, path string, body []byte, status 
 	req, _ := json.Marshal(map[string]any{"method": method, "path": path, "body": reqBody})
 	resBody, _ := json.Marshal(resp)
 	res, _ := json.Marshal(map[string]any{"status": status, "body": json.RawMessage(resBody)})
-	t.write(contract.TranscriptRecord{Kind: "ctl_req", Conn: 1, Ts: ts, Seq: t.seq(), Msg: req})
-	t.write(contract.TranscriptRecord{Kind: "ctl_res", Conn: 1, Ts: ts, Seq: t.seq(), Msg: res})
+	// rid rides on the record, not inside msg: the replay's pairwise
+	// comparison reads msg only, so the optional field is replay-safe
+	t.write(contract.TranscriptRecord{Kind: "ctl_req", Conn: 1, Ts: ts, Seq: t.seq(), Msg: req, Rid: rid})
+	t.write(contract.TranscriptRecord{Kind: "ctl_res", Conn: 1, Ts: ts, Seq: t.seq(), Msg: res, Rid: rid})
 }
 
 // envData is the envelope as the msg field of a record.

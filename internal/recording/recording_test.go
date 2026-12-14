@@ -117,9 +117,9 @@ func runRecorded(t *testing.T) []string {
 
 	// control calls
 	router := st.ControlRouter()
-	router.Get("/healthz")
+	router.Get("/healthz", "")
 	ms := int64(1000)
-	router.Post("/clock", mustJSON(t, contract.ClockInput{AdvanceMS: &ms}))
+	router.Post("/clock", mustJSON(t, contract.ClockInput{AdvanceMS: &ms}), "")
 
 	conn.Close()
 	dconn.Close()

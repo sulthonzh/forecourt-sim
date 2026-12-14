@@ -389,6 +389,7 @@ type TranscriptRecord struct {
 	Seq      int64            `json:"seq"`
 	Msg      json.RawMessage  `json:"msg,omitempty"`
 	Raw      string           `json:"raw,omitempty"`
+	Rid      string           `json:"rid,omitempty"`
 	Seed     *int64           `json:"seed,omitempty"`
 	Epoch    string           `json:"epoch,omitempty"`
 	Scenario string           `json:"scenario,omitempty"`

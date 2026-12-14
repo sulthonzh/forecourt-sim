@@ -198,11 +198,11 @@ func TestRouterMetricsRoute(t *testing.T) {
 		return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint "+path)
 	}
 	r := &control.Router{
-		Get:     notFound,
-		Post:    func(path string, body []byte) (int, any) { return notFound(path) },
+		Get:     func(path, rid string) (int, any) { return notFound(path) },
+		Post:    func(path string, body []byte, rid string) (int, any) { return notFound(path) },
 		Metrics: func() []byte { return []byte("# HELP x h\n# TYPE x counter\nx 1\n") },
 	}
-	if status, _ := r.Get("/metrics"); status != 404 {
+	if status, _ := r.Get("/metrics", ""); status != 404 {
 		t.Fatalf("Get(\"/metrics\") must stay 404, got %d", status)
 	}
 	rec := httptest.NewRecorder()
@@ -231,14 +231,14 @@ func TestRouterMetricsRoute(t *testing.T) {
 func TestRouterObserveLabels(t *testing.T) {
 	var seen []string
 	r := &control.Router{
-		Get: func(path string) (int, any) {
+		Get: func(path, rid string) (int, any) {
 			switch path {
 			case "/healthz", "/":
 				return control.StatusOK, map[string]any{"ok": true}
 			}
 			return control.StatusNotFound, control.ErrorBody("not_found", "no such endpoint")
 		},
-		Post: func(path string, body []byte) (int, any) {
+		Post: func(path string, body []byte, rid string) (int, any) {
 			switch path {
 			case "/actions":
 				return control.StatusBadRequest, control.ErrorBody("bad_request", "x")
@@ -288,5 +288,39 @@ func TestRouterObserveLabels(t *testing.T) {
 	}
 	if strings.Join(seen, ";") != strings.Join(want, ";") {
 		t.Fatalf("observed requests:\nwant %v\ngot  %v", want, seen)
+	}
+}
+
+// TestHeadJoinsGet: HEAD joins GET in the method switch, so a
+// monitor's HEAD probe on any read-only endpoint answers like GET
+// (net/http strips the response body itself). POST endpoints keep
+// rejecting HEAD through the path dispatch.
+func TestHeadJoinsGet(t *testing.T) {
+	st, ts := newTestStation(t)
+	_ = st
+	code, _ := call(t, ts, "HEAD", "/healthz", nil)
+	if code != 200 {
+		t.Fatalf("HEAD /healthz must answer 200 like GET, got %d", code)
+	}
+}
+
+// TestRequestIDEchoesOnly: a request carrying X-Request-Id gets the
+// same value back on the response header; a request without it gets
+// no header (echo-only: the station never mints an id).
+func TestRequestIDEchoesOnly(t *testing.T) {
+	st, ts := newTestStation(t)
+	_ = st
+	req := httptest.NewRequest("GET", "/healthz", nil)
+	req.Header.Set("X-Request-Id", "rid-e2e-1")
+	rec := httptest.NewRecorder()
+	ts.Config.Handler.ServeHTTP(rec, req)
+	if got := rec.Header().Get("X-Request-Id"); got != "rid-e2e-1" {
+		t.Fatalf("X-Request-Id must echo verbatim, got %q", got)
+	}
+	req = httptest.NewRequest("GET", "/healthz", nil)
+	rec = httptest.NewRecorder()
+	ts.Config.Handler.ServeHTTP(rec, req)
+	if got := rec.Header().Get("X-Request-Id"); got != "" {
+		t.Fatalf("a request without X-Request-Id must not grow one, got %q", got)
 	}
 }

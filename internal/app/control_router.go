@@ -20,31 +20,31 @@ func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millis
 // limited rejections never reach the wrappers, so they write no
 // transcript record.
 func (s *Station) ControlRouter() *control.Router {
-	get := func(path string) (int, any) { return s.controlGet(path) }
-	post := func(path string, body []byte) (int, any) { return s.controlPost(path, body) }
+	get := func(path, rid string) (int, any) { return s.controlGet(path) }
+	post := func(path string, body []byte, rid string) (int, any) { return s.controlPost(path, body) }
 	if s.rec != nil {
-		get = func(path string) (int, any) {
+		get = func(path, rid string) (int, any) {
 			pre := s.now()
 			status, out := s.controlGet(path)
-			s.rec.controlPairAt(pre, "GET", path, nil, status, out)
+			s.rec.controlPairAt(pre, "GET", path, rid, nil, status, out)
 			return status, out
 		}
-		post = func(path string, body []byte) (int, any) {
+		post = func(path string, body []byte, rid string) (int, any) {
 			pre := s.now()
 			status, out := s.controlPost(path, body)
-			s.rec.controlPairAt(pre, "POST", path, body, status, out)
+			s.rec.controlPairAt(pre, "POST", path, rid, body, status, out)
 			return status, out
 		}
 	}
-	getInflight := func(path string) (int, any) {
+	getInflight := func(path, rid string) (int, any) {
 		s.m.inflightEnter()
 		defer s.m.inflightLeave()
-		return get(path)
+		return get(path, rid)
 	}
-	postInflight := func(path string, body []byte) (int, any) {
+	postInflight := func(path string, body []byte, rid string) (int, any) {
 		s.m.inflightEnter()
 		defer s.m.inflightLeave()
-		return post(path, body)
+		return post(path, body, rid)
 	}
 	return &control.Router{
 		Get:     getInflight,

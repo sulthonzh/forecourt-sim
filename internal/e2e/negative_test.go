@@ -55,7 +55,7 @@ func negBoot(t *testing.T, record string) (*app.Station, func()) {
 func setFault(t *testing.T, st *app.Station, kind string, on bool) {
 	t.Helper()
 	r := st.ControlRouter()
-	if status, _ := r.Post("/faults", marshalFault(t, contract.Fault{Type: kind, On: on})); status != 200 {
+	if status, _ := r.Post("/faults", marshalFault(t, contract.Fault{Type: kind, On: on}), ""); status != 200 {
 		t.Fatalf("fault %s: status %d", kind, status)
 	}
 }

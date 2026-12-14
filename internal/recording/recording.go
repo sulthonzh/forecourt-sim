@@ -234,9 +234,9 @@ func ReplayFile(path string) (Report, error) {
 			var status int
 			var out any
 			if req.Method == "GET" {
-				status, out = router.Get(req.Path)
+				status, out = router.Get(req.Path, "")
 			} else {
-				status, out = router.Post(req.Path, []byte(req.Body))
+				status, out = router.Post(req.Path, []byte(req.Body), "")
 			}
 			_ = st.NextSeq() // the ctl_res record consumes one
 			produce("ctl_res", contract.Envelope{V: 1, Type: "ctl_res", Ts: in.Ts, Data: json.RawMessage(canonicalBytes(map[string]any{"status": status, "body": out}))})

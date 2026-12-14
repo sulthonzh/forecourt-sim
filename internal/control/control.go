@@ -12,17 +12,21 @@ import (
 )
 
 // Router routes control requests; Get and Post return the status code
-// and the JSON body (any marshallable value, or json.RawMessage).
-// Limit, when set, bounds every path's request rate in ServeHTTP;
-// Get and Post stay unlimited for the in-process callers (the replay
-// engine re-runs recorded requests, which must never be rejected).
-// Metrics, when set, answers GET /metrics in ServeHTTP before the
-// dispatch, so the scrape consumes no station sequence number and no
-// transcript record. Observe, when set, receives every answered
-// request's route label, method and status.
+// and the JSON body (any marshallable value, or json.RawMessage). The
+// rid argument is the request's X-Request-Id value (empty when the
+// request carried none): the recording wrappers write it onto the
+// transcript's ctl_req and ctl_res records. Limit, when set, bounds
+// every path's request rate in ServeHTTP; Get and Post stay unlimited
+// for the in-process callers (the replay engine re-runs recorded
+// requests, which must never be rejected). Metrics, when set, answers
+// GET and HEAD /metrics in ServeHTTP before the dispatch, so the
+// scrape consumes no station sequence number and no transcript
+// record.
+// Observe, when set, receives every answered request's route label,
+// method and status.
 type Router struct {
-	Get     func(path string) (int, any)
-	Post    func(path string, body []byte) (int, any)
+	Get     func(path, rid string) (int, any)
+	Post    func(path string, body []byte, rid string) (int, any)
 	Limit   *Limiter
 	Metrics func() []byte
 	Observe func(endpoint, method string, status int)
@@ -50,6 +54,15 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if path == "" {
 		path = "/"
 	}
+	// the request id is ECHO-ONLY: a caller that sends X-Request-Id
+	// gets the same value back on the response and on the transcript's
+	// ctl_req/ctl_res records (the recording wrappers read it through
+	// Get and Post's rid argument); a request without one grows none.
+	// The body schemas stay frozen.
+	rid := req.Header.Get("X-Request-Id")
+	if rid != "" {
+		w.Header().Set("X-Request-Id", rid)
+	}
 	if r.Limit != nil {
 		if ok, retry := r.Limit.Allow(req.RemoteAddr); !ok {
 			w.Header().Set("Content-Type", "application/json")
@@ -60,7 +73,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
-	if r.Metrics != nil && req.Method == http.MethodGet && path == "/metrics" {
+	if r.Metrics != nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) && path == "/metrics" {
 		body := r.Metrics()
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(StatusOK)
@@ -71,19 +84,22 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var status int
 	var body any
 	switch req.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodHead:
+		// HEAD joins GET so a monitor's HEAD probe answers like GET
+		// (net/http strips the response body itself); POST endpoints
+		// still reject HEAD through the path dispatch below.
 		if r.Get == nil {
 			status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
 			break
 		}
-		status, body = r.Get(path)
+		status, body = r.Get(path, rid)
 	case http.MethodPost:
 		raw, _ := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 		if r.Post == nil {
 			status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
 			break
 		}
-		status, body = r.Post(path, raw)
+		status, body = r.Post(path, raw, rid)
 	default:
 		status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
 	}
