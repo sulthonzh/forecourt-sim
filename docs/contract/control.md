@@ -65,7 +65,10 @@ seconds; past the cap a new key is judged by the global bucket
 only. Past the limit the answer is 429 with a Retry-After header of
 whole seconds and the error body code `rate_limited`. This is the
 abuse bound of an unauthenticated plane, not access control: keep
-the listener on the loopback. The buckets run on the wall clock
+the listener on the loopback. The limit keys on the connection's
+RemoteAddr: do not place the plane behind a shared reverse proxy,
+or every client shares one key and the per-connection budget
+collapses to a per-proxy budget. The buckets run on the wall clock
 (the virtual clock stands still in manual mode). Direct in-process
 Get and Post calls are not limited, and a rejection is never
 written to a transcript.

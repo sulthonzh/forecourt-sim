@@ -4,6 +4,23 @@ services:
     build: .
     image: forecourt-sim:dev
     command: ["station", "--fcc-addr", "0.0.0.0:17001", "--dispenser-addr", "0.0.0.0:17010", "--payment-addr", "0.0.0.0:17020", "--printer-addr", "0.0.0.0:17030", "--control-addr", "0.0.0.0:17100", "--scenario", "${FORECOURT_SIM_SCENARIO:-}", "--record", "/data/transcript.ndjson", "--data", "/data"]
+    # the compose twin of the Dockerfile HEALTHCHECK (same
+    # parameters): the probe binary is baked into the image and hits
+    # the control plane on the container loopback
+    healthcheck:
+      test: ["CMD", "/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    # the station's stdout/stderr (oplog JSON lines, plain logs) stay
+    # bounded: compose defaults would grow json-file logs without
+    # limit
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     ports:
       - "127.0.0.1:17001:17001"
       - "127.0.0.1:17010:17010"

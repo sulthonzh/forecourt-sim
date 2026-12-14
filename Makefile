@@ -4,9 +4,9 @@
 # the current context is not the one you want.
 ENGINE ?=
 DCTX = $(if $(ENGINE),--context $(ENGINE),)
-GOIMG ?= golang:1.27-bookworm
-PYIMG ?= python:3.15-bookworm
-NODEIMG ?= node:26-bookworm
+GOIMG ?= golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
+PYIMG ?= python:3.15-bookworm@sha256:685b99956d784f6237ddf974377fde9aca9c8ebbc2a294fcc204c5e5d3b8db6c
+NODEIMG ?= node:26-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
 COVFLOOR ?= 78
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 # The product version the build target stamps into the binary: the

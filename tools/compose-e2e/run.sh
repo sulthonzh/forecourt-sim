@@ -40,7 +40,7 @@ fi
 DC="docker $DCTX compose -p forecourt-sim"
 IMG=forecourt-sim:dev
 VOL=forecourt-sim_sim-data
-PYIMG=${PYIMG:-python:3.15-bookworm}
+PYIMG=${PYIMG:-python:3.15-bookworm@sha256:685b99956d784f6237ddf974377fde9aca9c8ebbc2a294fcc204c5e5d3b8db6c}
 command -v make >/dev/null 2>&1 || fail "make is required: the quickstart legs drive the documented make targets"
 PROBE="docker $DCTX run --rm --network host -i $PYIMG python3 -"
 
