@@ -682,6 +682,7 @@ func TestMetricsEndpointSeries(t *testing.T) {
 	}
 	pos.Close()
 	disp.Close()
+	pay.Close()
 }
 
 // dialDev dials one NDJSON device port and reads its frames.
