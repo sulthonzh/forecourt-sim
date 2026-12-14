@@ -324,3 +324,25 @@ func TestRequestIDEchoesOnly(t *testing.T) {
 		t.Fatalf("a request without X-Request-Id must not grow one, got %q", got)
 	}
 }
+
+// TestTooLargeBodyAnswers413: a body past the 1 MiB cap answers HTTP
+// 413 with the frozen bad_request body code (status only: no new
+// wire code).
+func TestTooLargeBodyAnswers413(t *testing.T) {
+	st, ts := newTestStation(t)
+	_ = st
+	big := strings.Repeat("x", (1<<20)+10)
+	req := httptest.NewRequest("POST", "/actions", strings.NewReader(big))
+	rec := httptest.NewRecorder()
+	ts.Config.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a body past the 1 MiB cap must answer 413, got %d", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("the 413 answer must still be the JSON error envelope: %v", err)
+	}
+	if e, ok := body["error"].(map[string]any); !ok || e["code"] != "bad_request" {
+		t.Fatalf("the 413 body keeps the frozen bad_request code: %v", body)
+	}
+}

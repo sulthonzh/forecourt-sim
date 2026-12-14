@@ -370,6 +370,30 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 	if o.ControlRateLimit > 0 {
 		s.limiter = control.NewLimiter(o.ControlRateLimit, time.Now)
 	}
+	// the operation log rides the server package's silent-by-default
+	// hook: the latent handler-error path logs the raw error through
+	// it instead of putting it on the wire (a nil logger inside the
+	// closure stays silent, the oplog package's contract)
+	server.OnHandlerError = func(c server.Conn, env contract.Envelope, err error) {
+		s.log.Log("error", "handler_error", map[string]any{
+			"conn":  c.ID(),
+			"type":  env.Type,
+			"error": err.Error(),
+		})
+	}
+	if o.ClockMode == "manual" {
+		// a manual-clock station stamps the latent handler-error
+		// frames from the station clock too: no wall time lands on a
+		// deterministic station.
+		nowFn := s.now
+		server.Now = func() string { return nowFn() }
+	} else {
+		// a wall-clock station restores the package default: the
+		// override is package state, and without the reset a manual
+		// station's stamp would leak into every later station in
+		// the same process (the test binaries)
+		server.Now = func() string { return time.Now().UTC().Format(contract.TsLayout) }
+	}
 	s.registerGauges()
 	// Every controller event reaches the command line transaction
 	// buffer twice over, deduped by transaction id: the capture hook
@@ -919,20 +943,26 @@ func (s *Station) broadcastDevice(set *connSet, surface string, env contract.Env
 // dispOf resolves the dispenser a request names (fuelling_point,
 // dispenser, or nozzle field when no id was given; only a
 // single-dispenser station answers for any id, a multi-dispenser
-// station requires a known id).
-func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
+// station requires a known id). A corrupt payload surfaces the decode
+// error: the caller answers bad_request, never a misleading
+// not_found.
+func (s *Station) dispOf(env contract.Envelope) (*dispenser.Dispenser, error) {
 	var probe struct {
 		FuellingPoint string `json:"fuelling_point"`
 		Dispenser     string `json:"dispenser"`
 		Nozzle        string `json:"nozzle"`
 	}
-	_ = json.Unmarshal(env.Data, &probe)
+	if err := json.Unmarshal(env.Data, &probe); err != nil {
+		// a corrupt payload is a bad_request (the plane's other
+		// decoders agree), never a misleading not_found
+		return nil, err
+	}
 	id := probe.FuellingPoint
 	if id == "" {
 		id = probe.Dispenser
 	}
 	if d := s.dispenser[id]; d != nil {
-		return d
+		return d, nil
 	}
 	// a nozzle names its fuelling point only when no id was given
 	// (get_price and get_totals payloads carry only the nozzle); an
@@ -940,14 +970,14 @@ func (s *Station) dispOf(env contract.Envelope) *dispenser.Dispenser {
 	if id == "" && probe.Nozzle != "" {
 		for _, m := range s.fps {
 			if m.NozzleID() == probe.Nozzle {
-				return s.dispenser[m.ID()]
+				return s.dispenser[m.ID()], nil
 			}
 		}
 	}
 	if len(s.fps) == 1 {
-		return s.dispenser[s.fps[0].ID()]
+		return s.dispenser[s.fps[0].ID()], nil
 	}
-	return nil
+	return nil, nil
 }
 
 // dispenserTypeKnown reports whether the type belongs to the
@@ -977,7 +1007,10 @@ func (s *Station) dispatchDispenser(env contract.Envelope) (contract.Envelope, [
 		}
 		return s.okFrame(env.ID, contract.AcceptedResult{Accepted: true}), nil
 	}
-	d := s.dispOf(env)
+	d, dispErr := s.dispOf(env)
+	if dispErr != nil {
+		return s.errorFrame(env.ID, "bad_request", "malformed"), nil
+	}
 	if d == nil && dispenserTypeKnown(env.Type) {
 		return s.wireErrFrame(env.ID, &core.Error{Code: "not_found", Message: "unknown fuelling point or dispenser"}), nil
 	}

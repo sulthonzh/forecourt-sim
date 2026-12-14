@@ -127,10 +127,11 @@ The binary, manual clock, a transcript and receipt files:
       --record run.ndjson --data rundir -fsc-addr auto
 
 The station writes JSON operation-log lines to stderr (first and
-last of a run):
+last of a run, and fatal_error when a boot fails):
 
     {"level":"info","listeners":["atg","control","dispenser","fcc","fsc","payment","printer"],"msg":"station_listening",...}
     {"level":"info","msg":"station_stopped",...}
+    {"level":"error","error":"control plane: listen tcp 127.0.0.1:17100: bind: address already in use","msg":"fatal_error","subcommand":"station",...}
 
 Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
 the transcript closes with its end record (a supervised stop makes

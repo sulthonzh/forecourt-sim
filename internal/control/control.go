@@ -4,6 +4,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -94,7 +95,22 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		status, body = r.Get(path, rid)
 	case http.MethodPost:
-		raw, _ := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
+		raw, readErr := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
+		if readErr != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(readErr, &tooLarge) {
+				// a body past the cap answers HTTP 413: status only,
+				// the body code stays the frozen bad_request
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(StatusRequestEntityTooLarge)
+				_ = json.NewEncoder(w).Encode(errorBody("bad_request", "request body exceeds the control plane's 1 MiB cap"))
+				r.observe(path, req.Method, StatusRequestEntityTooLarge)
+				return
+			}
+			// any other read error (a hangup mid-body) keeps the
+			// historical path: the partial bytes reach the decoder
+			// and answer bad_request from there
+		}
 		if r.Post == nil {
 			status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
 			break
@@ -151,6 +167,8 @@ const (
 	StatusNotFound        = http.StatusNotFound
 	StatusInternal        = http.StatusInternalServerError
 	StatusTooManyRequests = http.StatusTooManyRequests
+	// StatusRequestEntityTooLarge names the over-cap body answer (413).
+	StatusRequestEntityTooLarge = http.StatusRequestEntityTooLarge
 )
 
 // retrySeconds renders the Retry-After header: whole seconds,

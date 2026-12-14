@@ -13,6 +13,20 @@ import (
 // msDuration converts milliseconds to a duration.
 func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
 
+// parseDetailRunes caps the json parse detail appended to a
+// malformed-body message: the integrator sees which byte failed, the
+// message stays bounded no matter what the decoder reports.
+const parseDetailRunes = 120
+
+// clipRunes bounds s to its first max runes.
+func clipRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
 // ControlRouter builds the control plane HTTP router over this
 // station, recording request and response pairs when recording runs
 // and counting every answered request, with the inflight gauge
@@ -106,7 +120,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/clock":
 		var in contract.ClockInput
 		if err := json.Unmarshal(body, &in); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed clock input")
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed clock input: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if in.AdvanceMS != nil {
 			if s.o.ClockMode != "manual" {
@@ -126,7 +140,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/actions":
 		var a contract.Action
 		if err := json.Unmarshal(body, &a); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed action")
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed action: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if deviceMessage(a.Type) {
 			return control.StatusBadRequest, control.ErrorBody("bad_request", "device messages are not control actions")
@@ -138,7 +152,7 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 	case "/faults":
 		var f contract.Fault
 		if err := json.Unmarshal(body, &f); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed fault")
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed fault: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		if err := s.SetFault(f.Type, f.On); err != nil {
 			return s.errBody(err)
@@ -148,7 +162,10 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		var in struct {
 			Name string `json:"name"`
 		}
-		if err := json.Unmarshal(body, &in); err != nil || in.Name == "" {
+		if err := json.Unmarshal(body, &in); err != nil {
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "scenarios need a name: "+clipRunes(err.Error(), parseDetailRunes))
+		}
+		if in.Name == "" {
 			return control.StatusBadRequest, control.ErrorBody("bad_request", "scenarios need a name")
 		}
 		if err := s.StartScenario(in.Name); err != nil {
@@ -159,13 +176,17 @@ func (s *Station) controlPost(path string, body []byte) (int, any) {
 		var in struct {
 			Name string `json:"name"`
 		}
-		_ = json.Unmarshal(body, &in)
+		if err := json.Unmarshal(body, &in); err != nil {
+			// the discarded-decoder residual: a malformed snapshots
+			// body answers bad_request like the other decoders
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed snapshot input: "+clipRunes(err.Error(), parseDetailRunes))
+		}
 		snap := s.Snapshot(in.Name)
 		return control.StatusOK, snap
 	case "/reset":
 		var in contract.ResetInput
 		if err := json.Unmarshal(body, &in); err != nil {
-			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed reset input")
+			return control.StatusBadRequest, control.ErrorBody("bad_request", "malformed reset input: "+clipRunes(err.Error(), parseDetailRunes))
 		}
 		var err error
 		if in.SnapshotID == "" {

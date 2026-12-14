@@ -159,6 +159,13 @@ func Run(args []string) int {
 		return 2
 	}
 	if err != nil {
+		// the structured line lands first: a boot failure is
+		// observable in the JSON operation log (RUNBOOK's stderr
+		// contract), the plain-text hint follows for the operator
+		oplog.New(stderrWriter).Log("error", "fatal_error", map[string]any{
+			"subcommand": args[0],
+			"error":      err.Error(),
+		})
 		fmt.Fprintf(stderrWriter, "%s: %v\n", args[0], err)
 	}
 	return code
