@@ -7,6 +7,7 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
 	"github.com/sulthonzh/forecourt-sim/internal/control"
 	"github.com/sulthonzh/forecourt-sim/internal/core"
+	"github.com/sulthonzh/forecourt-sim/internal/version"
 )
 
 // msDuration converts milliseconds to a duration.
@@ -70,7 +71,7 @@ func (s *Station) errBody(err error) (int, any) {
 func (s *Station) controlGet(path string) (int, any) {
 	switch path {
 	case "/healthz":
-		return control.StatusOK, map[string]any{"ok": true}
+		return control.StatusOK, map[string]any{"ok": true, "version": version.Value}
 	case "/station":
 		return control.StatusOK, s.doc
 	case "/clock":

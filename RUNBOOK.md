@@ -101,7 +101,13 @@ One distinction to keep straight: `make test`, `make fmt`, `make
 matrix` and `make clients` run against the working tree, while `make
 check`, `make vet` and `make build` pipe `git archive HEAD` and verify
 the last commit. An uncommitted change is invisible to `make check`;
-commit it first, or use `make test` for the tree as it stands.
+commit it first, or use `make test` for the tree as it stands. The
+same split has a build twin: `make build` and `make check` compile
+the committed HEAD, while `compose up --build` builds the image from
+the working tree on purpose (compose.yaml `build: .`); that is the
+dev semantic, and a dirty tree silently builds and runs uncommitted
+code, so run `make check` before trusting what a compose station
+tells you.
 
 ## Task 2: run the station
 

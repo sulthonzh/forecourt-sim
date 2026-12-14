@@ -9,6 +9,11 @@ PYIMG ?= python:3.15-bookworm
 NODEIMG ?= node:26-bookworm
 COVFLOOR ?= 78
 RUNGO = mkdir -p /w && tar -x -C /w && cd /w
+# The product version the build target stamps into the binary: the
+# git tag without its leading v when one points at HEAD, the
+# abbreviated commit otherwise, dev when git is unavailable. The
+# release train stamps the tag.
+VERSION ?= $(shell (git describe --tags --always --dirty 2>/dev/null || echo dev) | sed 's/^v//')
 
 .PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
 
@@ -26,7 +31,7 @@ fmt:
 build:
 	@mkdir -p bin
 	git archive --format=tar HEAD | docker $(DCTX) run -i --rm $(GOIMG) sh -c \
-	  '$(RUNGO) && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/forecourt-sim ./cmd/forecourt-sim && tar -c -C /out forecourt-sim' \
+	  '$(RUNGO) && CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w -X github.com/sulthonzh/forecourt-sim/internal/version.Value=$(VERSION)" -o /out/forecourt-sim ./cmd/forecourt-sim && tar -c -C /out forecourt-sim' \
 	  | tar -x -C bin
 
 matrix:

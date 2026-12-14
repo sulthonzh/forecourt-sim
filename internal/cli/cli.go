@@ -16,6 +16,7 @@ import (
 	"github.com/sulthonzh/forecourt-sim/internal/atg"
 	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 	"github.com/sulthonzh/forecourt-sim/internal/recording"
+	"github.com/sulthonzh/forecourt-sim/internal/version"
 )
 
 const usage = `forecourt-sim: open-source forecourt equipment simulators
@@ -32,7 +33,8 @@ subcommands:
   replay     re-run a transcript against a fresh station and compare
 
 Every listener binds 127.0.0.1 unless its address flag says otherwise.
-The control plane has no authentication: never expose it beyond the host.`
+The control plane has no authentication: never expose it beyond the host.
+forecourt-sim --version prints the product version and exits.`
 
 // Loopback is the default host of every listener.
 const Loopback = "127.0.0.1"
@@ -41,6 +43,12 @@ const Loopback = "127.0.0.1"
 var stderrWriter io.Writer = os.Stderr
 
 func setStderr(w io.Writer) { stderrWriter = w }
+
+// stdoutWriter is where command output goes: the --version line
+// (tests swap it).
+var stdoutWriter io.Writer = os.Stdout
+
+func setStdout(w io.Writer) { stdoutWriter = w }
 
 type listenFlags struct {
 	addr, dispAddr, payAddr, printAddr, ctlAddr string
@@ -128,6 +136,10 @@ func Run(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderrWriter, usage)
 		return 2
+	}
+	if args[0] == "--version" || args[0] == "-version" {
+		fmt.Fprintln(stdoutWriter, version.Value)
+		return 0
 	}
 	var (
 		code int

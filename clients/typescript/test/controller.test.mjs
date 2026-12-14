@@ -516,3 +516,206 @@ test("getTotals returns the per-nozzle totalisers", async () => {
     server.close();
   }
 });
+
+// The frame cap: the py twin's MAX_FRAME semantics mirrored byte for
+// byte. The arithmetic is the server's own (internal/server
+// TestFrameBoundaryExact): a frame's total counts its newline, the
+// largest accepted frame is exactly 1 MiB total, and length past the
+// cap with no newline is an oversized frame that fail-stops the
+// client (the py twin's _fail_closed).
+const MAX_FRAME = 1 << 20;
+
+// responseFrame builds a valid response envelope whose wire size is
+// exactly totalLen bytes: the JSON is totalLen - 1 bytes, one byte
+// reserved for the newline, the same arithmetic the server's
+// TestFrameBoundaryExact pins.
+function responseFrame(totalLen) {
+  const obj = {
+    v: 1, type: "response", id: "1", ts: "2027-01-01T00:00:01.000Z",
+    data: { ok: true, result: { station_id: "stn-01", pad: "" } },
+  };
+  const pad = totalLen - 1 - JSON.stringify(obj).length;
+  if (pad < 0) throw new Error(`cannot build a ${totalLen} byte frame`);
+  obj.data.result.pad = "a".repeat(pad);
+  const wire = JSON.stringify(obj);
+  if (wire.length !== totalLen - 1) {
+    throw new Error(`built a ${wire.length + 1} byte frame, want ${totalLen}`);
+  }
+  return wire + "\n";
+}
+
+test("an oversized frame with no newline fails the typed frame_too_large error and fail-stops the client", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    // the oversized garbage leaves as soon as the client's request
+    // lands: 1 MiB + 64 bytes, no newline anywhere in it
+    conn.on("data", () => conn.write("x".repeat(MAX_FRAME + 64)));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port, 300);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  let watchdog;
+  const failure = await Promise.race([
+    client.getStation().then(
+      () => null,
+      (err) => err,
+    ),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: the oversized frame raised nothing")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  try {
+    assert.ok(failure instanceof ForecourtError, `the request must fail with the typed frame_too_large error, got ${failure}`);
+    assert.equal(failure.code, "frame_too_large");
+    // the py twin's message, byte for byte
+    assert.equal(failure.message, "frame_too_large: a frame exceeded the 1048576 byte cap");
+    assert.ok(errors.length >= 1, "onError must hear the cap");
+    assert.equal(errors[0].code, "frame_too_large");
+    // fail-stop: the connection is gone, so a later call refuses as
+    // closed instead of resuming reads (the py twin's _require_open);
+    // the follow-up "closed" onError emission is the socket's close
+    // event reporting the teardown the cap performed
+    await assert.rejects(
+      () => client.getStation(),
+      (err) => err instanceof ForecourtError && err.code === "closed",
+    );
+    assert.throws(
+      () => client.onEvent(() => {}),
+      (err) => err instanceof ForecourtError && err.code === "closed",
+    );
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a frame of exactly the 1 MiB cap is answered (the boundary the server pins)", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        // the answer's wire size is exactly maxFrame: the JSON plus
+        // its newline, the largest frame the server accepts
+        conn.write(responseFrame(MAX_FRAME));
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  try {
+    const station = await client.getStation();
+    assert.equal(station.station_id, "stn-01");
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(errors.length, 0, "an at-cap frame must not trip the cap");
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a frame one byte over the cap fails the typed frame_too_large error (the boundary the server pins)", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    let buffer = "";
+    conn.on("data", (chunk) => {
+      buffer += chunk;
+      let nl = buffer.indexOf("\n");
+      while (nl !== -1) {
+        const req = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        conn.write(responseFrame(MAX_FRAME + 1));
+        nl = buffer.indexOf("\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  let watchdog;
+  const failure = await Promise.race([
+    client.getStation().then(
+      () => null,
+      (err) => err,
+    ),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: the over-cap frame raised nothing")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  try {
+    assert.ok(failure instanceof ForecourtError, `the request must fail with the typed frame_too_large error, got ${failure}`);
+    assert.equal(failure.code, "frame_too_large");
+    // fail-stop: the connection is gone
+    await assert.rejects(
+      () => client.getStation(),
+      (err) => err instanceof ForecourtError && err.code === "closed",
+    );
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a valid frame plus an oversized unterminated tail in one write: the valid frame is answered, then frame_too_large fires", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    // one single write: a valid newline-terminated response line,
+    // then MAX_FRAME + 64 bytes with no newline anywhere after it
+    conn.on("data", () => conn.write(responseFrame(256) + "x".repeat(MAX_FRAME + 64)));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port, 300);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  // the valid frame must resolve BEFORE the cap fires
+  const station = await client.getStation();
+  assert.equal(station.station_id, "stn-01");
+  let watchdog;
+  const tooLarge = await Promise.race([
+    new Promise((resolve) => {
+      const poll = setInterval(() => {
+        const hit = errors.find((err) => err.code === "frame_too_large");
+        if (hit) {
+          clearInterval(poll);
+          resolve(hit);
+        }
+      }, 20);
+      watchdog = setTimeout(() => {
+        clearInterval(poll);
+        resolve(null);
+      }, 2000);
+    }),
+  ]);
+  clearTimeout(watchdog);
+  try {
+    assert.ok(tooLarge instanceof ForecourtError, `the oversized tail must raise the typed frame_too_large error after the valid frame is answered, got ${tooLarge}`);
+    assert.equal(tooLarge.code, "frame_too_large");
+    // fail-stop: the connection is gone after the cap fired
+    await assert.rejects(
+      () => client.getStation(),
+      (err) => err instanceof ForecourtError && err.code === "closed",
+    );
+  } finally {
+    client.close();
+    server.close();
+  }
+});

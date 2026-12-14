@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
 
+# No paths filter on purpose: every push and pull request runs the
+# full gate set, so a contract-adjacent change can never skip a gate
+# it needs. The measured per-job wall times are recorded in the wave
+# pull request body; the cost is accepted.
+
 permissions:
   contents: read
 
@@ -17,26 +22,67 @@ jobs:
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, svr1]
-    container: golang:1.27-bookworm
+    container:
+      image: golang:1.27-bookworm
+      # persistent engine-local build cache: the directory bind-mounts
+      # into the job container, so the suite stops rebuilding the whole
+      # tree on every run (adversarial B6). actions/cache is not used on
+      # purpose: the self-hosted disk is already persistent and this
+      # adds zero new actions. The go build cache is safe against
+      # concurrent writers; docker creates the host directory if the
+      # engine lacks it.
+      options: --volume /srv/ci/gocache/forecourt-sim:/gocache
+    env:
+      GOCACHE: /gocache
+      # the changelog guard runs git diff inside the job container as
+      # root against the runner-user-owned checkout; the safe.directory
+      # entry the checkout action writes goes to a per-step temp HOME
+      # the container never sees, so the guard needs it here (the same
+      # env pattern release.yml passes to the goreleaser container)
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
     timeout-minutes: 20
+    # cancel superseded runs of this job on the same ref: a new push
+    # to the same pull request stops the run the older push started.
+    # The literal job id is load-bearing in the group: these jobs run
+    # in parallel on the same ref and a shared group would make them
+    # cancel each other on every run, and github.job evaluates empty
+    # in job-level concurrency at planning time, so the literal id
+    # (go) is used
+    concurrency:
+      group: ${{ github.workflow }}-go-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # full history: the changelog drift guard resolves the pull
+          # request's merge base against origin/<base> (step 3)
+          fetch-depth: 0
       - name: Format check
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: Vet
         run: go vet ./...
       - name: Unit, style and end-to-end tests
         run: |
+          suite_start=$(date +%s)
           go test ./... -coverprofile=/tmp/cover.out
           go tool cover -func=/tmp/cover.out | tail -1
           sh tools/check-cover.sh /tmp/cover.out 78
           go test -race ./...
+          echo "suite wall seconds: $(( $(date +%s) - suite_start ))"
       - name: Build
         run: CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o bin/forecourt-sim ./cmd/forecourt-sim
       - name: Faithfulness matrix is up to date
         run: |
           go run ./tools/genmatrix -out /tmp/matrix.md
           diff /tmp/matrix.md docs/faithfulness-matrix.md
+      - name: Lint the workflow files
+        run: |
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" -o /tmp/actionlint.tgz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tgz" | sha256sum -c -
+          tar -C /tmp -xzf /tmp/actionlint.tgz
+          /tmp/actionlint -no-color
 
   python-client:
     # the fork guard skips fork pull requests; the durable control is the
@@ -46,6 +92,15 @@ jobs:
     runs-on: [self-hosted, Linux, X64, svr1]
     container: python:3.15-bookworm
     timeout-minutes: 10
+    # cancel superseded runs: a new push to the same pull request
+    # stops the run the older push started. The literal job id is
+    # load-bearing in the group: parallel jobs on the same ref would
+    # cancel each other through a shared group, and github.job
+    # evaluates empty in job-level concurrency at planning time, so
+    # the literal id (python-client) is used
+    concurrency:
+      group: ${{ github.workflow }}-python-client-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: cd clients/python && python -m unittest discover -s tests -t . -v
@@ -73,15 +128,82 @@ jobs:
     runs-on: [self-hosted, Linux, X64, svr1]
     container: node:26-bookworm
     timeout-minutes: 15
+    # cancel superseded runs: a new push to the same pull request
+    # stops the run the older push started. The literal job id is
+    # load-bearing in the group: parallel jobs on the same ref would
+    # cancel each other through a shared group, and github.job
+    # evaluates empty in job-level concurrency at planning time, so
+    # the literal id (typescript-client) is used
+    concurrency:
+      group: ${{ github.workflow }}-typescript-client-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: cd clients/typescript && npm ci && npm run build && npm test && npm run check:contract
 
-  odoo-integration:
+  secrets:
     # the fork guard skips fork pull requests; the durable control is the
     # publication procedure in AGENTS.md: the runner registration is
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, svr1]
+    # the image pin is digest-pinned (the manifest list digest);
+    # bump it together with a release note. A leak found here is a
+    # STOP-AND-REPORT, never a .gitleaksignore entry.
+    container: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    timeout-minutes: 10
+    # the container's git runs as root over the runner-user-owned
+    # checkout (the ownership gap the go job hit); without this
+    # config gitleaks' git fails with dubious ownership, scans zero
+    # commits and still exits green
+    env:
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
+    # cancel superseded runs: a new push to the same pull request
+    # stops the run the older push started. The literal job id is
+    # load-bearing in the group: parallel jobs on the same ref would
+    # cancel each other through a shared group, and github.job
+    # evaluates empty in job-level concurrency at planning time, so
+    # the literal id (secrets) is used
+    concurrency:
+      group: ${{ github.workflow }}-secrets-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # the scan covers the full history, not just the tip
+          fetch-depth: 0
+      - name: Gitleaks over the full history
+        run: |
+          status=0
+          gitleaks detect --source . --redact -v > /tmp/gitleaks-run.log 2>&1 || status=$?
+          cat /tmp/gitleaks-run.log
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          # a scan that read zero commits is a broken gate, not a
+          # green one (the silent dubious-ownership case): the guard
+          # turns it into a loud failure
+          grep -Eq '[1-9][0-9]* commits scanned' /tmp/gitleaks-run.log || {
+            echo 'FAIL: the scan reported zero commits - the history was not read'
+            exit 1
+          }
+
+  odoo-integration:
+    # The odoo integration stays self-hosted through the publication
+    # flip: hosted runners never mount /var/run/docker.sock into job
+    # containers, so the runner switch (the AGENTS.md publication
+    # procedure) must not move this job to ubuntu-latest; it moves
+    # the other jobs only. The vars guard below is the flip-safe
+    # skip: setting the repository Actions variable
+    # odoo_integration_disabled to true makes the job skip during
+    # planning (never queued on a retired runner, never run on a
+    # hosted one); unset, the job runs on the engine runner as
+    # always. The flip procedure documents that one variable.
+    # The second clause is the fork guard: it skips fork pull
+    # requests; the durable control is the publication procedure in
+    # AGENTS.md: the runner registration is retired before the
+    # repository becomes public.
+    if: vars.odoo_integration_disabled != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, svr1]
     container: golang:1.27-bookworm
     timeout-minutes: 30
