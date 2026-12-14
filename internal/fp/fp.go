@@ -258,10 +258,10 @@ func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.state == "OFFLINE" {
-		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "point is locked"}
+		return contract.AcceptedResult{}, &core.Error{Code: contract.CodeBadRequest, Message: "point is locked"}
 	}
 	if nozzleID != "" && nozzleID != m.nozzleID {
-		return contract.AcceptedResult{}, &core.Error{Code: "not_found", Message: "unknown nozzle " + nozzleID}
+		return contract.AcceptedResult{}, &core.Error{Code: contract.CodeNotFound, Message: "unknown nozzle " + nozzleID}
 	}
 	price := m.price
 	if m.state != "FILLING" {
@@ -272,7 +272,7 @@ func (m *Machine) Authorise(nozzleID string, preset contract.Preset, userID stri
 			return contract.AcceptedResult{}, err
 		}
 		if preset.Kind == "amount" && preset.AmountMinor != nil && captured == 0 {
-			return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "amount preset needs a price above zero"}
+			return contract.AcceptedResult{}, &core.Error{Code: contract.CodeBadRequest, Message: "amount preset needs a price above zero"}
 		}
 		price = captured
 	}
@@ -311,10 +311,10 @@ func (m *Machine) UpdatePreset(preset contract.Preset) (contract.AcceptedResult,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.authorised {
-		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "point is not authorised"}
+		return contract.AcceptedResult{}, &core.Error{Code: contract.CodeBadRequest, Message: "point is not authorised"}
 	}
 	if preset.Kind == "amount" && preset.AmountMinor != nil && m.price == 0 {
-		return contract.AcceptedResult{}, &core.Error{Code: "bad_request", Message: "amount preset needs a price above zero"}
+		return contract.AcceptedResult{}, &core.Error{Code: contract.CodeBadRequest, Message: "amount preset needs a price above zero"}
 	}
 	m.preset = preset
 	m.emitState()

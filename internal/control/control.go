@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sulthonzh/forecourt-sim/internal/contract"
 )
 
 // Router routes control requests; Get and Post return the status code
@@ -69,7 +71,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", strconv.FormatInt(retrySeconds(retry), 10))
 			w.WriteHeader(StatusTooManyRequests)
-			_ = json.NewEncoder(w).Encode(errorBody("rate_limited", "control plane rate limit exceeded"))
+			_ = json.NewEncoder(w).Encode(errorBody(contract.CodeRateLimited, "control plane rate limit exceeded"))
 			r.observe(path, req.Method, StatusTooManyRequests)
 			return
 		}
@@ -90,7 +92,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		// (net/http strips the response body itself); POST endpoints
 		// still reject HEAD through the path dispatch below.
 		if r.Get == nil {
-			status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
+			status, body = http.StatusNotFound, errorBody(contract.CodeNotFound, "no such endpoint")
 			break
 		}
 		status, body = r.Get(path, rid)
@@ -103,7 +105,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				// the body code stays the frozen bad_request
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(StatusRequestEntityTooLarge)
-				_ = json.NewEncoder(w).Encode(errorBody("bad_request", "request body exceeds the control plane's 1 MiB cap"))
+				_ = json.NewEncoder(w).Encode(errorBody(contract.CodeBadRequest, "request body exceeds the control plane's 1 MiB cap"))
 				r.observe(path, req.Method, StatusRequestEntityTooLarge)
 				return
 			}
@@ -112,12 +114,12 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			// and answer bad_request from there
 		}
 		if r.Post == nil {
-			status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
+			status, body = http.StatusNotFound, errorBody(contract.CodeNotFound, "no such endpoint")
 			break
 		}
 		status, body = r.Post(path, raw, rid)
 	default:
-		status, body = http.StatusNotFound, errorBody("not_found", "no such endpoint")
+		status, body = http.StatusNotFound, errorBody(contract.CodeNotFound, "no such endpoint")
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

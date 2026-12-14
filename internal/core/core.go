@@ -152,10 +152,10 @@ func (s *Station) SetPrice(productID string, price contract.MinorUnits) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if price < 0 {
-		return errf("bad_request", "price must not be negative, got %d", price)
+		return errf(contract.CodeBadRequest, "price must not be negative, got %d", price)
 	}
 	if _, known := s.prices[productID]; !known {
-		return errf("not_found", "unknown product %s", productID)
+		return errf(contract.CodeNotFound, "unknown product %s", productID)
 	}
 	s.prices[productID] = price
 	return nil
@@ -256,22 +256,22 @@ func (s *Station) Authorise(fuellingPoint, nozzleID string, preset contract.Pres
 		break
 	}
 	if !nozzleKnown {
-		return 0, errf("not_found", "unknown fuelling point or nozzle %s/%s", fuellingPoint, nozzleID)
+		return 0, errf(contract.CodeNotFound, "unknown fuelling point or nozzle %s/%s", fuellingPoint, nozzleID)
 	}
 	productID := s.productOf[nozzleID]
 	price := s.prices[productID]
 	tankID := s.tankOf[nozzleID]
 	avail := s.available(tankID)
 	if avail <= 0 {
-		return 0, errf("stock_shortage", "tank %s has no available stock", tankID)
+		return 0, errf(contract.CodeStockShortage, "tank %s has no available stock", tankID)
 	}
 	if preset.Kind == "volume" && preset.VolumeML != nil && *preset.VolumeML > avail {
-		return 0, errf("stock_shortage", "preset %d exceeds available stock %d of tank %s", *preset.VolumeML, avail, tankID)
+		return 0, errf(contract.CodeStockShortage, "preset %d exceeds available stock %d of tank %s", *preset.VolumeML, avail, tankID)
 	}
 	if preset.Kind == "amount" && preset.AmountMinor != nil && price > 0 {
 		volume := impliedVolume(*preset.AmountMinor, price)
 		if volume > avail {
-			return 0, errf("stock_shortage", "preset %d exceeds available stock %d of tank %s", *preset.AmountMinor, avail, tankID)
+			return 0, errf(contract.CodeStockShortage, "preset %d exceeds available stock %d of tank %s", *preset.AmountMinor, avail, tankID)
 		}
 	}
 	return price, nil
@@ -310,11 +310,11 @@ func (s *Station) RecordSale(txn *contract.Transaction) error {
 	defer s.mu.Unlock()
 	tankID := s.tankOf[txn.Nozzle]
 	if tankID == "" {
-		return errf("not_found", "unknown nozzle %s", txn.Nozzle)
+		return errf(contract.CodeNotFound, "unknown nozzle %s", txn.Nozzle)
 	}
 	stock := s.stock[tankID]
 	if stock <= 0 {
-		return errf("stock_shortage", "tank %s reads zero", tankID)
+		return errf(contract.CodeStockShortage, "tank %s reads zero", tankID)
 	}
 	if txn.TransactionID == 0 {
 		txn.TransactionID = s.nextTransactionID()
@@ -340,13 +340,13 @@ func (s *Station) Deliver(tankID string, ml contract.VolumeML) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ml <= 0 {
-		return errf("bad_request", "delivery must be positive, got %d", ml)
+		return errf(contract.CodeBadRequest, "delivery must be positive, got %d", ml)
 	}
 	if _, known := s.stock[tankID]; !known {
-		return errf("not_found", "unknown tank %s", tankID)
+		return errf(contract.CodeNotFound, "unknown tank %s", tankID)
 	}
 	if s.stock[tankID]+ml > s.capacity[tankID] {
-		return errf("tank_capacity", "delivery of %d overflows tank %s (capacity %d)", ml, tankID, s.capacity[tankID])
+		return errf(contract.CodeTankCapacity, "delivery of %d overflows tank %s (capacity %d)", ml, tankID, s.capacity[tankID])
 	}
 	s.stock[tankID] += ml
 	s.appendLedger(contract.LedgerRecord{Kind: "delivery", Tank: tankID, VolumeML: ml})

@@ -286,7 +286,7 @@ func serveConn(c *tcpConn, handler Handler) error {
 			}
 			data, _ := json.Marshal(contract.ResponseData{
 				OK:    false,
-				Error: &contract.Error{Code: "internal_error", Message: handlerErrorMessage},
+				Error: &contract.Error{Code: contract.CodeInternalError, Message: handlerErrorMessage},
 			})
 			resp = &contract.Envelope{
 				V:    1,

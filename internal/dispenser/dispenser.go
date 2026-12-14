@@ -192,7 +192,7 @@ func (d *Dispenser) SetPrice(price contract.PriceData) error {
 // GetPrice is request.get_price: prices readable back (page 63).
 func (d *Dispenser) GetPrice(nozzle string) (contract.PriceResult, error) {
 	if nozzle != d.nozzleID {
-		return contract.PriceResult{}, &core.Error{Code: "not_found", Message: "unknown nozzle " + nozzle}
+		return contract.PriceResult{}, &core.Error{Code: contract.CodeNotFound, Message: "unknown nozzle " + nozzle}
 	}
 	productID := d.station.ProductOf(d.nozzleID)
 	return contract.PriceResult{ProductID: productID, UnitPriceMinor: d.station.Price(productID)}, nil
@@ -201,7 +201,7 @@ func (d *Dispenser) GetPrice(nozzle string) (contract.PriceResult, error) {
 // GetTotals is request.get_totals: per-nozzle totalisers (row 8).
 func (d *Dispenser) GetTotals(nozzle string) (contract.TotalsResult, error) {
 	if nozzle != d.nozzleID {
-		return contract.TotalsResult{}, &core.Error{Code: "not_found", Message: "unknown nozzle " + nozzle}
+		return contract.TotalsResult{}, &core.Error{Code: contract.CodeNotFound, Message: "unknown nozzle " + nozzle}
 	}
 	return d.station.Totals(nozzle), nil
 }

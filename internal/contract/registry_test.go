@@ -26,6 +26,78 @@ func litString(expr ast.Expr) (string, bool) {
 	return s, true
 }
 
+// codeConsts resolves internal/contract's Code* constants to their
+// wire values: the constants replaced the construction-site literals,
+// and the scan must read through them. Collected from every non-test
+// const declaration whose name starts with Code and whose value is a
+// string literal (internal/contract/codes.go is the one producer).
+var codeConsts = map[string]string{}
+
+// litCode reports the wire value of a code argument: a string
+// literal, or an identifier that names a collected Code* constant
+// (bare CodeBadRequest or the qualified contract.CodeBadRequest form).
+func litCode(expr ast.Expr) (string, bool) {
+	if s, ok := litString(expr); ok {
+		return s, true
+	}
+	var name string
+	switch e := expr.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		name = e.Sel.Name
+	}
+	if name != "" {
+		if v, ok := codeConsts[name]; ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// collectCodeConsts records every Code* const with a string-literal
+// value across the same trees the registry scan walks.
+func collectCodeConsts(root string) {
+	for _, dir := range []string{"internal", "cmd"} {
+		_ = filepath.Walk(filepath.Join(root, dir), func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil
+			}
+			if info.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return nil
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
+			if err != nil {
+				return nil
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				gd, ok := n.(*ast.GenDecl)
+				if !ok || gd.Tok != token.CONST {
+					return true
+				}
+				for _, spec := range gd.Specs {
+					vs, ok := spec.(*ast.ValueSpec)
+					if !ok || len(vs.Names) != 1 || len(vs.Values) != 1 {
+						continue
+					}
+					if !strings.HasPrefix(vs.Names[0].Name, "Code") {
+						continue
+					}
+					if s, ok := litString(vs.Values[0]); ok {
+						codeConsts[vs.Names[0].Name] = s
+					}
+				}
+				return true
+			})
+			return nil
+		})
+	}
+}
+
 // litCallee names a call expression's function: bare identifiers and
 // selector names alike (s.errorResp, errorBody, control.ErrorBody).
 func litCallee(expr ast.Expr) string {
@@ -52,9 +124,10 @@ func litTypeName(expr ast.Expr) string {
 }
 
 // TestErrorCodeRegistryMatchesSchema pins the error-code registry
-// from source (wave 2a): the set of code literals at the production
-// error construction sites equals the common.json errorCode enum,
-// both directions. The scan walks every non-test .go file under
+// from source (wave 2a): the set of codes at the production error
+// construction sites - as literals or as internal/contract's Code*
+// constants, which the scan reads through - equals the common.json
+// errorCode enum, both directions. The scan walks every non-test .go file under
 // internal/ and cmd/ and collects the code argument of the six
 // construction forms:
 //
@@ -83,6 +156,7 @@ func TestErrorCodeRegistryMatchesSchema(t *testing.T) {
 
 	enum := schemaEnum(t, "common.json", "errorCode")
 	root := repoRoot(t)
+	collectCodeConsts(root)
 	var codes []string
 	seen := map[string]bool{}
 	add := func(c string) {
@@ -121,7 +195,7 @@ func TestErrorCodeRegistryMatchesSchema(t *testing.T) {
 						idx = 0
 					}
 					if idx >= 0 && idx < len(site.Args) {
-						if c, ok := litString(site.Args[idx]); ok {
+						if c, ok := litCode(site.Args[idx]); ok {
 							add(c)
 						}
 					}
@@ -135,7 +209,7 @@ func TestErrorCodeRegistryMatchesSchema(t *testing.T) {
 							continue
 						}
 						if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Code" {
-							if c, ok := litString(kv.Value); ok {
+							if c, ok := litCode(kv.Value); ok {
 								add(c)
 							}
 						}
