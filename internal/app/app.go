@@ -852,10 +852,16 @@ func (s *Station) deviceFrame(c server.Conn, env contract.Envelope, mem *server.
 	}
 	_ = c.WriteFrame(resp)
 	for i := range events {
-		s.broadcastDevice(&s.dispConns, "dispenser", s.stamp(&events[i]))
+		stamped := s.stamp(&events[i])
+		// the record precedes the broadcast: a subscriber reading
+		// the wire never observes an event whose transcript record
+		// is not flushed yet (the same happens-before seam the
+		// response records fixed in wave 2b). The stamp still lands
+		// first: the record and the wire carry the same envelope.
 		if s.rec != nil {
-			s.rec.frame("disp_out", "dispenser", c.ID(), events[i])
+			s.rec.frame("disp_out", "dispenser", c.ID(), stamped)
 		}
+		s.broadcastDevice(&s.dispConns, "dispenser", stamped)
 	}
 }
 
@@ -898,10 +904,14 @@ func (s *Station) paymentFrame(c server.Conn, env contract.Envelope, mem *server
 	}
 	_ = c.WriteFrame(resp)
 	for i := range events {
-		s.broadcastDevice(&s.payConns, "payment", s.stamp(&events[i]))
+		stamped := s.stamp(&events[i])
+		// record before broadcast, the dispenser seam's twin; the
+		// stamp still lands first so the record and the wire carry
+		// the same envelope
 		if s.rec != nil {
-			s.rec.frame("pay_out", "payment", c.ID(), events[i])
+			s.rec.frame("pay_out", "payment", c.ID(), stamped)
 		}
+		s.broadcastDevice(&s.payConns, "payment", stamped)
 	}
 }
 
@@ -1112,7 +1122,6 @@ func (s *Station) Dispense(env contract.Envelope, mem *server.ConnMemory) (*cont
 	}
 	if env.ID != "" {
 		if stored, ok := mem.Lookup(env.ID); ok {
-			stored := stored
 			return &stored, nil
 		}
 	}
@@ -1132,7 +1141,6 @@ func (s *Station) Pay(env contract.Envelope, mem *server.ConnMemory) (*contract.
 	}
 	if env.ID != "" {
 		if stored, ok := mem.Lookup(env.ID); ok {
-			stored := stored
 			return &stored, nil
 		}
 	}
