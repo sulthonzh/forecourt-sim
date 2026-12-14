@@ -39,6 +39,12 @@ type stationMetrics struct {
 	// controlDeadlineDrops counts control connections a read
 	// deadline closed (the slowloris defense firing).
 	controlDeadlineDrops *metrics.CounterVec
+	// transcriptRecords/Bytes/Dropped count the transcript write
+	// path: records and bytes written, records refused past the
+	// ceiling.
+	transcriptRecords *metrics.CounterVec
+	transcriptBytes   *metrics.CounterVec
+	transcriptDropped *metrics.CounterVec
 
 	// deviceConnections reads the live device connection counts.
 	deviceConnections *metrics.GaugeFamily
@@ -81,6 +87,12 @@ func newStationMetrics() *stationMetrics {
 			"receipt cuts past the per-run ceiling, no file minted"),
 		controlDeadlineDrops: metrics.NewCounterVec("forecourt_sim_control_read_deadline_drops_total",
 			"control connections closed by the read deadline"),
+		transcriptRecords: metrics.NewCounterVec("forecourt_sim_transcript_records_total",
+			"transcript records written"),
+		transcriptBytes: metrics.NewCounterVec("forecourt_sim_transcript_bytes_total",
+			"transcript bytes written, line breaks included"),
+		transcriptDropped: metrics.NewCounterVec("forecourt_sim_transcript_dropped_total",
+			"transcript records refused past the byte ceiling"),
 		deviceConnections: metrics.NewGaugeFamily("forecourt_sim_device_connections",
 			"live device connections per listener", "listener"),
 		controlInflight: metrics.NewGaugeFamily("forecourt_sim_control_inflight",
@@ -150,6 +162,9 @@ func (s *Station) metricsText() []byte {
 		s.m.controlRequests.Family(),
 		s.m.printerDroppedReceipts.Family(),
 		s.m.controlDeadlineDrops.Family(),
+		s.m.transcriptRecords.Family(),
+		s.m.transcriptBytes.Family(),
+		s.m.transcriptDropped.Family(),
 		s.m.deviceConnections.Family(),
 		s.m.controlInflight.Family(),
 		s.m.fccMuteQueueDepth.Family(),
@@ -180,6 +195,16 @@ func (m *stationMetrics) writeDrop(listener string) {
 func (m *stationMetrics) shedCount(listener string) int64 {
 	return m.shed.With(listener).Value()
 }
+
+// transcriptRecord counts one transcript record written.
+func (m *stationMetrics) transcriptRecord() { m.transcriptRecords.With().Inc() }
+
+// transcriptBytesN counts transcript bytes written.
+func (m *stationMetrics) transcriptBytesN(n int64) { m.transcriptBytes.With().Add(n) }
+
+// transcriptDrop counts one transcript record refused past the
+// ceiling.
+func (m *stationMetrics) transcriptDrop() { m.transcriptDropped.With().Inc() }
 
 // controlDeadlineDrop counts one control connection a read deadline
 // closed.

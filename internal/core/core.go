@@ -15,7 +15,15 @@ import (
 
 	"github.com/sulthonzh/forecourt-sim/internal/clock"
 	"github.com/sulthonzh/forecourt-sim/internal/contract"
+	"github.com/sulthonzh/forecourt-sim/internal/oplog"
 )
+
+// maxLedgerBytes is the ledger file byte ceiling: past it, the file
+// stops growing at a record boundary (never a partial record) and
+// one ledger_capped line signals the stop. The in-memory ledger (the
+// snapshots) keeps recording; the ceiling bounds the disk file.
+// Package var so tests can shorten it.
+var maxLedgerBytes int64 = 256 << 20
 
 // Error is a core failure carrying the wire error code the services
 // map onto a response.
@@ -59,6 +67,15 @@ type Station struct {
 	openSale  map[string]contract.VolumeML // tank id -> delivered of open sales
 	dataDir   string
 	clkRef    *clock.Clock
+
+	// Log is the operation log for the ledger file errors and the
+	// ceiling crossing (nil stays silent; the station wires it).
+	Log *oplog.Logger
+
+	// ledgerBytes and ledgerCapped track the ledger file: bytes
+	// written and whether the ceiling already stopped it.
+	ledgerBytes  int64
+	ledgerCapped bool
 }
 
 // Load builds the core from a station document. With a dataDir set,
@@ -453,27 +470,47 @@ func (s *Station) appendLedger(rec contract.LedgerRecord) {
 		rec.Ts = s.clkRef.Now().UTC().Format(contract.TsLayout)
 	}
 	s.ledger = append(s.ledger, rec)
-	if s.dataDir != "" {
-		f, err := os.OpenFile(filepath.Join(s.dataDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		b, err := json.Marshal(rec)
-		if err != nil {
-			return
-		}
-		f.Write(append(b, '\n'))
+	if s.dataDir == "" {
+		return
 	}
+	if s.ledgerCapped {
+		return
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		// a record that cannot render surfaces, never vanishes
+		s.Log.Log("error", "ledger_marshal_error", map[string]any{"error": err.Error()})
+		return
+	}
+	if s.ledgerBytes+int64(len(b))+1 > maxLedgerBytes {
+		// the ceiling: the file stops at this record boundary and
+		// one line signals the stop
+		s.ledgerCapped = true
+		s.Log.Log("warn", "ledger_capped", map[string]any{"ceiling_bytes": maxLedgerBytes})
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(s.dataDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		s.Log.Log("error", "ledger_open_error", map[string]any{"error": err.Error()})
+		return
+	}
+	defer f.Close()
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		s.Log.Log("error", "ledger_write_error", map[string]any{"error": err.Error()})
+		return
+	}
+	s.ledgerBytes += int64(len(b)) + 1
 }
 
 func (s *Station) writeLedgerFile() {
 	f, err := os.Create(filepath.Join(s.dataDir, "ledger.ndjson"))
 	if err != nil {
+		s.Log.Log("error", "ledger_open_error", map[string]any{"error": err.Error()})
 		return
 	}
 	defer f.Close()
 	w := bufio.NewWriter(f)
+	var bytes int64
 	for _, rec := range s.ledger {
 		b, err := json.Marshal(rec)
 		if err != nil {
@@ -481,6 +518,12 @@ func (s *Station) writeLedgerFile() {
 		}
 		w.Write(b)
 		w.WriteByte('\n')
+		bytes += int64(len(b)) + 1
 	}
-	w.Flush()
+	if err := w.Flush(); err != nil {
+		s.Log.Log("error", "ledger_write_error", map[string]any{"error": err.Error()})
+	}
+	// the rewrite is the restore's fresh start: the ceiling re-arms
+	s.ledgerBytes = bytes
+	s.ledgerCapped = false
 }

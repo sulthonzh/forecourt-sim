@@ -368,6 +368,15 @@ ordinals per distinct connID, and the emission's connID 0 is distinct
 from the client connection's), so the ordinal on the sole
 connection's `fcc_out` records differs from older transcripts.
 
+Growth duties on long runs: the transcript stops at 256 MiB (one
+`transcript_capped` oplog line; the file stays replayable and the
+end record still lands) and the ledger file stops at 256 MiB (one
+`ledger_capped` line; the in-memory ledger, and so the snapshots,
+keep every record). External rotation is the operator duty: archive
+and delete, or start a new run; the ceilings are the safety net, not
+a backup policy. The data directory also collects the printer
+receipt files, bounded at 10000 receipts per run (docs/bounds.md).
+
 ## Task 12: the recording proxy
 
 The recorder sits between a client and a target and writes the

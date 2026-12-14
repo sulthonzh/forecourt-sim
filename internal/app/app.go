@@ -295,6 +295,9 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		m:            newStationMetrics(),
 		log:          o.Log,
 	}
+	// the core surfaces its ledger write errors through the same
+	// oplog (nil stays silent)
+	st.Log = s.log
 	if o.Record != "" {
 		scenario := o.Scenario
 		if scenario != "" && !strings.HasSuffix(scenario, ".json") {
@@ -302,7 +305,7 @@ func LoadWithDoc(doc contract.StationDocument, o Options) (*Station, error) {
 		} else if scenario != "" {
 			scenario = filepath.Base(scenario)
 		}
-		rec, err := newTranscript(o.Record, o.Seed, epochConstant, scenario, o.FillMode, s.doc, func() string { return s.now() }, s.nextSeq)
+		rec, err := newTranscript(o.Record, o.Seed, epochConstant, scenario, o.FillMode, s.doc, func() string { return s.now() }, s.nextSeq, s.m, s.log)
 		if err != nil {
 			return nil, fmt.Errorf("record: %w", err)
 		}
