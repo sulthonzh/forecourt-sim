@@ -46,3 +46,24 @@ func TestGuideNamesClassesTwinsAndRisks(t *testing.T) {
 		}
 	}
 }
+
+// guideMustNotCarry are the claims the corpus contradicts: the
+// guide must not call gilbarco-two-wire the one dispenser link with
+// published current loop levels while it also prints wayne-us-cl's
+// levels (the wave-6a review follow-up).
+var guideMustNotCarry = []string{
+	"the one dispenser link",
+}
+
+// TestGuideClaimsNoUniquenessTheCorpusContradicts: the guide's
+// contract is what actually discriminates the profiles, so a
+// uniqueness claim the corpus contradicts is a defect, not a
+// discriminator.
+func TestGuideClaimsNoUniquenessTheCorpusContradicts(t *testing.T) {
+	doc := readRepoFile(t, "docs/profiles-guide.md")
+	for _, banned := range guideMustNotCarry {
+		if strings.Contains(doc, banned) {
+			t.Fatalf("docs/profiles-guide.md must not carry %q: the corpus contradicts it (wayne-us-cl also publishes current loop levels)", banned)
+		}
+	}
+}

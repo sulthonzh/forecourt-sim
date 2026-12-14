@@ -43,9 +43,9 @@ wire is implemented.
 - changlong: RS-485 9600 (CommVerter table); the langfeng twin.
 - donghwa-prime: RS-485 9600 for the 5000, 6000 and 8000 series
   (Technotrade guide plus the vendor's own product page).
-- gilbarco-two-wire: the one dispenser link with published current
-  loop levels, 45 mA / 1.8 mA at 5787 bit/s (MDE-4318D), plus the
-  Invenco board-levels cross-reference (MDE-5843A).
+- gilbarco-two-wire: published current loop levels, 45 mA / 1.8 mA
+  at 5787 bit/s (MDE-4318D), plus the Invenco board-levels
+  cross-reference (MDE-5843A).
 - hongyang: RS-232, rate not published (CommVerter pump table).
 - korea-ene: RS-485 9600 direct (Technotrade guide), plus company
   history.
