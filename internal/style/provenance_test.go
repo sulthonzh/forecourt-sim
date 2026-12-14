@@ -41,6 +41,11 @@ func TestBuildvcsEverywhere(t *testing.T) {
 	check("Makefile", "the build target", targetRecipe(t, readRepoFile(t, "Makefile"), "build"))
 	check(".github/workflows/ci.yml", "the go job's build step", jobBlock(t, readRepoFile(t, ".github/workflows/ci.yml"), "go"))
 	check("Dockerfile", "the image build stage", readRepoFile(t, "Dockerfile"))
+	// the fourth build site: the release build. goreleaser has no
+	// "go build" line, so the pin is the flags list itself.
+	if !strings.Contains(activeLines(readRepoFile(t, ".goreleaser.yml")), "-buildvcs=false") {
+		t.Fatalf(".goreleaser.yml (the release build) must pass -buildvcs=false like the other three build sites")
+	}
 }
 
 // TestClientLicenseMatchesRoot holds the TypeScript package's LICENSE

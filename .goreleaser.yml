@@ -19,6 +19,7 @@ builds:
       - arm64
     flags:
       - -trimpath
+      - -buildvcs=false
     ldflags:
       - -s -w -X github.com/sulthonzh/forecourt-sim/internal/version.Value={{.Version}}
 
