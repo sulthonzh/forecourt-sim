@@ -104,7 +104,13 @@ func (t *transcript) write(rec contract.TranscriptRecord) {
 		t.log.Log("error", "transcript_write_error", map[string]any{"error": err.Error()})
 		return
 	}
-	t.w.WriteByte('\n')
+	if err := t.w.WriteByte('\n'); err != nil {
+		// the record boundary is part of the write: a failed newline
+		// must stop the record here (counters untouched), with the
+		// Flush check below as the backstop for the rest
+		t.log.Log("error", "transcript_write_error", map[string]any{"error": err.Error()})
+		return
+	}
 	t.records++
 	t.bytes += int64(len(b)) + 1
 	if t.m != nil {
