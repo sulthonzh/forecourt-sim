@@ -40,6 +40,18 @@ The private-development period, in the order the waves landed:
   batch, the alarm history display row now printing the product
   name, and the CF abort and pacing whitespace handling unified to
   one bare-input rule.
+- Added: the audience-files wave: the SPDX identifier pass over
+  every source file, the NOTICE attribution stanza and the
+  model-level FSC3000 and ESC/POS lines, the metrology cross-refs
+  on the measurement-adjacent contract pages, CONTRIBUTING.md, the
+  first-sale examples in both clients with CI legs, the issue and
+  pull request templates, the doccommands integration-only markers
+  with the doccheck gate (markers pinned, matrix regen re-run), the
+  CLI help and error-shape contract (help on stdout exit 0; usage
+  errors as exactly one prefixed line), the client residual batches
+  (the TS call/onData/onSocketDown guards, the py error-body and
+  late-response guards, the walkObject compositional traversal), the
+  fsc password environment surface, and the recorder mute note.
 
 <!-- v0.1.0 is cut at the publication flip (the founder's action):
      this section is renamed to [0.1.0] with its date then. -->
