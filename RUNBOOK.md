@@ -570,3 +570,15 @@ to two output files.
   lacks. Homebrew's coreutils installs it as `gtimeout`; install
   coreutils or drop the wrapper: the probe itself is the
   `cat <&3` read (Task 7).
+- docker stats grows and it is not a leak: during the 20-minute
+  soak the container memory read from `docker stats` grew from
+  about 15 MiB to 89.5 MiB while the station process RSS stayed
+  under 18 MB: the container figure tracks the transcript file's
+  page cache (58 MB written during the soak), not heap. After
+  SIGTERM it fell to 32.3 MiB, then 18.8 MiB. The growth is
+  bounded by design: the transcript write path stops at the
+  maxTranscriptBytes cap (256 MiB, docs/bounds.md) with a
+  transcript_capped oplog line and the transcript_dropped_total
+  counter, so the page cache can never grow past the cap. The
+  honest process vantage is /proc/<pid>/status VmRSS - the method
+  the soak itself used - not the container aggregate.
