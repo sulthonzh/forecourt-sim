@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -679,4 +680,133 @@ func TestBindFailureEmitsStartupFailedThenTheHint(t *testing.T) {
 	if !strings.Contains(out, "station: control plane: ") {
 		t.Fatalf("the plain-text hint must follow the structured line, got %q", out)
 	}
+}
+
+// runCapture runs fn with both CLI writers captured and returns the
+// exit code, the stdout text and the stderr text: the help and
+// error-shape tests need both streams (stdout is command output,
+// stderr is chatter and errors).
+func runCapture(fn func() int) (int, string, string) {
+	var code int
+	var out, errs strings.Builder
+	origOut, origErr := stdoutWriter, stderrWriter
+	setStdout(&out)
+	setStderr(&errs)
+	defer func() {
+		setStdout(origOut)
+		setStderr(origErr)
+	}()
+	code = fn()
+	return code, out.String(), errs.String()
+}
+
+// wantPurpose is the one-line purpose each subcommand's help must
+// print above its flag defaults: the same wording the top-level
+// usage block lists for the subcommand (a drift here fails the
+// subcommand help test, a drift against the usage block fails the
+// agreement test).
+var wantPurpose = map[string]string{
+	"station":   "whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane",
+	"fcc":       "controller, core and control plane only",
+	"dispenser": "one dispenser and its control plane",
+	"payment":   "one payment terminal and its control plane",
+	"printer":   "one printer and its control plane",
+	"recorder":  "TCP recording proxy",
+	"replay":    "re-run a transcript against a fresh station and compare",
+}
+
+// TestTopLevelHelpPrintsUsageAndExitsZero: forecourt-sim --help and
+// -h answer with the usage block on stdout and exit 0, not with the
+// unknown-subcommand error (#225).
+func TestTopLevelHelpPrintsUsageAndExitsZero(t *testing.T) {
+	for _, arg := range []string{"--help", "-h"} {
+		code, out, errs := runCapture(func() int { return Run([]string{arg}) })
+		if code != 0 {
+			t.Fatalf("%s: help is success: want exit 0, got %d", arg, code)
+		}
+		if out != usage+"\n" {
+			t.Fatalf("%s: want the usage block on stdout, got %q", arg, out)
+		}
+		if errs != "" {
+			t.Fatalf("%s: help must not write to stderr, got %q", arg, errs)
+		}
+	}
+}
+
+// TestSubcommandHelpPrintsPurposeAndDefaultsToStdout: every
+// subcommand's --help and -h print the usage line, the one-line
+// purpose and the flag defaults on stdout, exit 0, with nothing on
+// stderr: the raw flag: help requested leak is gone (#226).
+func TestSubcommandHelpPrintsPurposeAndDefaultsToStdout(t *testing.T) {
+	wantFlag := map[string]string{
+		"station":   "-atg-addr",
+		"fcc":       "-addr",
+		"dispenser": "-addr",
+		"payment":   "-addr",
+		"printer":   "-addr",
+		"recorder":  "-target",
+		"replay":    "-transcript",
+	}
+	for _, name := range []string{"station", "fcc", "dispenser", "payment", "printer", "recorder", "replay"} {
+		for _, arg := range []string{"--help", "-h"} {
+			code, out, errs := runCapture(func() int { return Run([]string{name, arg}) })
+			if code != 0 {
+				t.Fatalf("%s %s: help is success: want exit 0, got %d", name, arg, code)
+			}
+			if errs != "" {
+				t.Fatalf("%s %s: help must not write to stderr, got %q", name, arg, errs)
+			}
+			if !strings.Contains(out, "usage: forecourt-sim "+name+" [flags]") {
+				t.Fatalf("%s %s: want the usage line, got %q", name, arg, out)
+			}
+			if !strings.Contains(out, wantPurpose[name]) {
+				t.Fatalf("%s %s: want the one-line purpose, got %q", name, arg, out)
+			}
+			if !strings.Contains(out, wantFlag[name]) {
+				t.Fatalf("%s %s: want the flag defaults, got %q", name, arg, out)
+			}
+		}
+	}
+}
+
+// TestSubcommandPurposeMatchesTheUsageBlock: every one-line purpose
+// is the same wording the top-level usage block lists for the
+// subcommand, so the two help surfaces cannot drift apart.
+func TestSubcommandPurposeMatchesTheUsageBlock(t *testing.T) {
+	for name, purpose := range wantPurpose {
+		if !strings.Contains(usage, purpose) {
+			t.Fatalf("%s: the purpose must match the usage block's line, got %q", name, purpose)
+		}
+	}
+}
+
+// TestHandwrittenHelpUsesDoubleDash: every hand-written help surface
+// (the top-level usage block and the subcommand purpose lines)
+// spells flags double-dash; the flag package's own default rendering
+// is machine-generated and stays single-dash (#230).
+func TestHandwrittenHelpUsesDoubleDash(t *testing.T) {
+	code, out, _ := runCapture(func() int { return Run([]string{"--help"}) })
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	if !strings.Contains(out, "--version") {
+		t.Fatalf("the usage block must spell the version flag --version, got %q", out)
+	}
+	if singleDashFlagPresent(out) {
+		t.Fatalf("the usage block must spell every flag double-dash, got %q", out)
+	}
+	for name, purpose := range wantPurpose {
+		if singleDashFlagPresent(purpose) {
+			t.Fatalf("%s: the purpose line must spell every flag double-dash, got %q", name, purpose)
+		}
+	}
+}
+
+// singleDashFlag tokens are the single-dash spellings hand-written
+// help must not use (whitespace, one dash, then a letter).
+var singleDashFlag = regexp.MustCompile(`(^|\s)-[A-Za-z]`)
+
+// singleDashFlagPresent reports whether the text carries one.
+func singleDashFlagPresent(text string) bool {
+	return singleDashFlag.MatchString(text)
 }

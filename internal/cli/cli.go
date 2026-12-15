@@ -51,6 +51,42 @@ var stdoutWriter io.Writer = os.Stdout
 
 func setStdout(w io.Writer) { stdoutWriter = w }
 
+// subcommandPurpose is the one-line purpose each subcommand's
+// --help prints above its flag defaults. The wording matches the
+// usage block's subcommand list; a test pins the agreement so the
+// two help surfaces cannot drift apart.
+var subcommandPurpose = map[string]string{
+	"station":   "whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane",
+	"fcc":       "controller, core and control plane only",
+	"dispenser": "one dispenser and its control plane",
+	"payment":   "one payment terminal and its control plane",
+	"printer":   "one printer and its control plane",
+	"recorder":  "TCP recording proxy",
+	"replay":    "re-run a transcript against a fresh station and compare",
+}
+
+// helpRequested reports whether the arguments ask for help: the
+// subcommand run functions pre-scan for it before fs.Parse so the
+// flag package never sees -h or --help (its raw flag: help
+// requested error and its usage dump are not help output).
+func helpRequested(args []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-h" {
+			return true
+		}
+	}
+	return false
+}
+
+// printSubcommandHelp writes the hand-written subcommand help: the
+// usage line, the one-line purpose and the flag defaults, all on
+// stdout. Help is success, not an error: exit 0, nothing on stderr.
+func printSubcommandHelp(fs *flag.FlagSet, purpose string) {
+	fmt.Fprintf(stdoutWriter, "usage: forecourt-sim %s [flags]\n\n%s\n\n", fs.Name(), purpose)
+	fs.SetOutput(stdoutWriter)
+	fs.PrintDefaults()
+}
+
 type listenFlags struct {
 	addr, dispAddr, payAddr, printAddr, ctlAddr string
 	atgAddr, atgProfile, atgSecurity            string
@@ -142,6 +178,10 @@ func Run(args []string) int {
 		fmt.Fprintln(stdoutWriter, version.Value)
 		return 0
 	}
+	if args[0] == "--help" || args[0] == "-h" {
+		fmt.Fprintln(stdoutWriter, usage)
+		return 0
+	}
 	var (
 		code int
 		err  error
@@ -175,6 +215,10 @@ func Run(args []string) int {
 func runStation(args []string) (int, error) {
 	var l listenFlags
 	fs := stationFlagSet(&l)
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["station"])
+		return 0, nil
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -223,6 +267,10 @@ var components = map[string]component{
 func runComponent(args []string, c component) (int, error) {
 	var l listenFlags
 	fs := componentFlagSet(c.name, &l)
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose[c.name])
+		return 0, nil
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -341,6 +389,10 @@ func (f *recorderFlags) validate() error {
 
 func runRecorder(args []string) (int, error) {
 	fs, f := recorderFlagSet()
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["recorder"])
+		return 0, nil
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -362,6 +414,10 @@ func runRecorder(args []string) (int, error) {
 func runReplay(args []string) (int, error) {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	transcript := fs.String("transcript", "", "transcript file to replay (required)")
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["replay"])
+		return 0, nil
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
