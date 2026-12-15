@@ -71,3 +71,21 @@ func TestNoticeMatchesProfiles(t *testing.T) {
 		t.Fatalf("profile vendor %q is missing from the NOTICE catalogue", name)
 	}
 }
+
+// TestNOTICECarriesLegalTexts: the Apache attribution stanza (issue
+// #221), the FSC3000 model-level line (issue #224) and the ESC/POS
+// trademark sentence (issue #222) ride the NOTICE file; the
+// provenance test pins the TypeScript copy byte-identical, so the
+// wave re-syncs it in the same commit.
+func TestNOTICECarriesLegalTexts(t *testing.T) {
+	notice := readRepoFile(t, "NOTICE")
+	for _, want := range []string{
+		"Licensed under the Apache License, Version 2.0 (the \"License\")",
+		"OPW Petro Vend FSC3000",
+		"ESC/POS is a trademark of Seiko Epson Corporation",
+	} {
+		if !strings.Contains(notice, want) {
+			t.Fatalf("NOTICE must carry %q", want)
+		}
+	}
+}
