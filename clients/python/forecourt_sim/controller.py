@@ -120,7 +120,12 @@ class ControllerClient:
             resp = Envelope.decode(line)
             if resp.id == req.id:
                 break
-            self._events.append(resp)
+            if resp.type != "response":
+                self._events.append(resp)
+            # a late response for an already-settled request is
+            # dropped, never queued: the TS twin drops it (R18 was
+            # TS-scoped; a hostile station must not leak response
+            # envelopes into the event stream)
         rd = resp.data or {}
         if not rd.get("ok", False):
             err = rd.get("error", {})
