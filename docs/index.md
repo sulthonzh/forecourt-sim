@@ -67,4 +67,4 @@ formats:
   runtime
 - compose.yaml: one station, four pumps, three tanks
 - Makefile: container-only targets (test, vet, fmt, build, matrix,
-  check, clients, compose-up, compose-down, odoo-integration)
+  doccheck, check, clients, compose-up, compose-down, odoo-integration)

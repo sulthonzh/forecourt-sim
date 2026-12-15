@@ -15,7 +15,7 @@ RUNGO = mkdir -p /w && tar -x -C /w && cd /w
 # release train stamps the tag.
 VERSION ?= $(shell (git describe --tags --always --dirty 2>/dev/null || echo dev) | sed 's/^v//')
 
-.PHONY: test vet fmt build matrix check clients compose-up compose-down odoo-integration
+.PHONY: test vet fmt build matrix doccheck check clients compose-up compose-down odoo-integration
 
 test:
 	tar -c --exclude .git --exclude .DS_Store --exclude bin --exclude node_modules . | \
@@ -39,6 +39,10 @@ matrix:
 	  docker $(DCTX) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go run ./tools/genmatrix -out /tmp/matrix.md && cat /tmp/matrix.md' \
 	  > docs/faithfulness-matrix.md
 
+doccheck:
+	tar -c --exclude .git --exclude .DS_Store . | \
+	  docker $(DCTX) run -i --rm $(GOIMG) sh -c '$(RUNGO) && go run ./tools/doccheck'
+
 check:
 	git archive --format=tar HEAD | docker $(DCTX) run -i --rm $(GOIMG) sh -c \
 	  '$(RUNGO) && test -z "$$(gofmt -l .)" && go vet ./... && \
@@ -47,6 +51,7 @@ check:
 	   sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR) && \
 	   go test -race ./... && \
 	   go run ./tools/genmatrix -out /tmp/matrix.md && diff /tmp/matrix.md docs/faithfulness-matrix.md && \
+	   go run ./tools/doccheck && \
 	   CGO_ENABLED=0 go build -o /tmp/fs ./cmd/forecourt-sim && echo CHECK-OK'
 
 clients:

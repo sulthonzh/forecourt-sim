@@ -77,6 +77,8 @@ jobs:
         run: |
           go run ./tools/genmatrix -out /tmp/matrix.md
           diff /tmp/matrix.md docs/faithfulness-matrix.md
+      - name: Docs are consistent (doccheck)
+        run: go run ./tools/doccheck
       - name: Lint the workflow files
         run: |
           curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" -o /tmp/actionlint.tgz

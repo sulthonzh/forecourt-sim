@@ -126,6 +126,7 @@ func TestCIGateParity(t *testing.T) {
 		"sh tools/check-cover.sh /tmp/cover.out $(COVFLOOR)",
 		"go test -race ./...", "genmatrix",
 		"diff /tmp/matrix.md docs/faithfulness-matrix.md",
+		"go run ./tools/doccheck",
 		"go build",
 	} {
 		if !strings.Contains(check, gate) {
@@ -138,6 +139,7 @@ func TestCIGateParity(t *testing.T) {
 		"sh tools/check-cover.sh /tmp/cover.out",
 		"go test -race ./...", "genmatrix",
 		"diff /tmp/matrix.md docs/faithfulness-matrix.md",
+		"go run ./tools/doccheck",
 		"go build",
 	} {
 		if !strings.Contains(goJob, gate) {
