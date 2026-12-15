@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package recording holds the transcript replay engine and the TCP
 // recording proxy. The station writes transcripts; this package reads
 // and re-runs them.

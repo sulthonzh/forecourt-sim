@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The tank gauge end to end: the serial format over the ATG listener
 // of a whole station, with a sale moving the tank volumes.
 package e2e_test

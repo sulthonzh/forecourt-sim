@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package oplog is the operation log: JSON lines on stderr with a
 // wall-clock ts, a level, a msg and sorted fields. A nil Logger is
 // silent, so library code and tests need no log wiring; the cli

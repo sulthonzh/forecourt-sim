@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package recording: the TCP recording proxy (recorder subcommand).
 // This is the only file permitted to dial out (internal/style).
 package recording

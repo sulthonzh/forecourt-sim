@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package payment holds the semi-integrated card terminal and the QRIS
 // state machines (section 3.6).
 package payment

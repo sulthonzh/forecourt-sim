@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package e2e runs the golden sale end to end over real TCP sockets.
 package e2e_test
 

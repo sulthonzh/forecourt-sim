@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //go:build integration
 
 // The odoo integration proof: one real Odoo Community server completes

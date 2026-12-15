@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package contract holds the Go types that mirror the contracts/v1
 // JSON Schemas one to one. Volumes are integer milli-litres; money is
 // integer minor units (IDR, exponent 0). Never floats for amounts.

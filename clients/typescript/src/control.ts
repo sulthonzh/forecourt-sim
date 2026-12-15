@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // HTTP client for the control plane (QA only: no authentication,
 // never expose it beyond the host).
 

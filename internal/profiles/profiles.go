@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package profiles loads the vendor profile catalogue: one JSON file
 // per vendor device, decoded strictly, carrying facts and citations
 // only (never vendor text). The faithfulness of the repository is

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package oracle reconciles tank stock independently: it is a pure
 // function of the ledger and the gauge readings and shares no code
 // with the station core.

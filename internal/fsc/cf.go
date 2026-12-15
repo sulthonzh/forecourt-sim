@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package fsc simulates the OPW Petro Vend FSC3000 fleet controller
 // command line: an opt-in TCP listener that speaks the terminal
 // session of the command-line configuration guide and the computer

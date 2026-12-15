@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package app assembles the station: listeners, faults, snapshots,
 // the scenario engine, the gauge sampler, the flow ticker and the
 // HTTP control plane.

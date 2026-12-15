@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package printer parses the ESC/POS subset and renders
 // receipts as one JSON object and one text log per cut. No image and
 // no bitmap font: image rendering is deferred.

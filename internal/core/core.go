@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package core holds the station's internal truth: products, live
 // prices, per-tank stock in integer milli-litres, per-nozzle
 // totalisers, the transaction counter, alarms and the ledger. It never

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package dispenser adapts a fuelling-point machine to the standalone
 // dispenser device contract over TCP (section 3.5 of the plan).
 package dispenser

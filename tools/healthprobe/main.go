@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Command healthprobe is the container image's HEALTHCHECK probe. The
 // runtime stage is FROM scratch: no shell, no curl (README "Where to
 // curl from" says exactly this), so the image ships this second tiny

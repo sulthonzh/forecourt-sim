@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The printer bounds end to end (SEC-2): a newline-free printable
 // stream past the line cap drops the feeding connection and counts
 // oversized_dropped_total{surface="printer"}.

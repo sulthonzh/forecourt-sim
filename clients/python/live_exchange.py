@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Live exchange smoke: one controller connection against a real
 station. Authorises a fuelling point, reads the totals and waits for
 at least one broadcast event. The station broadcasts every event to

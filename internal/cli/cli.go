@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package cli wires the subcommands and flags of the single
 // forecourt-sim binary.
 package cli

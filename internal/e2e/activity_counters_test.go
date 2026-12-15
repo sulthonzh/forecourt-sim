@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The activity counters (OBS-1): the fsc and atg surfaces count wire
 // lines and frames per direction in messages_total; the test asserts
 // the counter VALUE, not just the family's TYPE line.

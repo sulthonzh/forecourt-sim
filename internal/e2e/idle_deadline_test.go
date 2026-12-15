@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The wall-clock idle deadlines (SEC-3): a silent client on a
 // single-session port is dropped after the idle timeout, the port
 // frees for the next session, the oplog carries one idle_timeout

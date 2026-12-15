@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package atg simulates the tank gauge: the one device whose wire
 // format is public at byte level. The gauge speaks the Veeder-Root
 // serial format (as published for the TLS2 generation of consoles)

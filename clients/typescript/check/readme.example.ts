@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The README's onEvent example (README.md:27-31), compiled verbatim
 // against the SDK's real types. If this file stops compiling, the
 // README teaches a flow the SDK rejects.
