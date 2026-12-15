@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package jsonschema validates documents against the small JSON Schema
 // subset that contracts/v1 uses (draft 2020-12 keywords only). Anything
 // outside the subset is an error at load time.

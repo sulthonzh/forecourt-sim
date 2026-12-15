@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package server holds the NDJSON frame codec and the TCP listener
 // shared by every JSON device interface (controller, dispenser,
 // payment). One JSON object per line, frames up to 1 MiB.

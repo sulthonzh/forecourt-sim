@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Mirrors the contracts/v1 schemas one to one.
 
 export interface Envelope<D = Record<string, unknown>> {

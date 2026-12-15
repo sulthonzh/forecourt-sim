@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package contract
 
 // The eight wire error codes, frozen by contracts/v1/common.json's

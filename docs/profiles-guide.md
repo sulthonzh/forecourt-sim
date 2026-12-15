@@ -71,7 +71,7 @@ wire is implemented.
 
 ## controller (16)
 
-One implemented controller (the FSC3000), two kit-gated ones, and a
+One partial controller (the FSC3000), two kit-gated ones, and a
 spread of blocked or brochure-grade entries. Discriminate by what is
 actually public: the FSC3000 has a full command-line guide; the
 DOMS, Epsilon, iNFX, SiteOmat360 and Fuel POS entries have no public

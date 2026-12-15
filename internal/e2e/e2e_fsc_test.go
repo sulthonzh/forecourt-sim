@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The fleet controller command line end to end: the terminal session
 // over the FSC listener of a whole station, a manager pump-on sale
 // retrieved in computer format, and the separation from the control

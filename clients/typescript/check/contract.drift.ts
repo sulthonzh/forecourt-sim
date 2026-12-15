@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Compile-time drift guard (issue #139): the contracts/v1 examples,
 // read back through the client's own types. A schema field rename, a
 // required-field change or a type change the TS mirror did not take

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package clock holds the virtual clock (monotonic virtual nanos over
 // an epoch, with a deterministic timer heap) and the seeded splitmix64
 // generator that drives flow-rate jitter.

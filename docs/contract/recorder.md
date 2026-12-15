@@ -23,6 +23,10 @@ Each listener assigns connection ordinals in accept order (conn, 1
 upward); no peer addresses are recorded, so transcripts stay byte
 comparable across runs.
 
+Frames queued while the fcc is muted and flushed on unmute are
+unrecorded, by design: the transcript carries the exchanges that
+reached the wire, not the fcc's buffered frames.
+
 ## Replay
 
 The replay engine parses the header, builds a fresh in-process station

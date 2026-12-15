@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 import json
 import socket
 import urllib.error
@@ -26,7 +27,15 @@ class ControlClient:
         except urllib.error.HTTPError as err:
             # read the whole body first: slicing before json.loads
             # would truncate a long contract body into the fallback
-            raw = err.read(65536).decode("utf-8", errors="replace")
+            try:
+                raw = err.read(65536).decode("utf-8", errors="replace")
+            except OSError as read_err:
+                # the connection can drop mid-error-body: the read
+                # itself failing is a network failure, not a contract
+                # one, and must not escape this handler raw
+                raise ForecourtError(
+                    "network",
+                    f"reading the error body failed: {read_err}") from None
             try:
                 obj = json.loads(raw)
                 code = obj["error"]["code"]

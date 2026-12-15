@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """tools/compose-e2e/probe.py: the Python side of the compose
 front-door gate. Standard library only. It runs inside
 python:3.15-bookworm with --network host (the compose ports publish

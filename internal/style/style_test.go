@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package style holds repository guard tests: the no-outbound-dial rule
 // and the forbidden character scan. It has no runtime code.
 package style_test

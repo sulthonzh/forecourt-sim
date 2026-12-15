@@ -66,7 +66,7 @@ seconds and rejects with a `timed out after N ms` error:
 
 ## Coverage
 
-The client wraps 6 of the 10 controller request types (get_station,
+The client wraps 6 of the 10 controller request rows (get_station,
 authorise, stop, clear, set_price, get_totals) and 9 of the 16
 control endpoints. The schema names more request types than the
 client wraps (get_fp, preset, lock, unlock and the

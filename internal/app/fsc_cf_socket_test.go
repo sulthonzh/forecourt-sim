@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The wave-6a socket batch: the computer format retrieval streams its
 // header, record and // closure through the app's real fsc listener,
 // paced by bare CRLFs (S2-7); a spaces line paces nothing and a

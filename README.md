@@ -15,7 +15,9 @@ through software that speaks the same contract.
 Prerequisites: docker with the compose plugin, and make. Nothing
 else: no Go, no Python, no Node on the host, the containers carry
 every toolchain. The engine can be local or remote: a remote engine
-is a docker context (below).
+is a docker context (below). The pinned toolchain images (golang,
+python, node) pull from Docker Hub at first build; their digests are
+pinned in the Makefile.
 
 Three commands to a running station:
 
@@ -114,7 +116,7 @@ the tank drop and the order total with the simulator transaction.
 The point_of_sale screens are not driven; the order-model path
 reconciles the data a POS session would sync. The test is behind the
 `integration` build tag and `FORECOURT_SIM_ODOO_TEST=1`; run it with
-`make odoo-integration`, one run at a time, against a throwaway
+`make odoo-integration`<!-- doccheck: integration-only -->, one run at a time, against a throwaway
 instance (it acts as admin and changes the company currency).
 
 ## Legal

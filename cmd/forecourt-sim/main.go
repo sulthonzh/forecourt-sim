@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Command forecourt-sim runs the forecourt simulators.
 package main
 

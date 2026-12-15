@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package style_test
 
 import (
@@ -44,7 +45,10 @@ func TestProductionCodeLiteralsGone(t *testing.T) {
 		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		if p == filepath.Join("contract", "codes.go") {
+		// fs.WalkDir paths are always forward-slash: the literal
+		// matches without a platform join (cleaner if Windows runs
+		// ever come into scope, #277 item 5)
+		if p == "contract/codes.go" {
 			return nil
 		}
 		b, err := fs.ReadFile(fsys, p)

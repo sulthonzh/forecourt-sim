@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package version holds the single product version stamp. The git
 // tag is the product version: the release train stamps it here at
 // link time, e.g.

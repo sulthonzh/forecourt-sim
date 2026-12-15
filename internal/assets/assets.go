@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package assets embeds the default station configuration and the
 // golden scenario.
 package assets

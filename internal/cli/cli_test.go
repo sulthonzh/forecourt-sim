@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package cli
 
 import (
@@ -7,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -73,7 +75,8 @@ func TestStationMissingConfigFails(t *testing.T) {
 
 // TestServeRejectsBadFlagValues: the clock mode, clock speed and fill
 // mode flags accept only the documented values; a bad value exits 2
-// with a message naming the flag.
+// with exactly one station: prefixed stderr line naming the flag
+// (Run's usage-class tail prints it; serve only returns the error).
 func TestServeRejectsBadFlagValues(t *testing.T) {
 	cases := []struct {
 		args []string
@@ -88,12 +91,13 @@ func TestServeRejectsBadFlagValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		var code int
-		out := stderrOf(t, func() { code, _ = runStation(tc.args) })
+		out := stderrOf(t, func() { code = Run(append([]string{"station"}, tc.args...)) })
 		if code != 2 {
 			t.Fatalf("%v: want exit 2, got %d", tc.args, code)
 		}
-		if !strings.Contains(out, "-"+tc.flag) {
-			t.Fatalf("%v: the message must name the flag, got %q", tc.args, out)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-"+tc.flag) {
+			t.Fatalf("%v: want exactly one prefixed line naming the flag, got %q", tc.args, out)
 		}
 	}
 }
@@ -217,12 +221,13 @@ func TestResolveAtgAddr(t *testing.T) {
 
 func TestStationRejectsUnknownAtgProfile(t *testing.T) {
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-atg-profile", "bogus"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-atg-profile", "bogus"}) })
 	if code != 2 {
 		t.Fatalf("want exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-atg-profile") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-atg-profile") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -271,12 +276,13 @@ func TestResolveFscAddr(t *testing.T) {
 
 func TestStationRejectsUnknownFscPath(t *testing.T) {
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-fsc-path", "bogus"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-fsc-path", "bogus"}) })
 	if code != 2 {
 		t.Fatalf("want exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-fsc-path") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-fsc-path") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -313,12 +319,13 @@ func TestControlRateLimitFlag(t *testing.T) {
 		t.Fatalf("the flag must route to the options, got %d", o.ControlRateLimit)
 	}
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-control-rate-limit", "-1"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-control-rate-limit", "-1"}) })
 	if code != 2 {
 		t.Fatalf("a negative rate limit must exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-control-rate-limit") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-control-rate-limit") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -677,5 +684,225 @@ func TestBindFailureEmitsStartupFailedThenTheHint(t *testing.T) {
 	}
 	if !strings.Contains(out, "station: control plane: ") {
 		t.Fatalf("the plain-text hint must follow the structured line, got %q", out)
+	}
+}
+
+// runCapture runs fn with both CLI writers captured and returns the
+// exit code, the stdout text and the stderr text: the help and
+// error-shape tests need both streams (stdout is command output,
+// stderr is chatter and errors).
+func runCapture(fn func() int) (int, string, string) {
+	var code int
+	var out, errs strings.Builder
+	origOut, origErr := stdoutWriter, stderrWriter
+	setStdout(&out)
+	setStderr(&errs)
+	defer func() {
+		setStdout(origOut)
+		setStderr(origErr)
+	}()
+	code = fn()
+	return code, out.String(), errs.String()
+}
+
+// wantPurpose is the one-line purpose each subcommand's help must
+// print above its flag defaults: the same wording the top-level
+// usage block lists for the subcommand (a drift here fails the
+// subcommand help test, a drift against the usage block fails the
+// agreement test).
+var wantPurpose = map[string]string{
+	"station":   "whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane",
+	"fcc":       "controller, core and control plane only",
+	"dispenser": "one dispenser and its control plane",
+	"payment":   "one payment terminal and its control plane",
+	"printer":   "one printer and its control plane",
+	"recorder":  "TCP recording proxy",
+	"replay":    "re-run a transcript against a fresh station and compare",
+}
+
+// TestTopLevelHelpPrintsUsageAndExitsZero: forecourt-sim --help and
+// -h answer with the usage block on stdout and exit 0, not with the
+// unknown-subcommand error (#225).
+func TestTopLevelHelpPrintsUsageAndExitsZero(t *testing.T) {
+	for _, arg := range []string{"--help", "-h"} {
+		code, out, errs := runCapture(func() int { return Run([]string{arg}) })
+		if code != 0 {
+			t.Fatalf("%s: help is success: want exit 0, got %d", arg, code)
+		}
+		if out != usage+"\n" {
+			t.Fatalf("%s: want the usage block on stdout, got %q", arg, out)
+		}
+		if errs != "" {
+			t.Fatalf("%s: help must not write to stderr, got %q", arg, errs)
+		}
+	}
+}
+
+// TestSubcommandHelpPrintsPurposeAndDefaultsToStdout: every
+// subcommand's --help and -h print the usage line, the one-line
+// purpose and the flag defaults on stdout, exit 0, with nothing on
+// stderr: the raw flag: help requested leak is gone (#226).
+func TestSubcommandHelpPrintsPurposeAndDefaultsToStdout(t *testing.T) {
+	wantFlag := map[string]string{
+		"station":   "-atg-addr",
+		"fcc":       "-addr",
+		"dispenser": "-addr",
+		"payment":   "-addr",
+		"printer":   "-addr",
+		"recorder":  "-target",
+		"replay":    "-transcript",
+	}
+	for _, name := range []string{"station", "fcc", "dispenser", "payment", "printer", "recorder", "replay"} {
+		for _, arg := range []string{"--help", "-h"} {
+			code, out, errs := runCapture(func() int { return Run([]string{name, arg}) })
+			if code != 0 {
+				t.Fatalf("%s %s: help is success: want exit 0, got %d", name, arg, code)
+			}
+			if errs != "" {
+				t.Fatalf("%s %s: help must not write to stderr, got %q", name, arg, errs)
+			}
+			if !strings.Contains(out, "usage: forecourt-sim "+name+" [flags]") {
+				t.Fatalf("%s %s: want the usage line, got %q", name, arg, out)
+			}
+			if !strings.Contains(out, wantPurpose[name]) {
+				t.Fatalf("%s %s: want the one-line purpose, got %q", name, arg, out)
+			}
+			if !strings.Contains(out, wantFlag[name]) {
+				t.Fatalf("%s %s: want the flag defaults, got %q", name, arg, out)
+			}
+		}
+	}
+}
+
+// TestSubcommandPurposeMatchesTheUsageBlock: every one-line purpose
+// is the same wording the top-level usage block lists for the
+// subcommand, so the two help surfaces cannot drift apart.
+func TestSubcommandPurposeMatchesTheUsageBlock(t *testing.T) {
+	for name, purpose := range wantPurpose {
+		if !strings.Contains(usage, purpose) {
+			t.Fatalf("%s: the purpose must match the usage block's line, got %q", name, purpose)
+		}
+	}
+}
+
+// TestHandwrittenHelpUsesDoubleDash: every hand-written help surface
+// (the top-level usage block and the subcommand purpose lines)
+// spells flags double-dash; the flag package's own default rendering
+// is machine-generated and stays single-dash (#230).
+func TestHandwrittenHelpUsesDoubleDash(t *testing.T) {
+	code, out, _ := runCapture(func() int { return Run([]string{"--help"}) })
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	if !strings.Contains(out, "--version") {
+		t.Fatalf("the usage block must spell the version flag --version, got %q", out)
+	}
+	if singleDashFlagPresent(out) {
+		t.Fatalf("the usage block must spell every flag double-dash, got %q", out)
+	}
+	for name, purpose := range wantPurpose {
+		if singleDashFlagPresent(purpose) {
+			t.Fatalf("%s: the purpose line must spell every flag double-dash, got %q", name, purpose)
+		}
+	}
+}
+
+// singleDashFlag tokens are the single-dash spellings hand-written
+// help must not use (whitespace, one dash, then a letter).
+var singleDashFlag = regexp.MustCompile(`(^|\s)-[A-Za-z]`)
+
+// singleDashFlagPresent reports whether the text carries one.
+func singleDashFlagPresent(text string) bool {
+	return singleDashFlag.MatchString(text)
+}
+
+// TestUsageErrorsPrintExactlyOnePrefixedLine: a usage-class failure
+// (flag parse errors) prints exactly one stderr line prefixed with
+// the subcommand name: the flag package's raw dump is silenced, so
+// the message no longer appears twice (#227, #228).
+func TestUsageErrorsPrintExactlyOnePrefixedLine(t *testing.T) {
+	cases := []struct {
+		args []string
+		line string
+	}{
+		{[]string{"station", "--nope"}, `station: flag provided but not defined: -nope`},
+		{[]string{"station", "--control-addr"}, `station: flag needs an argument: -control-addr`},
+		{[]string{"station", "-seed", "notanint"}, `station: invalid value "notanint" for flag -seed: parse error`},
+		{[]string{"fcc", "--nope"}, `fcc: flag provided but not defined: -nope`},
+		{[]string{"recorder", "--nope"}, `recorder: flag provided but not defined: -nope`},
+		{[]string{"replay", "--nope"}, `replay: flag provided but not defined: -nope`},
+	}
+	for _, tc := range cases {
+		code, out, errs := runCapture(func() int { return Run(tc.args) })
+		if code != 2 {
+			t.Fatalf("%v: a usage error must exit 2, got %d", tc.args, code)
+		}
+		if out != "" {
+			t.Fatalf("%v: a usage error must not write to stdout, got %q", tc.args, out)
+		}
+		if errs != tc.line+"\n" {
+			t.Fatalf("%v: want exactly one line %q, got %q", tc.args, tc.line, errs)
+		}
+	}
+}
+
+// TestServeValidatorErrorKeepsThePrefix: the station's flag-value
+// validator errors carry the station: prefix like every sibling
+// path, as exactly one stderr line, exit 2, with no operation-log
+// record (#229).
+func TestServeValidatorErrorKeepsThePrefix(t *testing.T) {
+	code, out, errs := runCapture(func() int { return Run([]string{"station", "-clock-mode", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("a validator error must exit 2, got %d", code)
+	}
+	if out != "" {
+		t.Fatalf("a validator error must not write to stdout, got %q", out)
+	}
+	if errs != `station: invalid -clock-mode "bogus": want real or manual`+"\n" {
+		t.Fatalf("want exactly one prefixed line, got %q", errs)
+	}
+}
+
+// TestFSCPasswordEnvMapsIntoOptions: the two fsc password overrides
+// (#89) are env-only surfaces: FORECOURT_SIM_FSC_REMOTE_PASSWORD and
+// FORECOURT_SIM_FSC_MAIN_PASSWORD map into app.Options.
+func TestFSCPasswordEnvMapsIntoOptions(t *testing.T) {
+	t.Setenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD", "remote-secret")
+	t.Setenv("FORECOURT_SIM_FSC_MAIN_PASSWORD", "main-secret")
+	var l listenFlags
+	o := l.options(app.ComponentAll)
+	if o.FSCRemotePassword != "remote-secret" {
+		t.Fatalf("FORECOURT_SIM_FSC_REMOTE_PASSWORD must map into Options.FSCRemotePassword, got %q", o.FSCRemotePassword)
+	}
+	if o.FSCMainPassword != "main-secret" {
+		t.Fatalf("FORECOURT_SIM_FSC_MAIN_PASSWORD must map into Options.FSCMainPassword, got %q", o.FSCMainPassword)
+	}
+}
+
+// TestFSCPasswordEnvEmptyKeepsFactoryDefault: empty env values keep
+// the factory default (the app.Options comment's contract: an empty
+// override means the shipped gate passwords).
+func TestFSCPasswordEnvEmptyKeepsFactoryDefault(t *testing.T) {
+	t.Setenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD", "")
+	t.Setenv("FORECOURT_SIM_FSC_MAIN_PASSWORD", "")
+	var l listenFlags
+	o := l.options(app.ComponentAll)
+	if o.FSCRemotePassword != "" || o.FSCMainPassword != "" {
+		t.Fatalf("empty env must keep the factory default (empty override), got %q/%q", o.FSCRemotePassword, o.FSCMainPassword)
+	}
+}
+
+// TestFSCPasswordsHaveNoFlag: no station flag ever carries a
+// password (#89's standing property: no secret lands on a process
+// command line). The env surface exists; a flag surface never does.
+func TestFSCPasswordsHaveNoFlag(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	var names []string
+	fs.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
+	for _, name := range names {
+		if strings.Contains(name, "password") {
+			t.Fatalf("no flag may carry a password (env-only by design), found -%s", name)
+		}
 	}
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import test from "node:test";
 import assert from "node:assert";
 import net from "node:net";
@@ -714,6 +715,88 @@ test("a valid frame plus an oversized unterminated tail in one write: the valid 
       () => client.getStation(),
       (err) => err instanceof ForecourtError && err.code === "closed",
     );
+  } finally {
+    client.close();
+    server.close();
+  }
+});
+
+test("a station that destroys the socket mid-request prefixes the closed code exactly once", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    conn.on("data", () => conn.destroy());
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  const failure = await client.getStation().then(
+    () => null,
+    (err) => err,
+  );
+  client.close();
+  server.close();
+  assert.ok(failure instanceof ForecourtError, "getStation() must reject when the station destroys the socket");
+  assert.equal(failure.code, "closed");
+  assert.ok(!failure.message.startsWith("closed: closed:"),
+    `the closed prefix must appear exactly once, got ${failure.message}`);
+});
+
+test("a literal JSON null frame is a malformed frame, not a crash: the client raises the typed error and answers the next valid frame", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      const req = JSON.parse(chunk);
+      // JSON.parse("null") is null, not a throw: a non-object frame
+      // must be a typed malformed_frame like unparseable text
+      conn.write("null\n");
+      conn.write(JSON.stringify({
+        v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+        data: { ok: true, result: { station_id: "stn-01" } },
+      }) + "\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  const errors = [];
+  client.onError((err) => errors.push(err));
+  await client.connect();
+  let watchdog;
+  const result = await Promise.race([
+    client.getStation(),
+    new Promise((resolve) => {
+      watchdog = setTimeout(
+        () => resolve(new Error("the client hung: the null frame took down the data handler")),
+        2000,
+      );
+    }),
+  ]);
+  clearTimeout(watchdog);
+  client.close();
+  server.close();
+  assert.ok(!(result instanceof Error), `getStation must resolve after a null frame, got ${result}`);
+  assert.ok(errors.some((e) => e.code === "malformed_frame"),
+    "the null frame must raise a typed malformed_frame error");
+});
+
+test("an explicit empty preset reaches the wire as an empty object", async () => {
+  const server = net.createServer((conn) => {
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      const req = JSON.parse(chunk);
+      assert.equal(req.type, "request.authorise");
+      assert.deepEqual(req.data.preset, {}, "an explicit empty preset must reach the wire verbatim, not the kind:none default");
+      conn.write(JSON.stringify({
+        v: 1, type: "response", id: req.id, ts: "2027-01-01T00:00:01.000Z",
+        data: { ok: true, result: { accepted: true } },
+      }) + "\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = new ControllerClient("127.0.0.1", server.address().port);
+  await client.connect();
+  try {
+    const ok = await client.authorise("FP1", { preset: {} });
+    assert.equal(ok.accepted, true);
   } finally {
     client.close();
     server.close();

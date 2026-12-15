@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import test from "node:test";
 import assert from "node:assert";
 import net from "node:net";
@@ -106,4 +107,57 @@ test("a refused connection is classified as a ControlError with status 0", async
   assert.ok(err instanceof ControlError);
   assert.equal(err.status, 0);
   assert.equal(err.code, "network");
+});
+
+test("a 2xx answer with a non-JSON body rejects as a typed invalid_response", async () => {
+  const server = await startControlStub((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end("not json at all");
+  });
+  const client = new ControlClient(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const err = await client.health().then(
+      () => null,
+      (e) => e,
+    );
+    assert.ok(err instanceof ControlError, "a 2xx non-JSON answer must reject, never resolve undefined");
+    assert.equal(err.status, 200);
+    assert.equal(err.code, "invalid_response");
+    assert.ok(err.message.includes("not json"), "the body snippet must land in the message");
+  } finally {
+    server.close();
+  }
+});
+
+test("a 2xx answer with an empty body resolves undefined", async () => {
+  const server = await startControlStub((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end();
+  });
+  const client = new ControlClient(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const result = await client.health();
+    assert.equal(result, undefined);
+  } finally {
+    server.close();
+  }
+});
+
+test("a 429 with an empty Retry-After header surfaces retryAfterMs as undefined, not zero", async () => {
+  const server = await startControlStub((req, res) => {
+    res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "" });
+    res.end(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }));
+  });
+  const client = new ControlClient(`http://127.0.0.1:${server.address().port}`);
+  try {
+    const err = await client.devices().then(
+      () => null,
+      (e) => e,
+    );
+    assert.ok(err instanceof ControlError);
+    assert.equal(err.status, 429);
+    assert.equal(err.retryAfterMs, undefined, "an empty Retry-After must not fake a zero-millisecond retry hint");
+  } finally {
+    server.close();
+  }
 });

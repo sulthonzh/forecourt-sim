@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // genmatrix generates docs/faithfulness-matrix.md from the profiles
 // catalogue. CI fails when the committed file drifts.
 package main

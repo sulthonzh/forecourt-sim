@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package metrics renders the Prometheus text exposition format
 // 0.0.4 by hand: counter vectors, gauge families, label escaping and
 // sorted output. Standard library only; no client library.

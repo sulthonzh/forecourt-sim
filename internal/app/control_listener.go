@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The control plane connection cap (SEC-5) and the deadline-drop
 // counter (OBS-2): the acceptDevice pattern applied to the HTTP
 // listener, plus a conn wrapper that counts a read the deadline

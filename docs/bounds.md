@@ -28,18 +28,13 @@ Past-bound behaviors, in the order of preference the wave applied:
 | maxLineLength | 1024 | bytes, line including its newline | drop mid-accumulation, line_too_long, oversized_dropped_total{surface="fsc"} moves | internal/fsc/fsc.go (serveConn) |
 | maxRequestBuffer | 1024 | bytes | drop, buffer_overflow, oversized_dropped_total{surface="atg"} moves | internal/atg/atg.go (serveConn) |
 | -control-rate-limit | 100 (0 disables) | requests per second per connection | 429 rate_limited with Retry-After | internal/control/control.go (ServeHTTP), internal/cli/cli.go (the flag default) |
-
-## The wave-5 bounds (each lands with its step)
-
-| Bound | Default | Unit | Past the bound | Enforced in |
-|---|---|---|---|---|
-| ReadIdleTimeout | 15m | wall-clock seconds | drop the silent session, one idle_timeout oplog line, the slot frees (step 3) | internal/fsc/fsc.go and internal/atg/atg.go (serveConn, reset per completed read) |
-| maxLineBytes | 4096 | printable bytes per line | drop the feeding connection mid-line, oversized_dropped_total{surface="printer"} moves (step 4) | internal/printer/printer.go (write) |
-| maxReceiptLines | 2048 | lines per receipt | auto-cut: the receipt closes and printing continues on a fresh one (step 4) | internal/printer/printer.go (flushLine) |
-| maxReceipts | 10000 | receipts per run | the cut still closes for the client but no file is minted; printer_dropped_receipts_total moves, one receipt_dropped oplog line per drop (step 4) | internal/printer/printer.go (cut) |
-| control connection cap | 64 (server.MaxConns) | connections | refuse: accepted then closed, no bytes, connections_shed_total{listener="control"} moves (step 5) | internal/app/control_listener.go (Accept) |
-| maxTranscriptBytes | 256 MiB | bytes | stop-and-signal: recording stops at a record boundary, transcript_capped oplog line, transcript_dropped_total moves; the end record still lands so the file stays replayable (step 6) | internal/app/transcript.go (write) |
-| maxLedgerBytes | 256 MiB | bytes | stop-and-signal: the file stops at a record boundary, ledger_capped oplog line (step 6) | internal/core/core.go (appendLedger) |
+| ReadIdleTimeout | 15m | wall-clock seconds | drop the silent session, one idle_timeout oplog line, the slot frees | internal/fsc/fsc.go and internal/atg/atg.go (serveConn, reset per completed read) |
+| maxLineBytes | 4096 | printable bytes per line | drop the feeding connection mid-line, oversized_dropped_total{surface="printer"} moves | internal/printer/printer.go (write) |
+| maxReceiptLines | 2048 | lines per receipt | auto-cut: the receipt closes and printing continues on a fresh one | internal/printer/printer.go (flushLine) |
+| maxReceipts | 10000 | receipts per run | the cut still closes for the client but no file is minted; printer_dropped_receipts_total moves, one receipt_dropped oplog line per drop | internal/printer/printer.go (cut) |
+| control connection cap | 64 (server.MaxConns) | connections | refuse: accepted then closed, no bytes, connections_shed_total{listener="control"} moves | internal/app/control_listener.go (Accept) |
+| maxTranscriptBytes | 256 MiB | bytes | stop-and-signal: recording stops at a record boundary, transcript_capped oplog line, transcript_dropped_total moves; the end record still lands so the file stays replayable | internal/app/transcript.go (write) |
+| maxLedgerBytes | 256 MiB | bytes | stop-and-signal: the file stops at a record boundary, ledger_capped oplog line | internal/core/core.go (appendLedger) |
 
 ## Deliberate postures
 

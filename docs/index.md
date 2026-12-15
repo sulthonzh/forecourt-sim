@@ -18,6 +18,8 @@ Markdown.
   operator).
 - AGENTS.md: the hard rules and the publication procedure (any agent
   working in the repository).
+- CONTRIBUTING.md: how to propose changes: what runs with Go, Node
+  or Docker, and the fork-CI note (the first outside contributor).
 - NOTICE: the legal disclaimers and the vendor catalogue.
 
 ## Contract reference (v1)
@@ -65,4 +67,4 @@ formats:
   runtime
 - compose.yaml: one station, four pumps, three tanks
 - Makefile: container-only targets (test, vet, fmt, build, matrix,
-  check, clients, compose-up, compose-down, odoo-integration)
+  doccheck, check, clients, compose-up, compose-down, odoo-integration)

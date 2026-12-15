@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package fcc is the controller service: dispatch, per-connection
 // idempotency, event fan-out to subscribers and the fcc_mute fault.
 package fcc

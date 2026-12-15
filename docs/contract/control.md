@@ -38,7 +38,8 @@ gauge_stale fault stops the refresh, so the oracle verifies the
 ledger against the internal truth, not against an independent
 measurement. The tank gauge listener is a separate surface: it reads
 the live stock on every request and ignores the gauge_stale fault
-(see contract/atg.md).
+(see contract/atg.md). None of these values is a regulated
+measurement; see the metrology disclaimer in NOTICE.
 
 Errors are `{"error":{"code","message"}}` with status 400 (bad input)
 or 404 (unknown path or resource). All bodies are JSON. A
@@ -53,6 +54,14 @@ payment_outcome, qr_scan, delivery, fill_zero, set_fill_mode.
 Example: contracts/v1/examples/control-bodies.json. The control paths
 of this repository are its own; a pack that proposes /simulator/v1
 paths is a different proposal.
+
+### Transport behaviors
+
+| Behavior | Contract |
+|---|---|
+| X-Request-Id | echo-only: a request carrying the header gets the same value back on the response and on the transcript's ctl_req/ctl_res records; a request without one grows none |
+| HEAD | joins GET so a monitor's HEAD probe answers like GET (net/http strips the response body itself); POST endpoints reject HEAD through the path dispatch |
+| body cap | a POST body past the 1 MiB cap answers 413 with the frozen bad_request code in the body |
 
 ## Rate limiting
 

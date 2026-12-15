@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package contract
 
 // Dispatch maps a message type to the $defs entry (with its file)

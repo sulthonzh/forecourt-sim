@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 package app
 
 import (
@@ -182,5 +183,51 @@ func TestCloseSyncSurfacesErrors(t *testing.T) {
 func TestTranscriptCeilingDefault(t *testing.T) {
 	if maxTranscriptBytes != 256<<20 {
 		t.Fatalf("maxTranscriptBytes default: want 256 MiB, got %d", maxTranscriptBytes)
+	}
+}
+
+// TestWriteByteErrorStopsTheRecord: a record whose marshaled form is
+// exactly the bufio buffer size fills the buffer without a flush, so
+// the newline's WriteByte is the first byte forced to the file
+// (#277 item 2). When that write fails, the record must stop there
+// with the write error and the counters must stay untouched, not
+// count the record and surface the failure as a flush error after.
+func TestWriteByteErrorStopsTheRecord(t *testing.T) {
+	var buf bytes.Buffer
+	path := filepath.Join(t.TempDir(), "t.ndjson")
+	tr, err := newTranscript(path, 2027, "2027-01-01T00:00:00.000Z", "golden", "realtime",
+		contract.StationDocument{}, func() string { return "2027-01-01T00:00:01.000Z" }, func() int64 { return 2 },
+		nil, oplog.New(&buf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// size the record so its marshaled form is exactly the 4096-byte
+	// bufio buffer: each Raw byte grows the line by one
+	rec := contract.TranscriptRecord{Kind: "frame", Ts: "2027-01-01T00:00:01.000Z", Seq: 2}
+	rec.Raw = "x"
+	probe, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Raw = strings.Repeat("x", 1+4096-len(probe))
+	sized, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sized) != 4096 {
+		t.Fatalf("the record must marshal to exactly the bufio buffer size, got %d", len(sized))
+	}
+	tr.write(rec)
+	if tr.records != 0 {
+		t.Fatalf("a record whose newline write failed must not be counted, records=%d", tr.records)
+	}
+	if tr.bytes != 0 {
+		t.Fatalf("a record whose newline write failed must not count bytes, bytes=%d", tr.bytes)
+	}
+	if !strings.Contains(buf.String(), "transcript_write_error") {
+		t.Fatalf("the oplog must carry transcript_write_error:\n%s", buf.String())
 	}
 }

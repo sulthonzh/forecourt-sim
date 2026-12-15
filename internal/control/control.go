@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package control is the HTTP control plane: routing, JSON plumbing
 // and error envelopes. The station supplies the endpoint logic.
 package control

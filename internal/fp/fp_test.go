@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package fp holds the fuelling-point state machine (PTS-2 R12 page 43
 // states) with flow accumulation, preset cut-offs and alarms.
 package fp

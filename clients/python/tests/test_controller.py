@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 import http.server
 import json
 import os
@@ -360,6 +361,38 @@ class ControlStub:
         self.httpd.server_close()
 
 
+class ErrorBodyResetServer:
+    """Answers 500 headers, then resets the connection with
+    SO_LINGER 0 before the body lands: the client's error-body read
+    inside the HTTPError arm is the first syscall to see the dead
+    wire."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        try:
+            conn.recv(4096)
+        except OSError:
+            pass
+        conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\n"
+                     b"Content-Type: application/json\r\n"
+                     b"Content-Length: 100\r\n\r\n")
+        # let the client's header read complete so the reset lands on
+        # the error-body read, not the header read (0.5 s: the flake
+        # margin survives a loaded runner; still inside timeout=2.0)
+        time.sleep(0.5)
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                        struct.pack("ii", 1, 0))
+        conn.close()
+        self.sock.close()
+
+
 class TestControlErrors(unittest.TestCase):
     def test_control_error_body_translates(self):
         stub = ControlStub({"/clock": (
@@ -391,13 +424,14 @@ class TestControlErrors(unittest.TestCase):
 
     def test_control_timeout_translates(self):
         # no script entry: /hang is accepted and held open without an
-        # answer, so
-        # the hardcoded 5 s control deadline fires (the configurable
-        # option arrives in step 10; this leg costs 5 s by design)
+        # answer, so the control deadline fires; this leg pins the
+        # translation shape (the deadline value itself is pinned by
+        # test_control_timeout_names_the_deadline)
         stub = ControlStub({"/healthz": (
             200, '{"ok":true}', "application/json")})
         self.addCleanup(stub.close)
-        client = ControlClient(f"http://127.0.0.1:{stub.port}")
+        client = ControlClient(f"http://127.0.0.1:{stub.port}",
+                               timeout=0.3)
         outcome: dict = {}
 
         def call():
@@ -461,6 +495,17 @@ class TestControlErrors(unittest.TestCase):
         self.assertEqual(outcome["error"].code, "timeout")
         self.assertEqual(outcome["error"].message,
                          "control request GET /hang timed out after 0.3s")
+
+    def test_error_body_reset_translates(self):
+        # the body read inside the HTTPError arm can itself fail: a
+        # reset mid-error-body must surface as ForecourtError code
+        # "network", never a raw OSError escaping the handler
+        server = ErrorBodyResetServer()
+        client = ControlClient(f"http://127.0.0.1:{server.port}",
+                               timeout=2.0)
+        with self.assertRaises(ForecourtError) as ctx:
+            client.health()
+        self.assertEqual(ctx.exception.code, "network")
 
 
 class ChattyServer:
@@ -739,3 +784,96 @@ class TestCrashGuards(unittest.TestCase):
             with self.assertRaises(ForecourtError) as ctx:
                 client.request("stop", {"fuelling_point": "FP1"})
             self.assertEqual(ctx.exception.code, "closed")
+            # the fail-closed transition is the contract's teeth: the
+            # first failed write marked the client closed, so the next
+            # call refuses at _require_open without touching the wire
+            # (the refusal message, not another wire failure)
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("clear", {"fuelling_point": "FP1"})
+            self.assertEqual(ctx.exception.code, "closed")
+            self.assertEqual(ctx.exception.message, "the client is closed")
+
+    def test_late_response_is_not_queued_as_an_event(self):
+        # a hostile station can answer late, for an id nobody waits
+        # on: the late frame must be dropped, never queued into the
+        # event stream (the TS twin drops it; R18 was TS-scoped)
+        server = LateResponseServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            self.assertEqual(client.request("stop", {"fuelling_point": "FP1"}),
+                             {"accepted": True})
+            events = client.take_events()
+            self.assertEqual([e.type for e in events],
+                             ["event.qris_status"])
+
+    def test_bad_frame_then_next_request_answers(self):
+        # the connection intentionally stays open after a bad frame
+        # (fail-stop is reserved for the cap and the deadline): the
+        # next request must answer on the same wire, the resumption
+        # the TS twin pins as "answers the next valid frame"
+        server = BadFrameThenAnswerServer()
+        with ControllerClient("127.0.0.1", server.port, timeout=2.0) as client:
+            with self.assertRaises(ForecourtError) as ctx:
+                client.request("get_station")
+            self.assertEqual(ctx.exception.code, "bad_frame")
+            self.assertEqual(client.request("stop", {"fuelling_point": "FP1"}),
+                             {"accepted": True})
+
+
+class LateResponseServer:
+    """Answers the request with a late response for an id nobody
+    waits on, then an event, then the real answer: the late response
+    must be dropped, never queued into the event stream."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        first = json.loads(rfile.readline())
+        late = {"v": 1, "type": "response", "id": "9999",
+                "ts": "2027-01-01T00:00:01.000Z",
+                "data": {"ok": True, "result": {}}}
+        conn.sendall((json.dumps(late) + "\n").encode())
+        event = {"v": 1, "type": "event.qris_status", "seq": 1,
+                 "ts": "2027-01-01T00:00:02.000Z",
+                 "data": {"reference": "pay-1", "state": "settled",
+                          "amount_minor": 50000}}
+        conn.sendall((json.dumps(event) + "\n").encode())
+        resp = {"v": 1, "type": "response", "id": first["id"],
+                "ts": "2027-01-01T00:00:03.000Z",
+                "data": {"ok": True, "result": {"accepted": True}}}
+        conn.sendall((json.dumps(resp) + "\n").encode())
+        conn.close()
+        self.sock.close()
+
+
+class BadFrameThenAnswerServer:
+    """Answers the first request with a poison line (the client
+    raises bad_frame but keeps the connection open by design), then
+    answers the second request properly: the resumption contract the
+    crash-guard tests never pinned."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(1)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        conn, _ = self.sock.accept()
+        rfile = conn.makefile("r", encoding="utf-8")
+        first = json.loads(rfile.readline())
+        conn.sendall(b"{not json\n")
+        second = json.loads(rfile.readline())
+        resp = {"v": 1, "type": "response", "id": second["id"],
+                "ts": "2027-01-01T00:00:01.000Z",
+                "data": {"ok": True, "result": {"accepted": True}}}
+        conn.sendall((json.dumps(resp) + "\n").encode())
+        conn.close()
+        self.sock.close()

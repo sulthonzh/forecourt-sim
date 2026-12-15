@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Package cli wires the subcommands and flags of the single
 // forecourt-sim binary.
 package cli
@@ -49,6 +50,42 @@ func setStderr(w io.Writer) { stderrWriter = w }
 var stdoutWriter io.Writer = os.Stdout
 
 func setStdout(w io.Writer) { stdoutWriter = w }
+
+// subcommandPurpose is the one-line purpose each subcommand's
+// --help prints above its flag defaults. The wording matches the
+// usage block's subcommand list; a test pins the agreement so the
+// two help surfaces cannot drift apart.
+var subcommandPurpose = map[string]string{
+	"station":   "whole virtual station: controller, dispensers, payment, printer, tank gauge, control plane",
+	"fcc":       "controller, core and control plane only",
+	"dispenser": "one dispenser and its control plane",
+	"payment":   "one payment terminal and its control plane",
+	"printer":   "one printer and its control plane",
+	"recorder":  "TCP recording proxy",
+	"replay":    "re-run a transcript against a fresh station and compare",
+}
+
+// helpRequested reports whether the arguments ask for help: the
+// subcommand run functions pre-scan for it before fs.Parse so the
+// flag package never sees -h or --help (its raw flag: help
+// requested error and its usage dump are not help output).
+func helpRequested(args []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-h" {
+			return true
+		}
+	}
+	return false
+}
+
+// printSubcommandHelp writes the hand-written subcommand help: the
+// usage line, the one-line purpose and the flag defaults, all on
+// stdout. Help is success, not an error: exit 0, nothing on stderr.
+func printSubcommandHelp(fs *flag.FlagSet, purpose string) {
+	fmt.Fprintf(stdoutWriter, "usage: forecourt-sim %s [flags]\n\n%s\n\n", fs.Name(), purpose)
+	fs.SetOutput(stdoutWriter)
+	fs.PrintDefaults()
+}
 
 type listenFlags struct {
 	addr, dispAddr, payAddr, printAddr, ctlAddr string
@@ -120,11 +157,17 @@ func (l listenFlags) options(c app.Component) app.Options {
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		ATGProfile:       l.atgProfile,
-		ATGSecurity:      l.atgSecurity,
-		FSCPath:          l.fscPath,
-		Listen:           listen,
-		ControlRateLimit: l.controlRateLimit,
+		ATGProfile:  l.atgProfile,
+		ATGSecurity: l.atgSecurity,
+		FSCPath:     l.fscPath,
+		// the fsc password gates are env-only by design (#89): no
+		// flag exists, so no secret ever lands on a process command
+		// line. Empty or unset keeps the factory default (the
+		// app.Options comment's contract).
+		FSCRemotePassword: os.Getenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD"),
+		FSCMainPassword:   os.Getenv("FORECOURT_SIM_FSC_MAIN_PASSWORD"),
+		Listen:            listen,
+		ControlRateLimit:  l.controlRateLimit,
 		// the operation log lands on the process stderr (stderrWriter
 		// is os.Stderr in the binary and the seam the tests swap)
 		Log: oplog.New(stderrWriter),
@@ -139,6 +182,10 @@ func Run(args []string) int {
 	}
 	if args[0] == "--version" || args[0] == "-version" {
 		fmt.Fprintln(stdoutWriter, version.Value)
+		return 0
+	}
+	if args[0] == "--help" || args[0] == "-h" {
+		fmt.Fprintln(stdoutWriter, usage)
 		return 0
 	}
 	var (
@@ -159,6 +206,13 @@ func Run(args []string) int {
 		return 2
 	}
 	if err != nil {
+		if code == 2 {
+			// usage-class failures print exactly one prefixed line:
+			// the flag package's raw dump is silenced (SetOutput),
+			// and the JSON operation log is for runtime failures only
+			fmt.Fprintf(stderrWriter, "%s: %v\n", args[0], err)
+			return code
+		}
 		// the structured line lands first: a boot failure is
 		// observable in the JSON operation log (RUNBOOK's stderr
 		// contract), the plain-text hint follows for the operator
@@ -174,6 +228,13 @@ func Run(args []string) int {
 func runStation(args []string) (int, error) {
 	var l listenFlags
 	fs := stationFlagSet(&l)
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["station"])
+		return 0, nil
+	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -222,6 +283,13 @@ var components = map[string]component{
 func runComponent(args []string, c component) (int, error) {
 	var l listenFlags
 	fs := componentFlagSet(c.name, &l)
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose[c.name])
+		return 0, nil
+	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -268,8 +336,8 @@ func validateFlags(l listenFlags) error {
 
 func serve(l listenFlags, c app.Component) (int, error) {
 	if err := validateFlags(l); err != nil {
-		fmt.Fprintln(stderrWriter, err.Error())
-		return 2, nil
+		// usage-class: Run's tail prints the one prefixed line
+		return 2, err
 	}
 	st, err := app.Load(l.cfg, l.options(c))
 	if err != nil {
@@ -340,6 +408,13 @@ func (f *recorderFlags) validate() error {
 
 func runRecorder(args []string) (int, error) {
 	fs, f := recorderFlagSet()
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["recorder"])
+		return 0, nil
+	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -361,6 +436,13 @@ func runRecorder(args []string) (int, error) {
 func runReplay(args []string) (int, error) {
 	fs := flag.NewFlagSet("replay", flag.ContinueOnError)
 	transcript := fs.String("transcript", "", "transcript file to replay (required)")
+	if helpRequested(args) {
+		printSubcommandHelp(fs, subcommandPurpose["replay"])
+		return 0, nil
+	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}

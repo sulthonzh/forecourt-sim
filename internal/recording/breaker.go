@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The recorder proxy's circuit breaker. This file never dials: the
 // dial itself stays in proxy.go, the only file the outbound guard
 // exempts.

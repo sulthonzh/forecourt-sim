@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // HTTP client for the control plane (QA only: no authentication,
 // never expose it beyond the host).
 
@@ -104,10 +105,11 @@ export class ControlClient {
       resp = await fetch(this.base + path, {
         method,
         headers: { "Content-Type": "application/json" },
-        // JSON.stringify throws on BigInt: fetch rejects the request
-        // with a raw TypeError (the controller wire guards the same
-        // hazard as a typed "encode" error; this path is QA-only and
-        // stays untyped by design)
+        // JSON.stringify throws on BigInt: the throw surfaces inside
+        // the try below, where every TypeError - undici's
+        // unreachable-plane reports and this encode failure alike -
+        // is classified ControlError code "network" (this path is
+        // QA-only, so no separate "encode" code exists)
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
@@ -135,6 +137,14 @@ export class ControlClient {
       parsed = text ? JSON.parse(text) : undefined;
     } catch {
       parsed = undefined;
+    }
+    // a 2xx answer with a non-empty body that is not JSON is a
+    // broken plane, not empty data: the typed SDK must reject, never
+    // resolve undefined (the real plane always answers JSON; a proxy
+    // or hostile endpoint may not). An empty 2xx body still resolves
+    // undefined.
+    if (resp.ok && text !== "" && parsed === undefined) {
+      throw new ControlError(resp.status, "invalid_response", text.slice(0, 120));
     }
     if (!resp.ok) {
       const rd = parsed as ResponseData | undefined;
