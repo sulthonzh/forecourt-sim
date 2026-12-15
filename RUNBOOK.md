@@ -142,6 +142,14 @@ last of a run, and fatal_error when a boot fails):
 Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
 the transcript closes with its end record (a supervised stop makes
 the exit code observable: `kill -TERM <pid>; wait <pid>; echo $?`<!-- doccheck: integration-only -->).
+
+The fleet controller password gates (the library Options'
+FSCRemotePassword and FSCMainPassword) are environment-only in the
+binary: FORECOURT_SIM_FSC_REMOTE_PASSWORD and
+FORECOURT_SIM_FSC_MAIN_PASSWORD, read before the station loads. No
+flag exists for either, by design: no secret ever lands on a
+process command line. Empty or unset keeps the factory default.
+
 One device without the rest: `forecourt-sim fcc|dispenser|payment|printer -addr ...`
 (see Task 13).
 

@@ -157,11 +157,17 @@ func (l listenFlags) options(c app.Component) app.Options {
 	return app.Options{
 		Seed: l.seed, ClockMode: l.clockMode, Speed: l.speed, FillMode: l.fillMode,
 		Scenario: l.scenario, Record: l.record, DataDir: l.dataDir, Component: c,
-		ATGProfile:       l.atgProfile,
-		ATGSecurity:      l.atgSecurity,
-		FSCPath:          l.fscPath,
-		Listen:           listen,
-		ControlRateLimit: l.controlRateLimit,
+		ATGProfile:  l.atgProfile,
+		ATGSecurity: l.atgSecurity,
+		FSCPath:     l.fscPath,
+		// the fsc password gates are env-only by design (#89): no
+		// flag exists, so no secret ever lands on a process command
+		// line. Empty or unset keeps the factory default (the
+		// app.Options comment's contract).
+		FSCRemotePassword: os.Getenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD"),
+		FSCMainPassword:   os.Getenv("FORECOURT_SIM_FSC_MAIN_PASSWORD"),
+		Listen:            listen,
+		ControlRateLimit:  l.controlRateLimit,
 		// the operation log lands on the process stderr (stderrWriter
 		// is os.Stderr in the binary and the seam the tests swap)
 		Log: oplog.New(stderrWriter),

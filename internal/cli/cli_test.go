@@ -862,3 +862,47 @@ func TestServeValidatorErrorKeepsThePrefix(t *testing.T) {
 		t.Fatalf("want exactly one prefixed line, got %q", errs)
 	}
 }
+
+// TestFSCPasswordEnvMapsIntoOptions: the two fsc password overrides
+// (#89) are env-only surfaces: FORECOURT_SIM_FSC_REMOTE_PASSWORD and
+// FORECOURT_SIM_FSC_MAIN_PASSWORD map into app.Options.
+func TestFSCPasswordEnvMapsIntoOptions(t *testing.T) {
+	t.Setenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD", "remote-secret")
+	t.Setenv("FORECOURT_SIM_FSC_MAIN_PASSWORD", "main-secret")
+	var l listenFlags
+	o := l.options(app.ComponentAll)
+	if o.FSCRemotePassword != "remote-secret" {
+		t.Fatalf("FORECOURT_SIM_FSC_REMOTE_PASSWORD must map into Options.FSCRemotePassword, got %q", o.FSCRemotePassword)
+	}
+	if o.FSCMainPassword != "main-secret" {
+		t.Fatalf("FORECOURT_SIM_FSC_MAIN_PASSWORD must map into Options.FSCMainPassword, got %q", o.FSCMainPassword)
+	}
+}
+
+// TestFSCPasswordEnvEmptyKeepsFactoryDefault: empty env values keep
+// the factory default (the app.Options comment's contract: an empty
+// override means the shipped gate passwords).
+func TestFSCPasswordEnvEmptyKeepsFactoryDefault(t *testing.T) {
+	t.Setenv("FORECOURT_SIM_FSC_REMOTE_PASSWORD", "")
+	t.Setenv("FORECOURT_SIM_FSC_MAIN_PASSWORD", "")
+	var l listenFlags
+	o := l.options(app.ComponentAll)
+	if o.FSCRemotePassword != "" || o.FSCMainPassword != "" {
+		t.Fatalf("empty env must keep the factory default (empty override), got %q/%q", o.FSCRemotePassword, o.FSCMainPassword)
+	}
+}
+
+// TestFSCPasswordsHaveNoFlag: no station flag ever carries a
+// password (#89's standing property: no secret lands on a process
+// command line). The env surface exists; a flag surface never does.
+func TestFSCPasswordsHaveNoFlag(t *testing.T) {
+	var l listenFlags
+	fs := stationFlagSet(&l)
+	var names []string
+	fs.VisitAll(func(f *flag.Flag) { names = append(names, f.Name) })
+	for _, name := range names {
+		if strings.Contains(name, "password") {
+			t.Fatalf("no flag may carry a password (env-only by design), found -%s", name)
+		}
+	}
+}
