@@ -30,6 +30,8 @@ copy and exec lines hit another. Keep one engine: pass
 `--context <context>` on every bare docker line here too, or make
 the engine your current context.
 
+<!-- doccheck: integration-only -->
+
     docker run -d --name fssim python:3.15-bookworm sleep 3600
     make build ENGINE=<context>
     docker cp bin/forecourt-sim fssim:/bin/forecourt-sim
@@ -49,7 +51,11 @@ quotes and the failure reads like a Python NameError. Pipe the
 heredoc into a fixed command instead:
 `docker exec -i fssim bash -c 'cd /clients && PYTHONPATH=. python3 -'`.
 The detached station start above writes its log inside the
-container: `docker exec fssim cat /tmp/station.log`. Stop the station with
+container: `docker exec fssim cat /tmp/station.log`. The detached exec
+runs under the container's runtime, not the host shell: closing the
+terminal that started it changes nothing, and the station survives
+until the container stops (the pkill below is the clean stop). Stop
+the station with
 `docker exec fssim pkill -TERM -x forecourt-sim`: the exact-name
 match matters, `pkill -f` would match the exec shell's own command
 line. To observe the station's exit code, supervise it: `docker
@@ -135,11 +141,13 @@ last of a run, and fatal_error when a boot fails):
 
 Stop it with Ctrl+C or `kill -TERM <pid>`: the exit code is 0 and
 the transcript closes with its end record (a supervised stop makes
-the exit code observable: `kill -TERM <pid>; wait <pid>; echo $?`).
+the exit code observable: `kill -TERM <pid>; wait <pid>; echo $?`<!-- doccheck: integration-only -->).
 One device without the rest: `forecourt-sim fcc|dispenser|payment|printer -addr ...`
 (see Task 13).
 
 ## Task 3: tour the control plane
+
+<!-- doccheck: integration-only -->
 
     curl -s http://127.0.0.1:17100/healthz
     {"ok":true}
@@ -159,6 +167,8 @@ One device without the rest: `forecourt-sim fcc|dispenser|payment|printer -addr 
 
 Advance the manual clock:
 
+<!-- doccheck: integration-only -->
+
     curl -s -X POST http://127.0.0.1:17100/clock -d '{"advance_ms":20000}'
     {"now":"2027-01-01T00:00:20.000Z","nanos":20000000000,"mode":"manual",...}
 
@@ -167,6 +177,8 @@ The full endpoint table is docs/contract/control.md. A scrape of
 sequence number.
 
 ## Task 4: sell fuel (the Python client)
+
+<!-- doccheck: integration-only -->
 
     cd clients/python
     PYTHONPATH=. python3 - << 'EOF'
@@ -210,6 +222,8 @@ and the transaction record, is
 
 ## Task 5: take a card payment
 
+<!-- doccheck: integration-only -->
+
     PYTHONPATH=clients/python python3 - << 'EOF'
     import json, socket, urllib.request
 
@@ -249,6 +263,8 @@ docs/contract/payment.md.
 
 ## Task 6: print a receipt
 
+<!-- doccheck: integration-only -->
+
     bash -c '
     exec 3<>/dev/tcp/127.0.0.1/17030
     printf "\x1b@FORECOURT SIM\n\x1ba\x01RECEIPT 0001\n\x1dV\x00" >&3
@@ -256,6 +272,8 @@ docs/contract/payment.md.
 
 ESC/POS is one-way bytes: there is no response on the wire. The cut
 closes the receipt; with `--data rundir` the files land there:
+
+<!-- doccheck: integration-only -->
 
     cat rundir/receipt-1.txt
     L FORECOURT SIM
@@ -267,6 +285,8 @@ The L, C, R prefixes record the alignment of each line. The command
 subset is docs/contract/printer.md.
 
 ## Task 7: read the tank gauge
+
+<!-- doccheck: integration-only -->
 
     bash -c '
     exec 3<>/dev/tcp/127.0.0.1/17040
@@ -284,7 +304,16 @@ ETX. The fifteen implemented function codes and the profile flags
 (`-atg-profile tls2|tls-250|franklin|tls-hld`) are
 docs/contract/atg.md. The listener serves one connection at a time.
 
+The `timeout` helper in these probe commands is GNU timeout
+(coreutils). Stock macOS ships no `timeout` and Homebrew's
+coreutils installs it as `gtimeout` (the unprefixed name needs
+coreutils' gnubin on PATH): install coreutils and use
+`gtimeout`, or drop the `timeout 1` wrapper when probing by
+hand.
+
 ## Task 8: drive the fleet controller
+
+<!-- doccheck: integration-only -->
 
     bash -c '
     exec 3<>/dev/tcp/127.0.0.1/17050
@@ -310,6 +339,8 @@ time.
 
 ## Task 9: one envelope from bash
 
+<!-- doccheck: integration-only -->
+
     bash -c '
     exec 3<>/dev/tcp/127.0.0.1/17001
     printf "{\"v\":1,\"type\":\"request.get_station\",\"id\":\"s1\",\"ts\":\"2027-01-01T00:00:00Z\",\"data\":{}}\n" >&3
@@ -326,6 +357,8 @@ Two traps live here: `/dev/tcp` is bash, not zsh (run it through
 `/dev/tcp/host/port` with a slash, never `host:port`.
 
 ## Task 10: snapshot, restore, oracle
+
+<!-- doccheck: integration-only -->
 
     curl -s -X POST http://127.0.0.1:17100/snapshots -d '{"name":"before"}'
     {"id":"snap-1","name":"before","ts":"2027-01-01T00:00:38.100Z","clock_nanos":38100000000}
@@ -344,6 +377,8 @@ gauge sample: `expected_ml` must equal `gauge_ml` and
 Record a run (`-record run.ndjson`, Task 2), stop the station
 cleanly, then replay the transcript against a fresh in-process
 station:
+
+<!-- doccheck: integration-only -->
 
     ./bin/forecourt-sim replay -transcript run.ndjson
     replay: 23 inputs, 57 outputs, 57 matched, 0 mismatched
@@ -383,11 +418,15 @@ receipt files, bounded at 10000 receipts per run (docs/bounds.md).
 The recorder sits between a client and a target and writes the
 exchanges:
 
+<!-- doccheck: integration-only -->
+
     ./bin/forecourt-sim recorder -listen 127.0.0.1:17501 \
       -target 127.0.0.1:17001 -out proxy.ndjson -endpoint fcc
 
 Send one envelope to the proxy's port and the transcript carries it
 (the proxy's records always use connection ordinal 1):
+
+<!-- doccheck: integration-only -->
 
     head -2 proxy.ndjson
     {"kind":"header","ts":"2026-12-11T00:13:27.633Z","seq":1}
@@ -408,6 +447,8 @@ The same shape as the station's dispenser surface, alone with its
 own control plane. The fcc, payment and printer subcommands work the
 same way. A status probe:
 
+<!-- doccheck: integration-only -->
+
     bash -c '
     exec 3<>/dev/tcp/127.0.0.1/18010
     printf "{\"v\":1,\"type\":\"request.get_status\",\"id\":\"d1\",\"ts\":\"2027-01-01T00:00:00Z\",\"data\":{\"dispenser\":\"FP1\"}}\n" >&3
@@ -417,6 +458,8 @@ same way. A status probe:
     {"v":1,"type":"response","id":"d1","seq":1,"ts":"2027-01-01T00:00:00.000Z","data":{"ok":true,"result":{"dispenser":"FP1","state":"IDLE",...
 
 ## Task 14: hit the rate limit on purpose
+
+<!-- doccheck: integration-only -->
 
     PYTHONPATH=clients/python python3 - << 'EOF'
     import http.client
@@ -522,3 +565,8 @@ to two output files.
 - `make check` is green but your change is not being tested: `make
   check` verifies the commit, not the working tree. Commit first, or
   run `make test`.
+- macOS: `timeout: command not found`: the /dev/tcp probes wrap
+  their reads in GNU `timeout` (coreutils), which stock macOS
+  lacks. Homebrew's coreutils installs it as `gtimeout`; install
+  coreutils or drop the wrapper: the probe itself is the
+  `cat <&3` read (Task 7).
