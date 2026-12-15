@@ -75,7 +75,8 @@ func TestStationMissingConfigFails(t *testing.T) {
 
 // TestServeRejectsBadFlagValues: the clock mode, clock speed and fill
 // mode flags accept only the documented values; a bad value exits 2
-// with a message naming the flag.
+// with exactly one station: prefixed stderr line naming the flag
+// (Run's usage-class tail prints it; serve only returns the error).
 func TestServeRejectsBadFlagValues(t *testing.T) {
 	cases := []struct {
 		args []string
@@ -90,12 +91,13 @@ func TestServeRejectsBadFlagValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		var code int
-		out := stderrOf(t, func() { code, _ = runStation(tc.args) })
+		out := stderrOf(t, func() { code = Run(append([]string{"station"}, tc.args...)) })
 		if code != 2 {
 			t.Fatalf("%v: want exit 2, got %d", tc.args, code)
 		}
-		if !strings.Contains(out, "-"+tc.flag) {
-			t.Fatalf("%v: the message must name the flag, got %q", tc.args, out)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-"+tc.flag) {
+			t.Fatalf("%v: want exactly one prefixed line naming the flag, got %q", tc.args, out)
 		}
 	}
 }
@@ -219,12 +221,13 @@ func TestResolveAtgAddr(t *testing.T) {
 
 func TestStationRejectsUnknownAtgProfile(t *testing.T) {
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-atg-profile", "bogus"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-atg-profile", "bogus"}) })
 	if code != 2 {
 		t.Fatalf("want exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-atg-profile") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-atg-profile") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -273,12 +276,13 @@ func TestResolveFscAddr(t *testing.T) {
 
 func TestStationRejectsUnknownFscPath(t *testing.T) {
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-fsc-path", "bogus"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-fsc-path", "bogus"}) })
 	if code != 2 {
 		t.Fatalf("want exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-fsc-path") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-fsc-path") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -315,12 +319,13 @@ func TestControlRateLimitFlag(t *testing.T) {
 		t.Fatalf("the flag must route to the options, got %d", o.ControlRateLimit)
 	}
 	var code int
-	out := stderrOf(t, func() { code, _ = runStation([]string{"-control-rate-limit", "-1"}) })
+	out := stderrOf(t, func() { code = Run([]string{"station", "-control-rate-limit", "-1"}) })
 	if code != 2 {
 		t.Fatalf("a negative rate limit must exit 2, got %d", code)
 	}
-	if !strings.Contains(out, "-control-rate-limit") {
-		t.Fatalf("the message must name the flag, got %q", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "station: ") || !strings.Contains(lines[0], "-control-rate-limit") {
+		t.Fatalf("the message must be the one prefixed line naming the flag, got %q", out)
 	}
 }
 
@@ -809,4 +814,51 @@ var singleDashFlag = regexp.MustCompile(`(^|\s)-[A-Za-z]`)
 // singleDashFlagPresent reports whether the text carries one.
 func singleDashFlagPresent(text string) bool {
 	return singleDashFlag.MatchString(text)
+}
+
+// TestUsageErrorsPrintExactlyOnePrefixedLine: a usage-class failure
+// (flag parse errors) prints exactly one stderr line prefixed with
+// the subcommand name: the flag package's raw dump is silenced, so
+// the message no longer appears twice (#227, #228).
+func TestUsageErrorsPrintExactlyOnePrefixedLine(t *testing.T) {
+	cases := []struct {
+		args []string
+		line string
+	}{
+		{[]string{"station", "--nope"}, `station: flag provided but not defined: -nope`},
+		{[]string{"station", "--control-addr"}, `station: flag needs an argument: -control-addr`},
+		{[]string{"station", "-seed", "notanint"}, `station: invalid value "notanint" for flag -seed: parse error`},
+		{[]string{"fcc", "--nope"}, `fcc: flag provided but not defined: -nope`},
+		{[]string{"recorder", "--nope"}, `recorder: flag provided but not defined: -nope`},
+		{[]string{"replay", "--nope"}, `replay: flag provided but not defined: -nope`},
+	}
+	for _, tc := range cases {
+		code, out, errs := runCapture(func() int { return Run(tc.args) })
+		if code != 2 {
+			t.Fatalf("%v: a usage error must exit 2, got %d", tc.args, code)
+		}
+		if out != "" {
+			t.Fatalf("%v: a usage error must not write to stdout, got %q", tc.args, out)
+		}
+		if errs != tc.line+"\n" {
+			t.Fatalf("%v: want exactly one line %q, got %q", tc.args, tc.line, errs)
+		}
+	}
+}
+
+// TestServeValidatorErrorKeepsThePrefix: the station's flag-value
+// validator errors carry the station: prefix like every sibling
+// path, as exactly one stderr line, exit 2, with no operation-log
+// record (#229).
+func TestServeValidatorErrorKeepsThePrefix(t *testing.T) {
+	code, out, errs := runCapture(func() int { return Run([]string{"station", "-clock-mode", "bogus"}) })
+	if code != 2 {
+		t.Fatalf("a validator error must exit 2, got %d", code)
+	}
+	if out != "" {
+		t.Fatalf("a validator error must not write to stdout, got %q", out)
+	}
+	if errs != `station: invalid -clock-mode "bogus": want real or manual`+"\n" {
+		t.Fatalf("want exactly one prefixed line, got %q", errs)
+	}
 }

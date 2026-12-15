@@ -200,6 +200,13 @@ func Run(args []string) int {
 		return 2
 	}
 	if err != nil {
+		if code == 2 {
+			// usage-class failures print exactly one prefixed line:
+			// the flag package's raw dump is silenced (SetOutput),
+			// and the JSON operation log is for runtime failures only
+			fmt.Fprintf(stderrWriter, "%s: %v\n", args[0], err)
+			return code
+		}
 		// the structured line lands first: a boot failure is
 		// observable in the JSON operation log (RUNBOOK's stderr
 		// contract), the plain-text hint follows for the operator
@@ -219,6 +226,9 @@ func runStation(args []string) (int, error) {
 		printSubcommandHelp(fs, subcommandPurpose["station"])
 		return 0, nil
 	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -271,6 +281,9 @@ func runComponent(args []string, c component) (int, error) {
 		printSubcommandHelp(fs, subcommandPurpose[c.name])
 		return 0, nil
 	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -317,8 +330,8 @@ func validateFlags(l listenFlags) error {
 
 func serve(l listenFlags, c app.Component) (int, error) {
 	if err := validateFlags(l); err != nil {
-		fmt.Fprintln(stderrWriter, err.Error())
-		return 2, nil
+		// usage-class: Run's tail prints the one prefixed line
+		return 2, err
 	}
 	st, err := app.Load(l.cfg, l.options(c))
 	if err != nil {
@@ -393,6 +406,9 @@ func runRecorder(args []string) (int, error) {
 		printSubcommandHelp(fs, subcommandPurpose["recorder"])
 		return 0, nil
 	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -418,6 +434,9 @@ func runReplay(args []string) (int, error) {
 		printSubcommandHelp(fs, subcommandPurpose["replay"])
 		return 0, nil
 	}
+	// the flag package's raw parse errors and usage dumps are silenced:
+	// a usage-class failure prints exactly one prefixed line in Run
+	fs.SetOutput(io.Discard)
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
