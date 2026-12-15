@@ -114,6 +114,9 @@ carry documented values:
   progress are not modelled in stage B.
 - Display dates read MM-DD-YY HH:MM.
 
+None of these values is a regulated measurement; see the metrology
+disclaimer in NOTICE.
+
 ## Faithfulness
 
 The envelope, the checksum rule, the float format and the fifteen

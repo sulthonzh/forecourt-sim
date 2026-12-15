@@ -38,7 +38,8 @@ gauge_stale fault stops the refresh, so the oracle verifies the
 ledger against the internal truth, not against an independent
 measurement. The tank gauge listener is a separate surface: it reads
 the live stock on every request and ignores the gauge_stale fault
-(see contract/atg.md).
+(see contract/atg.md). None of these values is a regulated
+measurement; see the metrology disclaimer in NOTICE.
 
 Errors are `{"error":{"code","message"}}` with status 400 (bad input)
 or 404 (unknown path or resource). All bodies are JSON. A
