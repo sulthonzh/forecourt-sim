@@ -193,7 +193,10 @@ export class ControllerClient {
       this.pending.delete(id);
       settle({
         v: 1, type: "response", ts: nowTs(),
-        data: { ok: false, error: { code: err.code, message: err.message } },
+        // the bare reason, not err.message: the pending translation
+        // prefixes the code exactly once (failStop passes bare the
+        // same way); err.message would double it
+        data: { ok: false, error: { code: err.code, message: reason } },
       });
     }
     this.raiseError(err);
@@ -247,6 +250,13 @@ export class ControllerClient {
       try {
         env = JSON.parse(line) as Envelope;
       } catch {
+        this.raiseError(new ForecourtError("malformed_frame", line.slice(0, 80)));
+        continue;
+      }
+      // JSON.parse("null") - or a bare string or number - parses
+      // without throwing: a non-object frame is a malformed frame
+      // exactly like unparseable text, not a crash on env.type
+      if (env === null || typeof env !== "object" || Array.isArray(env)) {
         this.raiseError(new ForecourtError("malformed_frame", line.slice(0, 80)));
         continue;
       }
