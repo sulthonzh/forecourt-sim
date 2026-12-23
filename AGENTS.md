@@ -38,9 +38,15 @@ controller command line (docs/contract/fsc.md).
   chore:), micro commits, one verified increment each, pushed when green.
 - Vendor facts live in profiles/ as data with citations. Never copy
   vendor text into code or docs; quote nothing from a vendor document.
-- The repository stays private until the founder decides to publish.
+- Visibility: the repository stayed private until the founder decided
+  to publish it (2026-12-23, decision FD-13); see Publication.
 
 ## Publication
+Status of 2026-12-23: published, by the founder's decision (FD-13,
+recorded the same day). The steps below ran in that order. The text is
+kept as the procedure it was, with the push-scope gate corrected to
+what was meant and done.
+
 Publishing the repository is the founder's call. Merge the stage
 branch while the repository is still private, then: retire the runner
 registration and confirm the repository's runner list is empty, then
@@ -67,11 +73,13 @@ actionlint label pin are its two named exceptions):
 - History-scan gate: the CI secrets job (gitleaks over the full
   history) must be green on the commit the flip publishes. A gitleaks
   hit is a stop and a fix, never an ignore.
-- Push scope: MAIN-ONLY. The flip pushes main and nothing else. The
-  remote-only branches fix/round3-resolve-wave and
-  renovate/typescript-7.x are stale; they never travel (proved
-  against a scratch repository during the round-4 rehearsal: one
-  branch, main, after the push).
+- Push scope: every remote ref. Whatever the remote holds at the flip
+  becomes public with the repository, so every branch and tag is
+  scanned before the flip, not main alone. The round-4 rehearsal
+  wrote this gate as main-only and named two stale branches
+  (fix/round3-resolve-wave, renovate/typescript-7.x) that no longer
+  exist; at the flip the remote also held three live Renovate branches
+  and the tag v0.1.0-test.1, all scanned.
 - The odoo-integration job stays self-hosted at the flip: its engine
   dependency (the docker socket mount) is real, so the runner switch
   moves the remaining ci.yml jobs AND .github/workflows/release.yml
