@@ -12,9 +12,9 @@ jobs:
     # tag pushes are same-repo events: a fork cannot create a tag on
     # this repository, so the pull-request fork guard does not apply.
     # host-level job: no container stanza on purpose, the legs drive
-    # the engine's own docker and the runner host's make, git and
+    # the runner's own docker and the runner host's make, git and
     # curl (the runner user is in the docker group).
-    runs-on: [self-hosted, Linux, X64, svr1]
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     # one release at a time on the engine, like compose-e2e
     concurrency:
