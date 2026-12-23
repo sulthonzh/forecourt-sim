@@ -21,19 +21,19 @@ jobs:
     # publication procedure in AGENTS.md: the runner registration is
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, svr1]
+    runs-on: ubuntu-latest
     container:
       image: golang:1.27-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
-      # persistent engine-local build cache: the directory bind-mounts
-      # into the job container, so the suite stops rebuilding the whole
-      # tree on every run (adversarial B6). actions/cache is not used on
-      # purpose: the self-hosted disk is already persistent and this
-      # adds zero new actions. The go build cache is safe against
-      # concurrent writers; docker creates the host directory if the
-      # engine lacks it.
-      options: --volume /srv/ci/gocache/forecourt-sim:/gocache
+      # hosted build cache: the runner workspace is mounted into the
+      # job container at the same path, so GOCACHE below gives the
+      # container steps and the cache step one shared directory, and
+      # the cache step carries it between runs because a hosted
+      # virtual machine is fresh every job (the engine-local
+      # bind-mount this replaces had a persistent disk instead). The
+      # suite stops rebuilding the whole tree on every run
+      # (adversarial B6).
     env:
-      GOCACHE: /gocache
+      GOCACHE: ${{ github.workspace }}/.gocache
       # the changelog guard runs git diff inside the job container as
       # root against the runner-user-owned checkout; the safe.directory
       # entry the checkout action writes goes to a per-step temp HOME
@@ -59,6 +59,15 @@ jobs:
           # full history: the changelog drift guard resolves the pull
           # request's merge base against origin/<base> (step 3)
           fetch-depth: 0
+      - name: Go build cache
+        # the hosted equivalent of the retired engine-local bind-mount:
+        # the build cache travels through the GitHub cache service
+        # between the fresh-per-job virtual machines; the key follows
+        # go.mod (the tree is standard-library only, no go.sum exists)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ github.workspace }}/.gocache
+          key: forecourt-sim-gocache-${{ runner.os }}-${{ hashFiles('go.mod') }}
       - name: Format check
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: Vet
@@ -91,7 +100,7 @@ jobs:
     # publication procedure in AGENTS.md: the runner registration is
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, svr1]
+    runs-on: ubuntu-latest
     container: python:3.15-bookworm@sha256:685b99956d784f6237ddf974377fde9aca9c8ebbc2a294fcc204c5e5d3b8db6c
     timeout-minutes: 10
     # cancel superseded runs: a new push to the same pull request
@@ -128,7 +137,7 @@ jobs:
     # publication procedure in AGENTS.md: the runner registration is
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, svr1]
+    runs-on: ubuntu-latest
     container: node:26-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255
     timeout-minutes: 15
     # cancel superseded runs: a new push to the same pull request
@@ -162,7 +171,7 @@ jobs:
     # publication procedure in AGENTS.md: the runner registration is
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, svr1]
+    runs-on: ubuntu-latest
     # the image pin is digest-pinned (the manifest list digest);
     # bump it together with a release note. A leak found here is a
     # STOP-AND-REPORT, never a .gitleaksignore entry.
@@ -245,8 +254,8 @@ jobs:
     # retired before the repository becomes public
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     # host-level job: no container stanza on purpose, the legs drive
-    # the engine's own docker (the runner user is in the docker group)
-    runs-on: [self-hosted, Linux, X64, svr1]
+    # the runner's own docker (the runner user is in the docker group)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     # one at a time: the legs claim the default compose ports and the
     # forecourt-sim project name on the shared engine (the group
